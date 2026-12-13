@@ -20,7 +20,7 @@
 ### 2. Configure Environment Variables (`.env`)
 A `.env` file is already created in `d:\intercollege\.env` (template in `.env.example`).
 Update these values before live deployment:
-- `ADMIN_USERNAME` / `ADMIN_PASSWORD` (default: `admin` / `ice26admin`)
+- `ADMIN_USERNAME` / `ADMIN_PASSWORD` (default: `admin` / `eyis27`)
 - `FLASK_SECRET_KEY` (set a strong random string in production)
 - `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DB`
 - `SMTP_USERNAME` & `SMTP_PASSWORD` (your Gmail address and 16-character Google App Password — can also be configured inside the Admin Panel under **Certificates & Mail**)

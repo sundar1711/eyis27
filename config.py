@@ -38,7 +38,7 @@ class Config:
     ALLOWED_QR_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 
     ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
-    ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "ice26admin")
+    ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "eyis27")
     ADMIN_SECRET_CODE = os.getenv("ADMIN_SECRET_CODE", "itdepteyis")
 
     MYSQL_HOST = _url_cfg.get("host") or os.getenv("MYSQL_HOST") or os.getenv("MYSQLHOST") or "127.0.0.1"
