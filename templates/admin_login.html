@@ -6,18 +6,12 @@
 <div style="max-width: 440px; margin: 46px auto 60px;">
   <div class="card">
     <h2 class="card-title" style="font-size: 1.4rem;">Symposium Admin Login</h2>
+    {% if verify_secret %}
     <p style="margin: -6px 0 18px; color: var(--text-secondary); font-size: 0.9rem;">
-      Sign in to manage events, coordinators, colleges, departments, staff reports, and certificates.
+      Credentials verified. Enter the <strong>Admin Secret Code</strong> to unlock the Admin Panel.
     </p>
     <form method="POST" action="{{ url_for('admin_login') }}">
-      <div class="form-group">
-        <label class="form-label" for="username">Username</label>
-        <input type="text" id="username" name="username" class="form-control" required autofocus />
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="password">Password</label>
-        <input type="password" id="password" name="password" class="form-control" required />
-      </div>
+      <input type="hidden" name="step" value="secret" />
       <div class="form-group">
         <label class="form-label" for="secret_code">Admin Secret Code</label>
         <input
@@ -28,13 +22,34 @@
           placeholder="Enter admin secret code"
           autocomplete="off"
           required
+          autofocus
         />
+      </div>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 18px;">
+        <a href="{{ url_for('admin_login', reset=1) }}" class="btn btn-secondary btn-sm">&larr; Back</a>
+        <button type="submit" class="btn btn-primary">Verify &amp; Sign In</button>
+      </div>
+    </form>
+    {% else %}
+    <p style="margin: -6px 0 18px; color: var(--text-secondary); font-size: 0.9rem;">
+      Sign in to manage events, coordinators, colleges, departments, staff reports, and certificates.
+    </p>
+    <form method="POST" action="{{ url_for('admin_login') }}">
+      <input type="hidden" name="step" value="credentials" />
+      <div class="form-group">
+        <label class="form-label" for="username">Username</label>
+        <input type="text" id="username" name="username" class="form-control" required autofocus />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="password">Password</label>
+        <input type="password" id="password" name="password" class="form-control" required />
       </div>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 18px;">
         <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">&larr; Home</a>
         <button type="submit" class="btn btn-primary">Sign In</button>
       </div>
     </form>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

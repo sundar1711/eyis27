@@ -602,27 +602,45 @@ def team_dashboard():
 
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
-    if request.method == "POST":
-        username = (request.form.get("username") or "").strip()
-        password = request.form.get("password") or ""
-        secret_code = (request.form.get("secret_code") or "").strip()
-        valid_user = hmac.compare_digest(username, Config.ADMIN_USERNAME)
-        valid_pass = hmac.compare_digest(password, Config.ADMIN_PASSWORD)
-        valid_secret = hmac.compare_digest(secret_code, Config.ADMIN_SECRET_CODE)
-        if valid_user and valid_pass and valid_secret:
-            session["is_admin"] = True
-            session["admin_secret_ok"] = True
-            return redirect(url_for("admin_dashboard"))
-        flash("Invalid username, password, or admin secret code.", "error")
     if _is_admin_authenticated():
         return redirect(url_for("admin_dashboard"))
-    return render_template("admin_login.html")
+
+    if request.args.get("reset") == "1":
+        session.pop("admin_pending_secret", None)
+        return redirect(url_for("admin_login"))
+
+    if request.method == "POST":
+        step = (request.form.get("step") or "credentials").strip()
+        if step == "secret":
+            if not session.get("admin_pending_secret"):
+                flash("Please sign in with username and password first.", "error")
+                return redirect(url_for("admin_login"))
+            secret_code = (request.form.get("secret_code") or "").strip()
+            if hmac.compare_digest(secret_code, Config.ADMIN_SECRET_CODE):
+                session.pop("admin_pending_secret", None)
+                session["is_admin"] = True
+                session["admin_secret_ok"] = True
+                return redirect(url_for("admin_dashboard"))
+            flash("Invalid admin secret code.", "error")
+            return render_template("admin_login.html", verify_secret=True)
+
+        username = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        valid_user = hmac.compare_digest(username, Config.ADMIN_USERNAME)
+        valid_pass = hmac.compare_digest(password, Config.ADMIN_PASSWORD)
+        if valid_user and valid_pass:
+            session["admin_pending_secret"] = True
+            return render_template("admin_login.html", verify_secret=True)
+        flash("Invalid admin username or password.", "error")
+
+    return render_template("admin_login.html", verify_secret=bool(session.get("admin_pending_secret")))
 
 
 @app.route("/admin/logout")
 def admin_logout():
     session.pop("is_admin", None)
     session.pop("admin_secret_ok", None)
+    session.pop("admin_pending_secret", None)
     return redirect(url_for("admin_login"))
 
 
