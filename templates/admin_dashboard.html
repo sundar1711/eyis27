@@ -193,15 +193,14 @@
   <!-- TAB 1: APPROVED TEAMS & PARTICIPANT EDITING + VERIFICATION PDF -->
   <section id="tab-teams" class="tab-panel">
     <div class="card">
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
         <div>
           <h3 class="card-title" style="margin: 0;">Approved Teams &amp; Participant Management</h3>
           <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
-            All verified teams with assigned Lot Numbers. Edit participant names, export Team Verification Sheets, or download Certificates ZIP.
+            View approved teams classified by event or by Lot Number. Edit participant names, export PDFs, or remove a team with double confirmation.
           </p>
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-          <input type="text" id="teamSearchInput" class="form-control" style="width: 220px; padding: 8px 12px;" placeholder="Search lot, college, email..." />
           {% if teams %}
           <a href="{{ url_for('admin_download_all_ppts') }}" class="btn btn-secondary btn-sm">
             Download All PPTs (ZIP)
@@ -213,22 +212,135 @@
         </div>
       </div>
 
-      <div class="table-responsive">
+      <!-- View Mode & Filters -->
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; padding: 12px; border-radius: 10px; background: rgba(6,10,20,0.85); border: 1px solid var(--border-subtle);">
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+          <button type="button" class="btn btn-primary btn-sm approved-view-btn" data-view="by-event" onclick="switchApprovedTeamsView('by-event', this)">
+            Classified by Event
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm approved-view-btn" data-view="by-lot" onclick="switchApprovedTeamsView('by-lot', this)">
+            All Teams (By Lot No.)
+          </button>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+          <select id="approvedEventFilter" class="form-control" style="width: auto; min-width: 190px; padding: 8px 12px;">
+            <option value="all">All Events</option>
+            {% for ev in events %}
+              <option value="{{ ev.id }}">{{ ev.name }}</option>
+            {% endfor %}
+          </select>
+          <input type="text" id="teamSearchInput" class="form-control" style="width: 230px; padding: 8px 12px;" placeholder="Search lot, college, participant..." />
+        </div>
+      </div>
+
+      <!-- VIEW 1: CLASSIFIED BY EVENT -->
+      <div id="teamsByEventView" style="display: grid; gap: 18px;">
+        {% for ev in events %}
+        {% set ev_teams = team_entries_by_event.get(ev.id, []) %}
+        {% set ev_regs = regs_by_event.get(ev.id, []) %}
+        <div class="approved-event-card" data-event-id="{{ ev.id }}" style="padding: 16px; border-radius: 12px; background: rgba(6,10,20,0.92); border: 1px solid var(--border-subtle);">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+              <h4 style="margin: 0; font-size: 1.08rem; color: #ffffff;">{{ ev.name }}</h4>
+              <span class="event-badge">{{ ev_teams|length }} {{ 'Team' if ev_teams|length == 1 else 'Teams' }} &middot; {{ ev_regs|length }} {{ 'Participant' if ev_regs|length == 1 else 'Participants' }}</span>
+            </div>
+            <a href="{{ url_for('admin_export_event_pdf', event_id=ev.id) }}" class="btn btn-secondary btn-sm">
+              Export {{ ev.name }} PDF
+            </a>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Lot No.</th>
+                  <th>College &amp; Department</th>
+                  <th>Team Leader Email</th>
+                  <th>Participant(s) (Click Edit)</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for entry in ev_teams %}
+                <tr class="approved-ev-row" data-search="{{ entry.lot_number }} {{ entry.college_name|lower }} {{ entry.department_name|lower }} {{ entry.leader_email|lower }} {{ (entry.participants | join(' '))|lower }}">
+                  <td><span class="lot-pill">{{ entry.lot_number }}</span></td>
+                  <td>
+                    <strong>{{ entry.college_name }}</strong><br />
+                    <span style="font-size: 0.84rem; color: #9ec2ff;">{{ entry.department_name }}</span>
+                  </td>
+                  <td style="word-break: break-word;">{{ entry.leader_email }}</td>
+                  <td>
+                    {% for reg in entry.regs %}
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed rgba(59,130,246,0.16);">
+                      <div>
+                        <strong id="regName_ev_{{ reg.id }}">{{ reg.participant_name }}</strong>
+                        {% if reg.winner_rank %}
+                          <span class="event-badge" style="margin-left: 4px; background: rgba(234,179,8,0.2); color: #fde047;">
+                            #{{ reg.winner_rank }} Prize
+                          </span>
+                        {% endif %}
+                      </div>
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        style="padding: 3px 8px; font-size: 0.75rem;"
+                        onclick="openEditParticipantModal({{ reg.id }}, '{{ reg.participant_name|e }}', '{{ ev.name|e }}')"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                    {% endfor %}
+                  </td>
+                  <td>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                      <a href="{{ url_for('admin_export_team_verification_pdf', team_id=entry.team_id) }}" class="btn btn-primary btn-sm">
+                        Team PDF
+                      </a>
+                      <a href="{{ url_for('admin_download_certificates_zip', team_id=entry.team_id) }}" class="btn btn-secondary btn-sm">
+                        Certs ZIP
+                      </a>
+                      <button
+                        type="button"
+                        class="btn btn-danger btn-sm"
+                        onclick="openRemoveApprovedTeamModal({{ entry.team_id }}, '{{ entry.lot_number }}', '{{ entry.college_name|e }}', '{{ entry.department_name|e }}', '{{ entry.leader_email|e }}')"
+                      >
+                        Remove Team
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                {% else %}
+                <tr>
+                  <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 16px;">
+                    No approved teams registered for {{ ev.name }} yet.
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <!-- VIEW 2: ALL TEAMS BY LOT NO. (Participants grouped under Event headings) -->
+      <div id="teamsByLotView" class="table-responsive" style="display: none;">
         <table class="data-table" id="teamsTable">
           <thead>
             <tr>
               <th>Lot No.</th>
               <th>College &amp; Department</th>
               <th>Team Leader Email</th>
-              <th>Events &amp; Participants (Click Edit)</th>
+              <th>Events &amp; Participants (Classified by Event)</th>
               <th>Fee &amp; Files</th>
-              <th>Verification PDF</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
             {% for t in teams %}
-            {% set tregs = regs_by_team.get(t.id, []) %}
-            <tr class="team-row" data-search="{{ t.lot_number }} {{ t.college_name|lower }} {{ t.department_name|lower }} {{ t.leader_email|lower }}">
+            {% set t_groups = regs_grouped_by_team.get(t.id, []) %}
+            {% set t_ev_ids = t_groups | map(attribute='event_id') | list %}
+            <tr class="team-row" data-event-ids=",{{ t_ev_ids | join(',') }}," data-search="{{ t.lot_number }} {{ t.college_name|lower }} {{ t.department_name|lower }} {{ t.leader_email|lower }} {% for g in t_groups %}{{ g.event_name|lower }} {% for reg in g.regs %}{{ reg.participant_name|lower }} {% endfor %}{% endfor %}">
               <td><span class="lot-pill">{{ t.lot_number }}</span></td>
               <td>
                 <strong>{{ t.college_name }}</strong><br />
@@ -236,25 +348,31 @@
               </td>
               <td style="word-break: break-word;">{{ t.leader_email }}</td>
               <td>
-                {% for reg in tregs %}
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed rgba(59,130,246,0.16);">
-                  <div>
-                    <span style="font-size: 0.78rem; color: #93b4f5;">{{ reg.event_name }}:</span>
-                    <strong id="regName_{{ reg.id }}">{{ reg.participant_name }}</strong>
-                    {% if reg.winner_rank %}
-                      <span class="event-badge" style="margin-left: 4px; background: rgba(234,179,8,0.2); color: #fde047;">
-                        #{{ reg.winner_rank }} Prize
-                      </span>
-                    {% endif %}
+                {% for grp in t_groups %}
+                <div style="margin-bottom: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(15,23,42,0.7); border: 1px solid rgba(59,130,246,0.2);">
+                  <div style="font-size: 0.78rem; font-weight: 700; color: #9ec2ff; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.03em;">
+                    {{ grp.event_name }}
                   </div>
-                  <button
-                    type="button"
-                    class="btn btn-secondary btn-sm"
-                    style="padding: 3px 8px; font-size: 0.75rem;"
-                    onclick="openEditParticipantModal({{ reg.id }}, '{{ reg.participant_name|e }}', '{{ reg.event_name|e }}')"
-                  >
-                    Edit
-                  </button>
+                  {% for reg in grp.regs %}
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0;">
+                    <div>
+                      <strong id="regName_{{ reg.id }}">{{ reg.participant_name }}</strong>
+                      {% if reg.winner_rank %}
+                        <span class="event-badge" style="margin-left: 4px; background: rgba(234,179,8,0.2); color: #fde047;">
+                          #{{ reg.winner_rank }} Prize
+                        </span>
+                      {% endif %}
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      style="padding: 3px 8px; font-size: 0.75rem;"
+                      onclick="openEditParticipantModal({{ reg.id }}, '{{ reg.participant_name|e }}', '{{ grp.event_name|e }}')"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                  {% endfor %}
                 </div>
                 {% endfor %}
               </td>
@@ -279,6 +397,13 @@
                   <a href="{{ url_for('admin_download_certificates_zip', team_id=t.id) }}" class="btn btn-secondary btn-sm" title="Download this team's certificates as a ZIP of PDFs">
                     Certs ZIP
                   </a>
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-sm"
+                    onclick="openRemoveApprovedTeamModal({{ t.id }}, '{{ t.lot_number }}', '{{ t.college_name|e }}', '{{ t.department_name|e }}', '{{ t.leader_email|e }}')"
+                  >
+                    Remove Team
+                  </button>
                 </div>
               </td>
             </tr>
@@ -816,6 +941,52 @@
       <button type="button" class="btn btn-secondary" onclick="closeModal('publishStep2Modal')">Cancel</button>
       <button type="button" class="btn btn-success" id="executePublishBtn" onclick="executePublishCertificates()">
         Send Certificates &amp; Receipts Now
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Remove Approved Team Step 1 Modal (Double Confirmation 1/2) -->
+<div class="modal-backdrop" id="removeTeamStep1Modal">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title">Confirmation 1 of 2: Remove Approved Team</h3>
+      <button type="button" class="modal-close" onclick="closeModal('removeTeamStep1Modal')">&times;</button>
+    </div>
+    <div class="alert alert-warning">
+      <strong>Warning:</strong> You are about to remove an already verified &amp; approved team.
+    </div>
+    <div id="removeTeamDetailsBox" style="padding: 12px 14px; border-radius: 10px; background: rgba(15,23,42,0.75); border: 1px solid rgba(239,68,68,0.35); margin-bottom: 14px; font-size: 0.92rem; display: grid; gap: 6px;"></div>
+    <p style="margin: 0; color: var(--text-secondary); font-size: 0.88rem;">
+      Removing this team will permanently delete its <strong>Lot Number</strong>, all <strong>event registrations</strong>, uploaded <strong>payment receipt / presentation file</strong>, and <strong>email logs</strong>, and will free the Team Leader email to register again.
+    </p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('removeTeamStep1Modal')">Cancel</button>
+      <button type="button" class="btn btn-danger" onclick="proceedToRemoveTeamStep2()">Continue to Final Confirmation &rarr;</button>
+    </div>
+  </div>
+</div>
+
+<!-- Remove Approved Team Step 2 Modal (Double Confirmation 2/2) -->
+<div class="modal-backdrop" id="removeTeamStep2Modal">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title">Confirmation 2 of 2: Permanent Deletion</h3>
+      <button type="button" class="modal-close" onclick="closeModal('removeTeamStep2Modal')">&times;</button>
+    </div>
+    <div class="alert alert-error">
+      <strong>Final Check:</strong> This action cannot be undone.
+    </div>
+    <input type="hidden" id="removeTeamTargetId" />
+    <div class="form-group">
+      <label class="form-label" for="confirmRemoveTeamPhrase">Type <code>DELETE</code> below to permanently remove this approved team:</label>
+      <input type="text" id="confirmRemoveTeamPhrase" class="form-control" placeholder="DELETE" autocomplete="off" />
+    </div>
+    <div id="removeTeamErrorBox" class="alert alert-error" style="display: none;"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('removeTeamStep2Modal')">Cancel</button>
+      <button type="button" class="btn btn-danger" id="executeRemoveTeamBtn" onclick="executeRemoveApprovedTeam()">
+        Permanently Remove Team
       </button>
     </div>
   </div>

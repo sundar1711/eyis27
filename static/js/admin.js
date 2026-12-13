@@ -22,15 +22,63 @@
     });
   });
 
-  // Search teams
-  const searchInput = document.getElementById("teamSearchInput");
-  if (searchInput) {
-    searchInput.addEventListener("input", function () {
-      const q = this.value.trim().toLowerCase();
-      document.querySelectorAll(".team-row").forEach((row) => {
-        row.style.display = row.dataset.search.includes(q) ? "" : "none";
+  // Approved Teams view switcher + Event & Search filtering
+  window.switchApprovedTeamsView = function (view, btn) {
+    document.querySelectorAll(".approved-view-btn").forEach((b) => {
+      b.classList.remove("btn-primary");
+      b.classList.add("btn-secondary");
+    });
+    if (btn) {
+      btn.classList.remove("btn-secondary");
+      btn.classList.add("btn-primary");
+    }
+    const byEventEl = document.getElementById("teamsByEventView");
+    const byLotEl = document.getElementById("teamsByLotView");
+    if (byEventEl && byLotEl) {
+      if (view === "by-lot") {
+        byEventEl.style.display = "none";
+        byLotEl.style.display = "block";
+      } else {
+        byEventEl.style.display = "grid";
+        byLotEl.style.display = "none";
+      }
+    }
+  };
+
+  function applyApprovedTeamsFilters() {
+    const searchInput = document.getElementById("teamSearchInput");
+    const eventFilter = document.getElementById("approvedEventFilter");
+    const q = searchInput ? searchInput.value.trim().toLowerCase() : "";
+    const evId = eventFilter ? eventFilter.value : "all";
+
+    // Filter By-Lot rows
+    document.querySelectorAll(".team-row").forEach((row) => {
+      const matchesQuery = !q || row.dataset.search.includes(q);
+      const matchesEvent = evId === "all" || (row.dataset.eventIds || "").includes("," + evId + ",");
+      row.style.display = matchesQuery && matchesEvent ? "" : "none";
+    });
+
+    // Filter By-Event cards & rows
+    document.querySelectorAll(".approved-event-card").forEach((card) => {
+      const cardMatchesEvent = evId === "all" || card.dataset.eventId === evId;
+      if (!cardMatchesEvent) {
+        card.style.display = "none";
+        return;
+      }
+      card.style.display = "block";
+      card.querySelectorAll(".approved-ev-row").forEach((row) => {
+        row.style.display = !q || row.dataset.search.includes(q) ? "" : "none";
       });
     });
+  }
+
+  const searchInput = document.getElementById("teamSearchInput");
+  if (searchInput) {
+    searchInput.addEventListener("input", applyApprovedTeamsFilters);
+  }
+  const approvedEventFilter = document.getElementById("approvedEventFilter");
+  if (approvedEventFilter) {
+    approvedEventFilter.addEventListener("change", applyApprovedTeamsFilters);
   }
 
   // Edit participant name
@@ -56,6 +104,8 @@
     }
     const nameEl = document.getElementById("regName_" + regId);
     if (nameEl) nameEl.textContent = data.participant_name;
+    const evEl = document.getElementById("regName_ev_" + regId);
+    if (evEl) evEl.textContent = data.participant_name;
     const pendEl = document.getElementById("regName_pending_" + regId);
     if (pendEl) pendEl.textContent = data.participant_name;
     closeModal("editParticipantModal");
@@ -102,6 +152,71 @@
       return;
     }
     window.location.reload();
+  };
+
+  // Remove Approved Team (Double Confirmation Modal Flow)
+  function escapeHtmlText(text) {
+    const div = document.createElement("div");
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
+  window.openRemoveApprovedTeamModal = function (teamId, lotNo, collegeName, deptName, email) {
+    document.getElementById("removeTeamTargetId").value = teamId;
+    document.getElementById("removeTeamDetailsBox").innerHTML = `
+      <div><strong>Lot Number:</strong> ${escapeHtmlText(lotNo)}</div>
+      <div><strong>College:</strong> ${escapeHtmlText(collegeName)}</div>
+      <div><strong>Department:</strong> ${escapeHtmlText(deptName)}</div>
+      <div><strong>Team Leader Email:</strong> ${escapeHtmlText(email)}</div>
+    `;
+    document.getElementById("removeTeamStep1Modal").classList.add("open");
+  };
+
+  window.proceedToRemoveTeamStep2 = function () {
+    closeModal("removeTeamStep1Modal");
+    document.getElementById("confirmRemoveTeamPhrase").value = "";
+    document.getElementById("removeTeamErrorBox").style.display = "none";
+    document.getElementById("removeTeamStep2Modal").classList.add("open");
+  };
+
+  window.executeRemoveApprovedTeam = async function () {
+    const teamId = document.getElementById("removeTeamTargetId").value;
+    const phrase = document.getElementById("confirmRemoveTeamPhrase").value.trim().toUpperCase();
+    const errBox = document.getElementById("removeTeamErrorBox");
+    const btn = document.getElementById("executeRemoveTeamBtn");
+
+    if (phrase !== "DELETE") {
+      errBox.textContent = "Please type DELETE exactly to confirm permanent removal.";
+      errBox.style.display = "block";
+      return;
+    }
+
+    errBox.style.display = "none";
+    btn.disabled = true;
+    btn.textContent = "Removing...";
+
+    try {
+      const resp = await fetch(`/admin/api/teams/${teamId}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm_phrase: phrase }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        errBox.textContent = data.error || "Failed to remove team.";
+        errBox.style.display = "block";
+        return;
+      }
+      closeModal("removeTeamStep2Modal");
+      showAdminToast("Approved team removed successfully. Reloading...", false);
+      setTimeout(() => window.location.reload(), 700);
+    } catch (e) {
+      errBox.textContent = "Network error while removing team.";
+      errBox.style.display = "block";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Permanently Remove Team";
+    }
   };
 
   // Save global settings

@@ -700,13 +700,22 @@ def admin_dashboard():
     finally:
         conn.close()
 
-    # Group registrations by team (all teams) & by event (APPROVED teams only)
+    # Group registrations by team (all teams & event-grouped) & by event (APPROVED teams only)
     regs_by_team = {}
+    regs_grouped_by_team = {}
+    _team_ev_lookup = {}
     regs_by_event = {}
     team_entries_by_event = {}
     _ev_team_lookup = {}
     for r in all_regs:
         regs_by_team.setdefault(r["team_id"], []).append(r)
+        tkey = (r["team_id"], r["event_id"])
+        if tkey not in _team_ev_lookup:
+            tg = {"event_id": r["event_id"], "event_name": r["event_name"], "regs": []}
+            _team_ev_lookup[tkey] = tg
+            regs_grouped_by_team.setdefault(r["team_id"], []).append(tg)
+        _team_ev_lookup[tkey]["regs"].append(r)
+
         if r["verification_status"] == "APPROVED":
             regs_by_event.setdefault(r["event_id"], []).append(r)
             key = (r["event_id"], r["team_id"])
@@ -715,12 +724,22 @@ def admin_dashboard():
                     "team_id": r["team_id"],
                     "lot_number": r["lot_number"],
                     "college_name": r["college_name"],
+                    "department_name": r["department_name"],
+                    "leader_email": r["leader_email"],
                     "participants": [],
+                    "regs": [],
                     "winner_rank": r["winner_rank"],
                 }
                 _ev_team_lookup[key] = entry
                 team_entries_by_event.setdefault(r["event_id"], []).append(entry)
             _ev_team_lookup[key]["participants"].append(r["participant_name"])
+            _ev_team_lookup[key]["regs"].append(
+                {
+                    "id": r["id"],
+                    "participant_name": r["participant_name"],
+                    "winner_rank": r["winner_rank"],
+                }
+            )
             if r["winner_rank"] and not _ev_team_lookup[key]["winner_rank"]:
                 _ev_team_lookup[key]["winner_rank"] = r["winner_rank"]
 
@@ -739,6 +758,7 @@ def admin_dashboard():
         rejected_teams=rejected_teams,
         teams=teams,
         regs_by_team=regs_by_team,
+        regs_grouped_by_team=regs_grouped_by_team,
         regs_by_event=regs_by_event,
         team_entries_by_event=team_entries_by_event,
         email_logs=email_logs,
@@ -838,6 +858,9 @@ def admin_reject_team(team_id):
 @app.route("/admin/api/teams/<int:team_id>", methods=["DELETE"])
 @admin_required
 def admin_delete_team(team_id):
+    data = request.get_json(silent=True) or {}
+    confirm_phrase = (data.get("confirm_phrase") or "").strip().upper()
+
     conn = get_connection(autocommit=False)
     try:
         with conn.cursor() as cur:
@@ -849,9 +872,14 @@ def admin_delete_team(team_id):
             if not row:
                 conn.rollback()
                 return jsonify({"success": False, "error": "Team not found."}), 404
-            if row["verification_status"] == "APPROVED":
+            if row["verification_status"] == "APPROVED" and confirm_phrase != "DELETE":
                 conn.rollback()
-                return jsonify({"success": False, "error": "Cannot delete an already approved team."}), 400
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": "Double confirmation required. Please type DELETE to remove an approved team.",
+                    }
+                ), 400
             cur.execute("DELETE FROM teams WHERE id = %s", (team_id,))
         conn.commit()
         for p in (row["payment_receipt_path"], row["ppt_path"]):
