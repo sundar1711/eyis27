@@ -6,7 +6,7 @@ import ssl
 from email.message import EmailMessage
 
 from config import Config
-from pdf_generator import generate_certificate_pdf
+from pdf_generator import filter_certificate_registrations, generate_certificate_pdf
 
 _APP_PW_GROUPED_RE = re.compile(r"^[A-Za-z0-9]{4}(?: [A-Za-z0-9]{4}){3}$")
 
@@ -128,9 +128,11 @@ def build_team_certificates_message(team, registrations, settings, logo_path, sm
 
     subject = f"EYIS'27 Official Certificates & Payment Receipt | Lot #{lot_no} – {college_name}"
 
+    cert_regs = filter_certificate_registrations(registrations)
+
     rank_map = {1: "First Place", 2: "Second Place", 3: "Third Place"}
     summary_lines = []
-    for reg in registrations:
+    for reg in cert_regs:
         r_label = rank_map.get(reg.get("winner_rank"), "Participation")
         summary_lines.append(f"  - {reg['participant_name']} ({reg['event_name']}) : {r_label}")
 
@@ -141,7 +143,7 @@ def build_team_certificates_message(team, registrations, settings, logo_path, sm
         f"Please find attached the official digital certificates for your team along with your submitted payment receipt:\n\n"
         + "\n".join(summary_lines)
         + "\n\nAttached Files:\n"
-        "  1. Official Merit / Participation Certificate(s) (PDF)\n"
+        "  1. Official Merit Certificate(s) (1st / 2nd / 3rd Place) & Participation Certificate(s) (non-winning participants) (PDF)\n"
         "  2. Submitted Registration Payment Receipt\n\n"
         "Warm regards,\n"
         "Organizing Committee — EYIS'27\n"
@@ -155,7 +157,7 @@ def build_team_certificates_message(team, registrations, settings, logo_path, sm
     msg["To"] = recipient
     msg.set_content(body)
 
-    for reg in registrations:
+    for reg in cert_regs:
         pdf_buf = generate_certificate_pdf(
             participant_name=reg["participant_name"],
             college_name=college_name,

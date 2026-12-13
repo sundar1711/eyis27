@@ -33,6 +33,7 @@ from mailer import (
     test_smtp_connection,
 )
 from pdf_generator import (
+    filter_certificate_registrations,
     generate_certificate_pdf,
     generate_staff_event_report_pdf,
     generate_team_verification_pdf,
@@ -339,6 +340,7 @@ def api_register_team():
 
             selected_entries = []
             unique_names_map = {}
+            seen_participant_events = {}
             ppt_required = False
 
             for ev_id_str, names_list in events_payload.items():
@@ -371,7 +373,23 @@ def api_register_team():
                                 "error": f"Invalid participant name '{pname}' in {ev['name']}. Only letters and spaces are allowed.",
                             }
                         ), 400
-                    unique_names_map[pname.lower()] = pname
+                    key = pname.lower()
+                    if key in seen_participant_events:
+                        conn.rollback()
+                        prev_event = seen_participant_events[key]
+                        if prev_event == ev["name"]:
+                            dup_msg = (
+                                f"Participant '{pname}' is entered multiple times in {ev['name']}. "
+                                "Duplicate participant names are not allowed."
+                            )
+                        else:
+                            dup_msg = (
+                                f"Participant '{pname}' is already registered in {prev_event}. "
+                                "Each participant is allowed in only one event."
+                            )
+                        return jsonify({"success": False, "error": dup_msg}), 400
+                    seen_participant_events[key] = ev["name"]
+                    unique_names_map[key] = pname
 
                 if ev["requires_ppt"]:
                     ppt_required = True
@@ -1242,6 +1260,124 @@ def admin_update_event(event_id):
         conn.close()
 
 
+@app.route("/admin/api/events/bulk-rules", methods=["PUT"])
+@admin_required
+def admin_bulk_update_event_rules():
+    data = request.get_json(silent=True) or {}
+    rules_items = data.get("rules")
+    if isinstance(rules_items, dict):
+        rules_items = [{"id": k, "rules": v} for k, v in rules_items.items()]
+    if not isinstance(rules_items, list) or not rules_items:
+        return jsonify({"success": False, "error": "No event rules provided."}), 400
+
+    parsed_updates = []
+    for item in rules_items:
+        if not isinstance(item, dict) or not str(item.get("id", "")).isdigit():
+            return jsonify({"success": False, "error": "Invalid event ID in rules update."}), 400
+        ev_id = int(item["id"])
+        rules_text = (item.get("rules") or "").strip()
+        if not rules_text:
+            return jsonify({"success": False, "error": "Event rules cannot be empty for any event."}), 400
+        parsed_updates.append((ev_id, rules_text))
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            for ev_id, rules_text in parsed_updates:
+                cur.execute("SELECT id FROM events WHERE id = %s", (ev_id,))
+                if not cur.fetchone():
+                    conn.rollback()
+                    return jsonify({"success": False, "error": f"Event ID {ev_id} not found."}), 404
+                cur.execute("UPDATE events SET rules = %s WHERE id = %s", (rules_text, ev_id))
+        conn.commit()
+        return jsonify({"success": True, "updated_count": len(parsed_updates)})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/events/bulk", methods=["PUT"])
+@admin_required
+def admin_bulk_update_events():
+    data = request.get_json(silent=True) or {}
+    events_list = data.get("events")
+    if not isinstance(events_list, list) or not events_list:
+        return jsonify({"success": False, "error": "No events provided for update."}), 400
+
+    parsed_events = []
+    seen_names = set()
+    for item in events_list:
+        if not isinstance(item, dict) or not str(item.get("id", "")).isdigit():
+            return jsonify({"success": False, "error": "Invalid event payload."}), 400
+        ev_id = int(item["id"])
+        name = _normalize_name(item.get("name"))
+        rules = (item.get("rules") or "").strip()
+        venue = (item.get("venue") or "").strip()
+        timing = (item.get("timing") or "").strip()
+        coord_name = (item.get("coordinator_name") or "").strip()
+        coord_phone = (item.get("coordinator_phone") or "").strip()
+        requires_ppt = 1 if item.get("requires_ppt") else 0
+
+        if not name or len(name) < 2 or len(name) > 150:
+            return jsonify({"success": False, "error": "Every event title must be between 2 and 150 characters."}), 400
+        if name.lower() in seen_names:
+            return jsonify({"success": False, "error": f"Duplicate event title '{name}' is not allowed."}), 400
+        seen_names.add(name.lower())
+
+        try:
+            max_participants = int(item.get("max_participants"))
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "error": f"Max participants for '{name}' must be a valid whole number."}), 400
+        if max_participants < 1 or max_participants > 20:
+            return jsonify({"success": False, "error": f"Max participants for '{name}' must be between 1 and 20."}), 400
+        if not rules:
+            return jsonify({"success": False, "error": f"Event rules for '{name}' cannot be empty."}), 400
+
+        parsed_events.append(
+            (name, max_participants, requires_ppt, rules, venue, timing, coord_name, coord_phone, ev_id)
+        )
+
+    submitted_ids = [row[-1] for row in parsed_events]
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            placeholders = ",".join(["%s"] * len(submitted_ids))
+            cur.execute(
+                f"SELECT id, name FROM events WHERE id NOT IN ({placeholders})",
+                tuple(submitted_ids),
+            )
+            other_names = {r["name"].strip().lower() for r in cur.fetchall()}
+            for row in parsed_events:
+                if row[0].lower() in other_names:
+                    conn.rollback()
+                    return jsonify({"success": False, "error": f"Another event named '{row[0]}' already exists."}), 400
+                cur.execute("SELECT id FROM events WHERE id = %s", (row[-1],))
+                if not cur.fetchone():
+                    conn.rollback()
+                    return jsonify({"success": False, "error": f"Event ID {row[-1]} not found."}), 404
+
+            for row in parsed_events:
+                cur.execute(
+                    """
+                    UPDATE events
+                    SET name = %s, max_participants = %s, requires_ppt = %s,
+                        rules = %s, venue = %s, timing = %s,
+                        coordinator_name = %s, coordinator_phone = %s
+                    WHERE id = %s
+                    """,
+                    row,
+                )
+        conn.commit()
+        return jsonify({"success": True, "updated_count": len(parsed_events)})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
 @app.route("/admin/api/settings", methods=["PUT"])
 @admin_required
 def admin_update_settings():
@@ -1302,6 +1438,28 @@ def admin_update_participant_name(reg_id):
                 conn.rollback()
                 return jsonify({"success": False, "error": "Registration entry not found."}), 404
             team_id = row["team_id"]
+
+            cur.execute(
+                """
+                SELECT er.participant_name, e.name AS event_name
+                FROM event_registrations er
+                JOIN events e ON e.id = er.event_id
+                WHERE er.team_id = %s AND er.id != %s
+                """,
+                (team_id, reg_id),
+            )
+            for other in cur.fetchall():
+                if _normalize_name(other["participant_name"]).lower() == new_name.lower():
+                    conn.rollback()
+                    return jsonify(
+                        {
+                            "success": False,
+                            "error": (
+                                f"Participant '{new_name}' is already registered in {other['event_name']}. "
+                                "Each participant is allowed in only one event."
+                            ),
+                        }
+                    ), 400
 
             cur.execute(
                 "UPDATE event_registrations SET participant_name = %s WHERE id = %s",
@@ -1669,7 +1827,8 @@ def admin_download_certificates_zip():
                     lot_no = team["lot_number"]
                     college_slug = _safe_zip_part(team["college_name"])
 
-                    for reg in regs:
+                    cert_regs = filter_certificate_registrations(regs)
+                    for reg in cert_regs:
                         pdf_buf = generate_certificate_pdf(
                             participant_name=reg["participant_name"],
                             college_name=team["college_name"],

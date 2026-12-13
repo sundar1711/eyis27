@@ -32,7 +32,7 @@
       <div class="stat-value">{{ stats.total_teams }}</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Unique Participants</div>
+      <div class="stat-label">Total Participants</div>
       <div class="stat-value">{{ stats.total_unique_participants }}</div>
     </div>
     <div class="stat-card">
@@ -547,7 +547,17 @@
     </div>
 
     <div class="card">
-      <h3 class="card-title">Edit Event Title, Max Participants, Rules, Venues, Timings &amp; Coordinators</h3>
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
+        <h3 class="card-title" style="margin: 0;">Edit Event Title, Max Participants, Rules, Venues, Timings &amp; Coordinators</h3>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <button type="button" class="btn btn-primary btn-sm" onclick="openEditAllRulesModal()">
+            Edit All Event Rules
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="saveAllEvents(this)">
+            Save All Events
+          </button>
+        </div>
+      </div>
       <div style="display: grid; gap: 18px;">
         {% for ev in events %}
         <div class="event-editor-card" data-event-id="{{ ev.id }}" style="padding: 18px; border-radius: 12px; background: rgba(6,10,20,0.9); border: 1px solid var(--border-subtle);">
@@ -602,6 +612,16 @@
         </div>
         {% endfor %}
       </div>
+      {% if events %}
+      <div style="margin-top: 18px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end;">
+        <button type="button" class="btn btn-secondary" onclick="openEditAllRulesModal()">
+          Edit All Event Rules
+        </button>
+        <button type="button" class="btn btn-primary" onclick="saveAllEvents(this)">
+          Save All Events
+        </button>
+      </div>
+      {% endif %}
     </div>
   </section>
 
@@ -715,7 +735,7 @@
         <div>
           <h3 class="card-title" style="margin: 0;">1. Select Event Winners (1st, 2nd &amp; 3rd Place)</h3>
           <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
-            Selected winners receive <strong>Certificate of Merit</strong>; all other participants receive <strong>Certificate of Participation</strong>.
+            Winning participants (1st, 2nd &amp; 3rd Place) receive only a <strong>Certificate of Merit</strong>; only non-winning participants receive a <strong>Certificate of Participation</strong>.
           </p>
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 8px;">
@@ -775,7 +795,7 @@
       </div>
       {% if teams %}
       <p style="margin: 10px 0 0; font-size: 0.83rem; color: var(--text-secondary);">
-        Note: Downloaded ZIPs automatically save your current winner selections and include <strong>1st, 2nd &amp; 3rd Place Merit Certificates</strong> (<code>_Winner_1/2/3.pdf</code>) along with <strong>Participation Certificates</strong> (<code>_Participation.pdf</code>).
+        Note: Downloaded ZIPs automatically save your current winner selections and include <strong>1st, 2nd &amp; 3rd Place Merit Certificates</strong> (<code>_Winner_1/2/3.pdf</code>) for winners, and <strong>Participation Certificates</strong> (<code>_Participation.pdf</code>) only for non-winning participants.
       </p>
       {% endif %}
     </div>
@@ -872,6 +892,27 @@
   </section>
 </div>
 
+<!-- Edit All Event Rules Modal -->
+<div class="modal-backdrop" id="editAllEventRulesModal">
+  <div class="modal-dialog" style="max-width: 780px;">
+    <div class="modal-header">
+      <h3 class="modal-title">Edit All Event Rules</h3>
+      <button type="button" class="modal-close" onclick="closeModal('editAllEventRulesModal')">&times;</button>
+    </div>
+    <p style="margin: 0 0 14px; font-size: 0.86rem; color: var(--text-secondary);">
+      Update rules for all symposium events below in one place and click <strong>Update All Event Rules</strong> to save all changes together.
+    </p>
+    <div id="allEventRulesContainer" style="display: grid; gap: 14px;"></div>
+    <div id="allEventRulesErrorBox" class="alert alert-error" style="display: none; margin-top: 12px;"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('editAllEventRulesModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" id="saveAllEventRulesBtn" onclick="saveAllEventRules(this)">
+        Update All Event Rules
+      </button>
+    </div>
+  </div>
+</div>
+
 <!-- Edit Participant Modal -->
 <div class="modal-backdrop" id="editParticipantModal">
   <div class="modal-dialog">
@@ -902,7 +943,7 @@
     <div class="alert alert-info">
       First, your latest winner selections will be saved. Each registered Team Leader will receive an email with:
       <ul style="margin: 8px 0 0; padding-left: 18px;">
-        <li>Official <strong>Certificate of Merit</strong> (1st / 2nd / 3rd Place) &amp; <strong>Certificate of Participation</strong> (all other entries)</li>
+        <li>Official <strong>Certificate of Merit</strong> (1st / 2nd / 3rd Place winners only) &amp; <strong>Certificate of Participation</strong> (non-winning participants only)</li>
         <li>Their submitted <strong>Payment Receipt</strong> attached</li>
       </ul>
     </div>

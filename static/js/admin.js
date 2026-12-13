@@ -306,6 +306,178 @@
     setTimeout(() => window.location.reload(), 700);
   };
 
+  // Save all event cards at once
+  window.saveAllEvents = async function (btn) {
+    const cards = Array.from(document.querySelectorAll(".event-editor-card"));
+    if (!cards.length) {
+      showAdminToast("No events available to update.", true);
+      return;
+    }
+    const eventsPayload = [];
+    for (const card of cards) {
+      const eventId = card.dataset.eventId;
+      const name = card.querySelector(".ev-name").value.trim();
+      const maxParticipants = parseInt(card.querySelector(".ev-max-participants").value, 10);
+      const rules = card.querySelector(".ev-rules").value.trim();
+      if (!name || name.length < 2) {
+        showAdminToast("Every event must have a valid Event Title (at least 2 characters).", true);
+        return;
+      }
+      if (!maxParticipants || maxParticipants < 1 || maxParticipants > 20) {
+        showAdminToast(`Max Participants for "${name}" must be between 1 and 20.`, true);
+        return;
+      }
+      if (!rules) {
+        showAdminToast(`Event Rules for "${name}" cannot be empty.`, true);
+        return;
+      }
+      eventsPayload.push({
+        id: eventId,
+        name,
+        max_participants: maxParticipants,
+        requires_ppt: card.querySelector(".ev-requires-ppt").checked,
+        venue: card.querySelector(".ev-venue").value,
+        timing: card.querySelector(".ev-timing").value,
+        coordinator_name: card.querySelector(".ev-coord-name").value,
+        coordinator_phone: card.querySelector(".ev-coord-phone").value,
+        rules,
+      });
+    }
+
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Saving All...";
+    }
+    try {
+      const resp = await fetch("/admin/api/events/bulk", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ events: eventsPayload }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to update all events.", true);
+        return;
+      }
+      showAdminToast(`All ${data.updated_count} events updated across all dashboards! Reloading...`, false);
+      setTimeout(() => window.location.reload(), 700);
+    } catch (e) {
+      showAdminToast("Network error while saving all events.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  };
+
+  // Edit all event rules in one modal
+  window.openEditAllRulesModal = function () {
+    const container = document.getElementById("allEventRulesContainer");
+    const errBox = document.getElementById("allEventRulesErrorBox");
+    if (!container) return;
+    container.innerHTML = "";
+    if (errBox) {
+      errBox.style.display = "none";
+      errBox.textContent = "";
+    }
+
+    const cards = Array.from(document.querySelectorAll(".event-editor-card"));
+    if (!cards.length) {
+      showAdminToast("No events found to edit.", true);
+      return;
+    }
+
+    cards.forEach((card) => {
+      const evId = card.dataset.eventId;
+      const evTitle = card.querySelector(".ev-name").value.trim() || "Event";
+      const evRules = card.querySelector(".ev-rules").value;
+
+      const wrap = document.createElement("div");
+      wrap.className = "form-group";
+      wrap.style.marginBottom = "0";
+      wrap.style.padding = "12px";
+      wrap.style.borderRadius = "10px";
+      wrap.style.background = "rgba(6,10,20,0.9)";
+      wrap.style.border = "1px solid var(--border-subtle)";
+
+      const label = document.createElement("label");
+      label.className = "form-label";
+      label.textContent = evTitle + " — Rules *";
+      label.setAttribute("for", "bulkRuleInput_" + evId);
+
+      const textarea = document.createElement("textarea");
+      textarea.id = "bulkRuleInput_" + evId;
+      textarea.className = "form-control bulk-ev-rule-input";
+      textarea.dataset.eventId = evId;
+      textarea.dataset.eventName = evTitle;
+      textarea.rows = 4;
+      textarea.value = evRules;
+
+      wrap.appendChild(label);
+      wrap.appendChild(textarea);
+      container.appendChild(wrap);
+    });
+
+    document.getElementById("editAllEventRulesModal").classList.add("open");
+  };
+
+  window.saveAllEventRules = async function (btn) {
+    const errBox = document.getElementById("allEventRulesErrorBox");
+    const inputs = Array.from(document.querySelectorAll(".bulk-ev-rule-input"));
+    const rulesPayload = [];
+    for (const ta of inputs) {
+      const val = ta.value.trim();
+      if (!val) {
+        errBox.textContent = `Rules for "${ta.dataset.eventName}" cannot be empty.`;
+        errBox.style.display = "block";
+        ta.focus();
+        return;
+      }
+      rulesPayload.push({ id: ta.dataset.eventId, rules: val });
+    }
+    errBox.style.display = "none";
+
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Updating...";
+    }
+    try {
+      const resp = await fetch("/admin/api/events/bulk-rules", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rules: rulesPayload }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        errBox.textContent = data.error || "Failed to update event rules.";
+        errBox.style.display = "block";
+        return;
+      }
+      // Sync updated rules back into the per-event editor cards too
+      rulesPayload.forEach((item) => {
+        const card = document.querySelector(`.event-editor-card[data-event-id="${item.id}"]`);
+        if (card) {
+          const ta = card.querySelector(".ev-rules");
+          if (ta) ta.value = item.rules;
+        }
+      });
+      closeModal("editAllEventRulesModal");
+      showAdminToast(`All ${data.updated_count} event rules updated successfully! Reloading...`, false);
+      setTimeout(() => window.location.reload(), 700);
+    } catch (e) {
+      errBox.textContent = "Network error while updating event rules.";
+      errBox.style.display = "block";
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  };
+
   // Delete event
   window.deleteEvent = async function (eventId, eventName) {
     if (!confirm(`Delete event "${eventName}"? This will remove it from the website, registration page, and reports.`)) {

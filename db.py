@@ -149,7 +149,7 @@ DEFAULT_EVENTS = [
 DEFAULT_SETTINGS = {
     "overall_rules": (
         "1. Only one-time online registration is permitted per college team using a valid Team Leader email address.\n"
-        "2. Each participant is required to pay a registration fee of ₹236 (a student participating in multiple events pays ₹236 once).\n"
+        "2. Each participant is permitted to participate in only ONE event, with a registration fee of ₹236 per participant.\n"
         "3. All participants must carry their valid college ID card and the assigned Lot Number on the day of the symposium.\n"
         "4. Teams are not required to participate in all events; you may register for one or more events of your choice.\n"
         "5. For Paper Presentation, uploading the presentation file (.ppt, .pptx, or .pdf) during registration is mandatory.\n"
@@ -158,7 +158,7 @@ DEFAULT_SETTINGS = {
         "8. The decision of the judges and event coordinators will be final and binding."
     ),
     "payment_instructions": (
-        "Registration Fee: ₹236 per unique participant.\n"
+        "Registration Fee: ₹236 per participant (each participant is allowed in only one event).\n"
         "UPI ID: vhnsnit.eyis27@okaxis (Update in Admin Panel)\n"
         "Account Name: Head, Dept. of IT, VHNSN College\n"
         "Please complete the UPI/Bank transfer for the calculated total amount and upload a clear screenshot or PDF receipt that clearly shows the UPI Reference Number, Transaction ID, Paid Amount, and Payment Status."
@@ -457,6 +457,30 @@ def ensure_database_and_tables():
                 UPDATE settings
                 SET setting_value = REPLACE(setting_value, '(.ppt / .pptx)', '(.ppt, .pptx, or .pdf)')
                 WHERE setting_key = 'overall_rules' AND setting_value LIKE '%(.ppt / .pptx)%'
+                """
+            )
+            cur.execute(
+                """
+                UPDATE settings
+                SET setting_value = REPLACE(
+                    setting_value,
+                    'Each participant is required to pay a registration fee of ₹236 (a student participating in multiple events pays ₹236 once).',
+                    'Each participant is permitted to participate in only ONE event, with a registration fee of ₹236 per participant.'
+                )
+                WHERE setting_key = 'overall_rules'
+                  AND setting_value LIKE '%a student participating in multiple events pays ₹236 once%'
+                """
+            )
+            cur.execute(
+                """
+                UPDATE settings
+                SET setting_value = REPLACE(
+                    setting_value,
+                    'Registration Fee: ₹236 per unique participant.',
+                    'Registration Fee: ₹236 per participant (each participant is allowed in only one event).'
+                )
+                WHERE setting_key = 'payment_instructions'
+                  AND setting_value LIKE '%Registration Fee: ₹236 per unique participant.%'
                 """
             )
 

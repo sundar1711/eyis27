@@ -115,6 +115,67 @@
   });
 
   // Handle event checkbox toggle & fee calculation
+  function findParticipantConflicts() {
+    const seen = new Map();
+    const conflicts = new Map();
+
+    document.querySelectorAll(".event-reg-card").forEach((card) => {
+      const chk = card.querySelector(".event-checkbox");
+      if (!chk.checked) return;
+      const evId = card.dataset.eventId;
+      const evName = card.dataset.eventName;
+
+      card.querySelectorAll(".participant-name-input").forEach((inp) => {
+        const cleaned = normalizeName(inp.value);
+        if (!cleaned || cleaned.length < 2 || !NAME_REGEX.test(cleaned)) return;
+        const key = cleaned.toLowerCase();
+        if (seen.has(key)) {
+          const prev = seen.get(key);
+          const message =
+            prev.eventId === evId
+              ? `"${cleaned}" is already entered in ${evName}. Duplicate participant names are not allowed.`
+              : `"${cleaned}" is already entered in "${prev.eventName}". Each participant is allowed in only one event.`;
+          conflicts.set(inp, {
+            key,
+            name: cleaned,
+            eventId: evId,
+            eventName: evName,
+            otherEventId: prev.eventId,
+            otherEventName: prev.eventName,
+            message,
+          });
+        } else {
+          seen.set(key, { eventId: evId, eventName: evName, name: cleaned, input: inp });
+        }
+      });
+    });
+
+    return conflicts;
+  }
+
+  function updateDuplicateIndicators() {
+    const conflicts = findParticipantConflicts();
+    document.querySelectorAll(".participant-name-input").forEach((inp) => {
+      const dupEl = inp.parentElement.querySelector(".duplicate-error");
+      const conflict = conflicts.get(inp);
+      if (conflict) {
+        if (dupEl) {
+          dupEl.textContent = conflict.message;
+          dupEl.style.display = "block";
+        }
+        inp.style.borderColor = "#ef4444";
+      } else {
+        if (dupEl) {
+          dupEl.textContent = "";
+          dupEl.style.display = "none";
+        }
+        inp.style.borderColor = "";
+        delete inp.dataset.lastAlertKey;
+      }
+    });
+    return conflicts;
+  }
+
   function recalculateFee() {
     const uniqueMap = new Map();
     document.querySelectorAll(".event-reg-card").forEach((card) => {
@@ -147,8 +208,30 @@
       } else {
         card.classList.remove("active");
         card.querySelectorAll(".name-error").forEach((e) => (e.style.display = "none"));
+        card.querySelectorAll(".duplicate-error").forEach((e) => {
+          e.textContent = "";
+          e.style.display = "none";
+        });
+        card.querySelectorAll(".participant-name-input").forEach((inp) => {
+          inp.style.borderColor = "";
+          delete inp.dataset.lastAlertKey;
+        });
       }
+      const conflicts = updateDuplicateIndicators();
       recalculateFee();
+      if (this.checked) {
+        for (const inp of card.querySelectorAll(".participant-name-input")) {
+          const conflict = conflicts.get(inp);
+          if (conflict) {
+            const sig = `${conflict.key}|${conflict.otherEventId}`;
+            if (inp.dataset.lastAlertKey !== sig) {
+              inp.dataset.lastAlertKey = sig;
+              alert(conflict.message);
+            }
+            break;
+          }
+        }
+      }
     });
   });
 
@@ -161,7 +244,20 @@
       } else {
         errEl.style.display = "none";
       }
+      updateDuplicateIndicators();
       recalculateFee();
+    });
+
+    inp.addEventListener("blur", function () {
+      const conflicts = updateDuplicateIndicators();
+      const conflict = conflicts.get(this);
+      if (conflict) {
+        const sig = `${conflict.key}|${conflict.otherEventId}`;
+        if (this.dataset.lastAlertKey !== sig) {
+          this.dataset.lastAlertKey = sig;
+          alert(conflict.message);
+        }
+      }
     });
   });
 
@@ -212,6 +308,7 @@
 
     const selectedEvents = {};
     const summaryEvents = [];
+    const seenParticipantEvents = new Map();
     let pptRequired = false;
     let pptInputEl = null;
 
@@ -234,6 +331,20 @@
           showError(`Invalid participant name "${cleaned}" in ${evName}. Only letters and spaces are allowed.`);
           return null;
         }
+        const key = cleaned.toLowerCase();
+        if (seenParticipantEvents.has(key)) {
+          const prevEvent = seenParticipantEvents.get(key);
+          const dupMsg =
+            prevEvent === evName
+              ? `"${cleaned}" is entered multiple times in ${evName}. Duplicate participant names are not allowed.`
+              : `"${cleaned}" is already entered in "${prevEvent}". Each participant is allowed in only one event.`;
+          updateDuplicateIndicators();
+          showError(dupMsg);
+          alert(dupMsg);
+          inp.focus();
+          return null;
+        }
+        seenParticipantEvents.set(key, evName);
         names.push(cleaned);
       }
 
@@ -337,7 +448,7 @@
         <div><strong>College:</strong> ${escapeHtml(payload.collegeName)}</div>
         <div><strong>Department:</strong> ${escapeHtml(payload.deptName)}</div>
         <div><strong>Team Leader Email:</strong> ${escapeHtml(payload.email)}</div>
-        <div><strong>Unique Participants:</strong> ${payload.feeInfo.count} (${escapeHtml(payload.feeInfo.names.join(", "))})</div>
+        <div><strong>Total Participants:</strong> ${payload.feeInfo.count} (${escapeHtml(payload.feeInfo.names.join(", "))})</div>
         <div><strong>Total Registration Fee:</strong> ₹${payload.feeInfo.total}</div>
         <div><strong>Payment Receipt:</strong> ${escapeHtml(payload.receiptFile.name)}</div>
         ${payload.pptFile ? `<div><strong>Paper Presentation File:</strong> ${escapeHtml(payload.pptFile.name)}</div>` : ""}

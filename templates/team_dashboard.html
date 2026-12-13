@@ -62,7 +62,7 @@
         <div><strong>College:</strong> {{ team.college_name }}</div>
         <div><strong>Department:</strong> {{ team.department_name }}</div>
         <div><strong>Team Leader Email:</strong> {{ team.leader_email }}</div>
-        <div><strong>Unique Participants:</strong> {{ team.unique_participant_count }} &middot; <strong>Declared Fee:</strong> ₹{{ team.total_amount }}</div>
+        <div><strong>Total Participants:</strong> {{ team.unique_participant_count }} &middot; <strong>Declared Fee:</strong> ₹{{ team.total_amount }}</div>
         <div>
           <strong>Payment Receipt:</strong> {{ team.payment_receipt_original_name }}
           {% if team.ppt_original_name %}
@@ -111,7 +111,7 @@
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px;">
       <h3 class="card-title" style="margin: 0;">Confirmed Events &amp; Participants</h3>
       <span class="event-badge">
-        Unique Participants: {{ team.unique_participant_count }} &middot; Fee Paid: ₹{{ team.total_amount }}
+        Total Participants: {{ team.unique_participant_count }} &middot; Fee Paid: ₹{{ team.total_amount }}
       </span>
     </div>
 

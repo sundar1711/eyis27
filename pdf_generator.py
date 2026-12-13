@@ -324,7 +324,7 @@ def generate_team_verification_pdf(teams_data):
                 Paragraph(f"<b>Department:</b> {_esc(team['department_name'])}", st["meta"]),
             ],
             [
-                Paragraph(f"<b>Unique Participants:</b> {team['unique_participant_count']}", st["meta"]),
+                Paragraph(f"<b>Total Participants:</b> {team['unique_participant_count']}", st["meta"]),
                 Paragraph(f"<b>Total Fee Paid:</b> Rs. {team['total_amount']}/-", st["meta"]),
             ],
         ]
@@ -438,6 +438,28 @@ def generate_team_verification_pdf(teams_data):
     doc.build(story)
     buffer.seek(0)
     return buffer
+
+
+def filter_certificate_registrations(registrations):
+    """
+    Filters registrations for certificate generation:
+    - Participants who won 1st, 2nd, or 3rd prize receive ONLY their Merit certificate(s).
+    - Participation certificates are generated ONLY for participants who did not win any prize.
+    """
+    winning_names = {
+        " ".join((r.get("participant_name") or "").strip().split()).lower()
+        for r in registrations
+        if r.get("winner_rank") in (1, 2, 3)
+    }
+    eligible = []
+    for r in registrations:
+        if r.get("winner_rank") in (1, 2, 3):
+            eligible.append(r)
+        else:
+            norm_name = " ".join((r.get("participant_name") or "").strip().split()).lower()
+            if norm_name not in winning_names:
+                eligible.append(r)
+    return eligible
 
 
 def generate_certificate_pdf(
