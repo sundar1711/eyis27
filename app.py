@@ -208,7 +208,30 @@ def register_page():
     conn = get_connection(autocommit=True)
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, name FROM colleges ORDER BY name ASC")
+            cur.execute(
+                """
+                SELECT c.id, c.name
+                FROM colleges c
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM departments d
+                    WHERE d.college_id = c.id
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM teams t
+                          WHERE t.verification_status = 'APPROVED'
+                            AND (
+                                (t.college_id = c.id AND t.department_id = d.id)
+                                OR (
+                                    LOWER(TRIM(t.college_name)) = LOWER(TRIM(c.name))
+                                    AND LOWER(TRIM(t.department_name)) = LOWER(TRIM(d.name))
+                                )
+                            )
+                      )
+                )
+                ORDER BY c.name ASC
+                """
+            )
             colleges = cur.fetchall()
         events = _fetch_all_events(conn)
         settings = get_settings_dict(conn)
@@ -232,11 +255,54 @@ def api_departments_by_college(college_id):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, name FROM departments WHERE college_id = %s ORDER BY name ASC",
+                """
+                SELECT d.id, d.name
+                FROM departments d
+                JOIN colleges c ON c.id = d.college_id
+                WHERE d.college_id = %s
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM teams t
+                      WHERE t.verification_status = 'APPROVED'
+                        AND (
+                            (t.college_id = d.college_id AND t.department_id = d.id)
+                            OR (
+                                LOWER(TRIM(t.college_name)) = LOWER(TRIM(c.name))
+                                AND LOWER(TRIM(t.department_name)) = LOWER(TRIM(d.name))
+                            )
+                        )
+                  )
+                ORDER BY d.name ASC
+                """,
                 (college_id,),
             )
             depts = cur.fetchall()
         return jsonify({"success": True, "departments": depts})
+    finally:
+        conn.close()
+
+
+@app.route("/api/check-team")
+def api_check_team_availability():
+    college_name = _normalize_name(request.args.get("college_name"))
+    department_name = _normalize_name(request.args.get("department_name"))
+    if not college_name or not department_name:
+        return jsonify({"exists": False})
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id FROM teams
+                WHERE verification_status = 'APPROVED'
+                  AND LOWER(TRIM(college_name)) = %s
+                  AND LOWER(TRIM(department_name)) = %s
+                LIMIT 1
+                """,
+                (college_name.lower(), department_name.lower()),
+            )
+            exists = cur.fetchone() is not None
+        return jsonify({"exists": exists})
     finally:
         conn.close()
 
@@ -322,6 +388,45 @@ def api_register_team():
                     return jsonify(
                         {"success": False, "error": "Selected department does not belong to this college."}
                     ), 400
+
+            # Prevent duplicate registration for an already approved (College, Department) team
+            if not is_other_college:
+                cur.execute(
+                    """
+                    SELECT id FROM teams
+                    WHERE verification_status = 'APPROVED'
+                      AND (
+                          (college_id = %s AND department_id = %s)
+                          OR (LOWER(TRIM(college_name)) = %s AND LOWER(TRIM(department_name)) = %s)
+                      )
+                    LIMIT 1
+                    """,
+                    (
+                        college["id"],
+                        department["id"],
+                        college["name"].strip().lower(),
+                        department["name"].strip().lower(),
+                    ),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT id FROM teams
+                    WHERE verification_status = 'APPROVED'
+                      AND LOWER(TRIM(college_name)) = %s
+                      AND LOWER(TRIM(department_name)) = %s
+                    LIMIT 1
+                    """,
+                    (college["name"].strip().lower(), department["name"].strip().lower()),
+                )
+            if cur.fetchone():
+                conn.rollback()
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": f"{college['name']} ({department['name']}) is already registered and approved.",
+                    }
+                ), 409
 
             # Enforce one registration per email
             cur.execute("SELECT id FROM teams WHERE LOWER(leader_email) = %s", (leader_email,))
@@ -810,6 +915,40 @@ def admin_verify_team(team_id):
             if team["verification_status"] == "APPROVED" and team["lot_number"] is not None:
                 conn.commit()
                 return jsonify({"success": True, "lot_number": team["lot_number"]})
+
+            cur.execute(
+                """
+                SELECT id, lot_number FROM teams
+                WHERE verification_status = 'APPROVED'
+                  AND id != %s
+                  AND (
+                      (%s IS NOT NULL AND %s IS NOT NULL AND college_id = %s AND department_id = %s)
+                      OR (LOWER(TRIM(college_name)) = %s AND LOWER(TRIM(department_name)) = %s)
+                  )
+                LIMIT 1
+                """,
+                (
+                    team_id,
+                    team["college_id"],
+                    team["department_id"],
+                    team["college_id"],
+                    team["department_id"],
+                    (team["college_name"] or "").strip().lower(),
+                    (team["department_name"] or "").strip().lower(),
+                ),
+            )
+            existing_approved = cur.fetchone()
+            if existing_approved:
+                conn.rollback()
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": (
+                            f"{team['college_name']} ({team['department_name']}) is already approved "
+                            f"under Lot #{existing_approved['lot_number']}."
+                        ),
+                    }
+                ), 409
 
             cur.execute(
                 "SELECT COALESCE(MAX(lot_number), %s) AS max_lot FROM teams WHERE lot_number IS NOT NULL FOR UPDATE",

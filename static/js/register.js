@@ -90,7 +90,7 @@
         });
         deptSelect.disabled = false;
       } else {
-        deptSelect.innerHTML = '<option value="">No departments configured for this college</option>';
+        deptSelect.innerHTML = '<option value="">No available departments for this college</option>';
       }
     } catch (e) {
       deptSelect.innerHTML = '<option value="">Failed to load departments</option>';
@@ -433,6 +433,19 @@
         emailFeedback.style.display = "block";
         showError("This Team Leader email has already been registered. Only one registration per email is permitted.");
         return;
+      }
+      if (payload.isOtherCollege) {
+        const teamResp = await fetch(
+          "/api/check-team?college_name=" +
+            encodeURIComponent(payload.collegeName) +
+            "&department_name=" +
+            encodeURIComponent(payload.deptName)
+        );
+        const teamData = await teamResp.json();
+        if (teamData.exists) {
+          showError(`${payload.collegeName} (${payload.deptName}) is already registered and approved.`);
+          return;
+        }
       }
     } catch (_) {
       // Backend /api/register still enforces uniqueness atomically
