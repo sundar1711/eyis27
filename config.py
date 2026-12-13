@@ -16,7 +16,7 @@ def _parse_database_url():
         "port": parsed.port or 3306,
         "user": parsed.username or "root",
         "password": parsed.password or "",
-        "db": parsed.path.lstrip("/") or "ice26_symposium",
+        "db": parsed.path.lstrip("/") or "eyis27",
     }
 
 
@@ -48,7 +48,7 @@ class Config:
         if "password" in _url_cfg
         else (os.getenv("MYSQL_PASSWORD") if os.getenv("MYSQL_PASSWORD") is not None else os.getenv("MYSQLPASSWORD", ""))
     )
-    MYSQL_DB = _url_cfg.get("db") or os.getenv("MYSQL_DB") or os.getenv("MYSQLDATABASE") or "ice26_symposium"
+    MYSQL_DB = _url_cfg.get("db") or os.getenv("MYSQL_DB") or os.getenv("MYSQLDATABASE") or "eyis27"
     MYSQL_SSL_CA = os.getenv("MYSQL_SSL_CA", "").strip()
     MYSQL_USE_SSL = os.getenv("MYSQL_USE_SSL", "false").lower() == "true"
     MYSQL_SSL_DISABLED = os.getenv("MYSQL_SSL_DISABLED", "false").lower() == "true"

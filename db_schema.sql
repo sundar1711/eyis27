@@ -1,9 +1,9 @@
--- ICE'26 Inter-Collegiate Symposium Database Schema (MySQL 8 / MariaDB 10.4+)
-CREATE DATABASE IF NOT EXISTS `ice26_symposium`
+-- EYIS'27 Inter-Collegiate Symposium Database Schema (MySQL 8 / MariaDB 10.4+)
+CREATE DATABASE IF NOT EXISTS `eyis27`
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
-USE `ice26_symposium`;
+USE `eyis27`;
 
 CREATE TABLE IF NOT EXISTS `colleges` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,

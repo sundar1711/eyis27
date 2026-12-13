@@ -37,7 +37,7 @@ cd d:\intercollege
 python app.py
 ```
 On startup, `ensure_database_and_tables()` automatically:
-- Creates database `ice26_symposium` (if it does not exist)
+- Creates database `eyis27` (if it does not exist)
 - Creates all tables (`colleges`, `departments`, `events`, `settings`, `teams`, `event_registrations`, `email_logs`)
 - Seeds the 6 initial colleges, departments, 7 events, overall rules, and payment instructions.
 
