@@ -1,3 +1,4 @@
+import hmac
 import io
 import json
 import os
@@ -82,10 +83,14 @@ def _validate_participant_name(name):
     return bool(NAME_REGEX.match(name))
 
 
+def _is_admin_authenticated():
+    return bool(session.get("is_admin") and session.get("admin_secret_ok"))
+
+
 def admin_required(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
-        if not session.get("is_admin"):
+        if not _is_admin_authenticated():
             if request.path.startswith("/admin/api"):
                 return jsonify({"success": False, "error": "Admin authentication required."}), 401
             return redirect(url_for("admin_login"))
@@ -600,11 +605,16 @@ def admin_login():
     if request.method == "POST":
         username = (request.form.get("username") or "").strip()
         password = request.form.get("password") or ""
-        if username == Config.ADMIN_USERNAME and password == Config.ADMIN_PASSWORD:
+        secret_code = (request.form.get("secret_code") or "").strip()
+        valid_user = hmac.compare_digest(username, Config.ADMIN_USERNAME)
+        valid_pass = hmac.compare_digest(password, Config.ADMIN_PASSWORD)
+        valid_secret = hmac.compare_digest(secret_code, Config.ADMIN_SECRET_CODE)
+        if valid_user and valid_pass and valid_secret:
             session["is_admin"] = True
+            session["admin_secret_ok"] = True
             return redirect(url_for("admin_dashboard"))
-        flash("Invalid admin username or password.", "error")
-    if session.get("is_admin"):
+        flash("Invalid username, password, or admin secret code.", "error")
+    if _is_admin_authenticated():
         return redirect(url_for("admin_dashboard"))
     return render_template("admin_login.html")
 
@@ -612,6 +622,7 @@ def admin_login():
 @app.route("/admin/logout")
 def admin_logout():
     session.pop("is_admin", None)
+    session.pop("admin_secret_ok", None)
     return redirect(url_for("admin_login"))
 
 

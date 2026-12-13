@@ -18,6 +18,18 @@
         <label class="form-label" for="password">Password</label>
         <input type="password" id="password" name="password" class="form-control" required />
       </div>
+      <div class="form-group">
+        <label class="form-label" for="secret_code">Admin Secret Code</label>
+        <input
+          type="password"
+          id="secret_code"
+          name="secret_code"
+          class="form-control"
+          placeholder="Enter admin secret code"
+          autocomplete="off"
+          required
+        />
+      </div>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 18px;">
         <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">&larr; Home</a>
         <button type="submit" class="btn btn-primary">Sign In</button>
