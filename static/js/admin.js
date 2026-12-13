@@ -1,0 +1,682 @@
+(function () {
+  const toastEl = document.getElementById("adminToast");
+
+  window.showAdminToast = function (msg, isError) {
+    toastEl.textContent = msg;
+    toastEl.className = "alert " + (isError ? "alert-error" : "alert-success");
+    toastEl.style.display = "block";
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  window.closeModal = function (id) {
+    document.getElementById(id).classList.remove("open");
+  };
+
+  // Tabs
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", function () {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+      this.classList.add("active");
+      document.getElementById(this.dataset.tab).classList.add("active");
+    });
+  });
+
+  // Search teams
+  const searchInput = document.getElementById("teamSearchInput");
+  if (searchInput) {
+    searchInput.addEventListener("input", function () {
+      const q = this.value.trim().toLowerCase();
+      document.querySelectorAll(".team-row").forEach((row) => {
+        row.style.display = row.dataset.search.includes(q) ? "" : "none";
+      });
+    });
+  }
+
+  // Edit participant name
+  window.openEditParticipantModal = function (regId, currentName, eventName) {
+    document.getElementById("editRegId").value = regId;
+    document.getElementById("editPartNameInput").value = currentName;
+    document.getElementById("editPartEventLabel").textContent = "Event: " + eventName;
+    document.getElementById("editParticipantModal").classList.add("open");
+  };
+
+  window.submitParticipantEdit = async function () {
+    const regId = document.getElementById("editRegId").value;
+    const newName = document.getElementById("editPartNameInput").value.trim();
+    const resp = await fetch("/admin/api/registrations/" + regId, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ participant_name: newName }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.success) {
+      alert(data.error || "Failed to update participant name.");
+      return;
+    }
+    const nameEl = document.getElementById("regName_" + regId);
+    if (nameEl) nameEl.textContent = data.participant_name;
+    const pendEl = document.getElementById("regName_pending_" + regId);
+    if (pendEl) pendEl.textContent = data.participant_name;
+    closeModal("editParticipantModal");
+    showAdminToast("Participant name updated successfully.", false);
+  };
+
+  // Verification Desk actions
+  window.verifyPendingTeam = async function (teamId, collegeName, totalAmount) {
+    if (!confirm(`Verify and approve "${collegeName}" (Fee: ₹${totalAmount})? This will assign the next Lot Number and add the team to all selected events.`)) {
+      return;
+    }
+    const resp = await fetch(`/admin/api/teams/${teamId}/verify`, { method: "POST" });
+    const data = await resp.json();
+    if (!resp.ok || !data.success) {
+      showAdminToast(data.error || "Verification failed.", true);
+      return;
+    }
+    alert(`Team Verified & Approved! Assigned Lot Number: ${data.lot_number}`);
+    window.location.reload();
+  };
+
+  window.rejectPendingTeam = async function (teamId, collegeName) {
+    const reason = prompt(`Enter rejection reason for "${collegeName}" (e.g., Invalid payment receipt):`, "Payment receipt or details could not be verified.");
+    if (reason === null) return;
+    const resp = await fetch(`/admin/api/teams/${teamId}/reject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: reason.trim() }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.success) {
+      showAdminToast(data.error || "Rejection failed.", true);
+      return;
+    }
+    window.location.reload();
+  };
+
+  window.deleteUnverifiedTeam = async function (teamId, email) {
+    if (!confirm(`Permanently delete rejected entry for "${email}" so they can register again?`)) return;
+    const resp = await fetch(`/admin/api/teams/${teamId}`, { method: "DELETE" });
+    const data = await resp.json();
+    if (!resp.ok || !data.success) {
+      showAdminToast(data.error || "Delete failed.", true);
+      return;
+    }
+    window.location.reload();
+  };
+
+  // Save global settings
+  window.saveGlobalSettings = async function () {
+    const payload = {
+      event_date: document.getElementById("settingEventDate").value,
+      overall_rules: document.getElementById("settingOverallRules").value,
+      payment_instructions: document.getElementById("settingPaymentInstructions").value,
+    };
+    const resp = await fetch("/admin/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    showAdminToast(data.success ? "Global settings updated." : (data.error || "Update failed."), !data.success);
+  };
+
+  // Add new event
+  window.addNewEvent = async function () {
+    const name = document.getElementById("newEventName").value.trim();
+    const maxParticipants = parseInt(document.getElementById("newEventMaxParticipants").value, 10);
+    const rules = document.getElementById("newEventRules").value.trim();
+    const payload = {
+      name,
+      max_participants: maxParticipants,
+      venue: document.getElementById("newEventVenue").value.trim(),
+      timing: document.getElementById("newEventTiming").value.trim(),
+      coordinator_name: document.getElementById("newEventCoordName").value.trim(),
+      coordinator_phone: document.getElementById("newEventCoordPhone").value.trim(),
+      rules,
+      requires_ppt: document.getElementById("newEventRequiresPpt").checked,
+    };
+    if (!name) {
+      showAdminToast("Please enter an Event Title.", true);
+      return;
+    }
+    if (!maxParticipants || maxParticipants < 1 || maxParticipants > 20) {
+      showAdminToast("Max Participants must be between 1 and 20.", true);
+      return;
+    }
+    if (!rules) {
+      showAdminToast("Please enter Event Rules.", true);
+      return;
+    }
+    const resp = await fetch("/admin/api/events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.success) {
+      showAdminToast(data.error || "Failed to add event.", true);
+      return;
+    }
+    showAdminToast(`Event "${name}" added! Updating all sections...`, false);
+    setTimeout(() => window.location.reload(), 700);
+  };
+
+  // Save event details
+  window.saveEventDetails = async function (eventId, btn) {
+    const card = btn.closest(".event-editor-card");
+    const name = card.querySelector(".ev-name").value.trim();
+    const maxParticipants = parseInt(card.querySelector(".ev-max-participants").value, 10);
+    const rules = card.querySelector(".ev-rules").value.trim();
+    const payload = {
+      name,
+      max_participants: maxParticipants,
+      requires_ppt: card.querySelector(".ev-requires-ppt").checked,
+      venue: card.querySelector(".ev-venue").value,
+      timing: card.querySelector(".ev-timing").value,
+      coordinator_name: card.querySelector(".ev-coord-name").value,
+      coordinator_phone: card.querySelector(".ev-coord-phone").value,
+      rules,
+    };
+    const resp = await fetch("/admin/api/events/" + eventId, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.success) {
+      showAdminToast(data.error || "Save failed.", true);
+      return;
+    }
+    showAdminToast("Event details updated across all dashboards! Reloading...", false);
+    setTimeout(() => window.location.reload(), 700);
+  };
+
+  // Delete event
+  window.deleteEvent = async function (eventId, eventName) {
+    if (!confirm(`Delete event "${eventName}"? This will remove it from the website, registration page, and reports.`)) {
+      return;
+    }
+    const resp = await fetch("/admin/api/events/" + eventId, { method: "DELETE" });
+    const data = await resp.json();
+    if (!resp.ok || !data.success) {
+      showAdminToast(data.error || "Could not delete event.", true);
+      return;
+    }
+    showAdminToast(`Event "${eventName}" deleted.`, false);
+    setTimeout(() => window.location.reload(), 700);
+  };
+
+  // Colleges & Departments
+  window.filterDepartmentsList = function () {
+    const sel = document.getElementById("deptCollegeFilter");
+    if (!sel) return;
+    const cid = sel.value;
+    document.querySelectorAll(".dept-item-row").forEach((row) => {
+      row.style.display = row.dataset.collegeId === cid ? "flex" : "none";
+    });
+  };
+  filterDepartmentsList();
+
+  window.addCollege = async function () {
+    const name = document.getElementById("newCollegeName").value.trim();
+    if (!name) return;
+    const resp = await fetch("/admin/api/colleges", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const data = await resp.json();
+    if (!data.success) {
+      showAdminToast(data.error, true);
+      return;
+    }
+    window.location.reload();
+  };
+
+  window.renameCollege = async function (id, oldName) {
+    const name = prompt("Rename college:", oldName);
+    if (!name || name.trim() === oldName) return;
+    const resp = await fetch("/admin/api/colleges/" + id, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim() }),
+    });
+    const data = await resp.json();
+    if (!data.success) {
+      showAdminToast(data.error, true);
+      return;
+    }
+    window.location.reload();
+  };
+
+  window.deleteCollege = async function (id, name) {
+    if (!confirm(`Delete college "${name}" and all its departments?`)) return;
+    const resp = await fetch("/admin/api/colleges/" + id, { method: "DELETE" });
+    const data = await resp.json();
+    if (!data.success) {
+      showAdminToast(data.error, true);
+      return;
+    }
+    window.location.reload();
+  };
+
+  window.addDepartment = async function () {
+    const collegeId = document.getElementById("deptCollegeFilter").value;
+    const name = document.getElementById("newDeptName").value.trim();
+    if (!collegeId || !name) return;
+    const resp = await fetch("/admin/api/departments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ college_id: collegeId, name }),
+    });
+    const data = await resp.json();
+    if (!data.success) {
+      showAdminToast(data.error, true);
+      return;
+    }
+    window.location.reload();
+  };
+
+  window.renameDepartment = async function (id, oldName) {
+    const name = prompt("Rename department:", oldName);
+    if (!name || name.trim() === oldName) return;
+    const resp = await fetch("/admin/api/departments/" + id, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim() }),
+    });
+    const data = await resp.json();
+    if (!data.success) {
+      showAdminToast(data.error, true);
+      return;
+    }
+    window.location.reload();
+  };
+
+  window.deleteDepartment = async function (id, name) {
+    if (!confirm(`Delete department "${name}"?`)) return;
+    const resp = await fetch("/admin/api/departments/" + id, { method: "DELETE" });
+    const data = await resp.json();
+    if (!data.success) {
+      showAdminToast(data.error, true);
+      return;
+    }
+    window.location.reload();
+  };
+
+  // Winners & Certificates
+  function gatherWinnersPayload() {
+    const winners = {};
+    document.querySelectorAll(".winner-event-block").forEach((block) => {
+      const evId = block.dataset.eventId;
+      const selects = block.querySelectorAll(".winner-select");
+      if (!selects.length) return;
+      winners[evId] = {};
+      selects.forEach((sel) => {
+        winners[evId][sel.dataset.rank] = sel.value || null;
+      });
+    });
+    return winners;
+  }
+
+  window.saveWinners = async function (silent) {
+    const resp = await fetch("/admin/api/winners", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ winners: gatherWinnersPayload() }),
+    });
+    const data = await resp.json();
+    if (!silent || !data.success) {
+      showAdminToast(data.success ? "Winner selections saved." : (data.error || "Failed to save winners."), !data.success);
+    }
+    return data.success;
+  };
+
+  window.downloadAllCertsZip = async function () {
+    const ok = await window.saveWinners(true);
+    if (!ok) return;
+    window.location.href = "/admin/certificates/download-zip?team_id=all";
+  };
+
+  window.downloadSelectedTeamZip = async function () {
+    const sel = document.getElementById("zipTeamSelect");
+    if (!sel || !sel.value) return;
+    const ok = await window.saveWinners(true);
+    if (!ok) return;
+    window.location.href = "/admin/certificates/download-zip?team_id=" + encodeURIComponent(sel.value);
+  };
+
+  // Auto-sync SMTP Port <-> Security Mode so 465 always pairs with SSL and 587 with STARTTLS
+  const smtpPortEl = document.getElementById("smtpPort");
+  const smtpSecEl = document.getElementById("smtpSecurity");
+  if (smtpPortEl && smtpSecEl) {
+    smtpPortEl.addEventListener("input", function () {
+      const p = this.value.trim();
+      if (p === "465") smtpSecEl.value = "ssl";
+      else if (p === "587") smtpSecEl.value = "starttls";
+    });
+    smtpSecEl.addEventListener("change", function () {
+      if (this.value === "ssl" && (!smtpPortEl.value.trim() || smtpPortEl.value.trim() === "587")) {
+        smtpPortEl.value = "465";
+      } else if (this.value === "starttls" && (!smtpPortEl.value.trim() || smtpPortEl.value.trim() === "465")) {
+        smtpPortEl.value = "587";
+      }
+    });
+  }
+
+  window.saveSmtpSettings = async function (silent) {
+    const payload = {
+      smtp_host: document.getElementById("smtpHost").value,
+      smtp_port: document.getElementById("smtpPort").value,
+      smtp_security: document.getElementById("smtpSecurity").value,
+      smtp_username: document.getElementById("smtpUsername").value,
+      smtp_password: document.getElementById("smtpPassword").value,
+      smtp_from_name: document.getElementById("smtpFromName").value,
+    };
+    const resp = await fetch("/admin/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (!silent) {
+      showAdminToast(data.success ? "SMTP settings saved." : (data.error || "Failed to save SMTP settings."), !data.success);
+    }
+    return data.success;
+  };
+
+  window.testSmtpConnection = async function () {
+    const btn = document.getElementById("testSmtpBtn");
+    const box = document.getElementById("smtpTestFeedback");
+    btn.disabled = true;
+    btn.textContent = "Testing...";
+    box.style.display = "none";
+
+    try {
+      await window.saveSmtpSettings(true);
+      const resp = await fetch("/admin/api/test-smtp", { method: "POST" });
+      const data = await resp.json();
+      box.className = "alert " + (data.success ? "alert-success" : "alert-error");
+      box.textContent = data.success ? data.message : (data.error || "SMTP connection test failed.");
+      box.style.display = "block";
+    } catch (e) {
+      box.className = "alert alert-error";
+      box.textContent = "Network error while testing SMTP connection.";
+      box.style.display = "block";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Test SMTP Connection";
+    }
+  };
+
+  window.openPublishStep1 = function () {
+    document.getElementById("publishStep1Modal").classList.add("open");
+  };
+
+  window.proceedToPublishStep2 = async function () {
+    const saved = await saveWinners();
+    if (!saved) return;
+    closeModal("publishStep1Modal");
+    document.getElementById("confirmPublishPhrase").value = "";
+    document.getElementById("publishStatusOutput").style.display = "none";
+    document.getElementById("publishStep2Modal").classList.add("open");
+  };
+
+  window.executePublishCertificates = async function () {
+    const phrase = document.getElementById("confirmPublishPhrase").value.trim().toUpperCase();
+    const targetTeam = document.getElementById("publishTargetTeam").value;
+    const statusBox = document.getElementById("publishStatusOutput");
+    const btn = document.getElementById("executePublishBtn");
+
+    if (phrase !== "PUBLISH") {
+      statusBox.className = "alert alert-error";
+      statusBox.textContent = "Please type PUBLISH exactly to confirm.";
+      statusBox.style.display = "block";
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "Sending Emails...";
+    statusBox.style.display = "none";
+
+    try {
+      const resp = await fetch("/admin/api/send-certificates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ team_id: targetTeam, confirm_phrase: phrase }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        statusBox.className = "alert alert-error";
+        statusBox.textContent = data.error || "Dispatch failed.";
+        statusBox.style.display = "block";
+        return;
+      }
+      statusBox.className = data.failed_count === 0 ? "alert alert-success" : "alert alert-warning";
+      statusBox.textContent = `Completed: ${data.sent_count} sent, ${data.failed_count} failed. Reloading logs...`;
+      statusBox.style.display = "block";
+      setTimeout(() => window.location.reload(), 1600);
+    } catch (e) {
+      statusBox.className = "alert alert-error";
+      statusBox.textContent = "Network error while dispatching emails.";
+      statusBox.style.display = "block";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Send Certificates & Receipts Now";
+    }
+  };
+
+  // ---------------- Payment QR Auto-Cropper & Uploader ----------------
+  const qrFileInput = document.getElementById("qrFileInput");
+  const qrCropWorkspace = document.getElementById("qrCropWorkspace");
+  const qrSourceCanvas = document.getElementById("qrSourceCanvas");
+  const qrPreviewCanvas = document.getElementById("qrPreviewCanvas");
+  const qrCropX = document.getElementById("qrCropX");
+  const qrCropY = document.getElementById("qrCropY");
+  const qrCropSize = document.getElementById("qrCropSize");
+
+  let qrSelectedFile = null;
+  let qrLoadedImage = null;
+  let qrBox = { x: 0, y: 0, size: 100 };
+
+  function renderQrCropCanvases() {
+    if (!qrLoadedImage || !qrSourceCanvas || !qrPreviewCanvas) return;
+    const iw = qrLoadedImage.naturalWidth;
+    const ih = qrLoadedImage.naturalHeight;
+
+    // Fit source preview into max 280x280
+    const dispScale = Math.min(280 / iw, 280 / ih, 1);
+    const dw = Math.max(1, Math.round(iw * dispScale));
+    const dh = Math.max(1, Math.round(ih * dispScale));
+    qrSourceCanvas.width = dw;
+    qrSourceCanvas.height = dh;
+
+    const sctx = qrSourceCanvas.getContext("2d");
+    sctx.clearRect(0, 0, dw, dh);
+    sctx.drawImage(qrLoadedImage, 0, 0, dw, dh);
+
+    // Dim outside square crop
+    const rx = qrBox.x * dispScale;
+    const ry = qrBox.y * dispScale;
+    const rs = qrBox.size * dispScale;
+    sctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+    sctx.fillRect(0, 0, dw, ry);
+    sctx.fillRect(0, ry + rs, dw, dh - (ry + rs));
+    sctx.fillRect(0, ry, rx, rs);
+    sctx.fillRect(rx + rs, ry, dw - (rx + rs), rs);
+
+    sctx.strokeStyle = "#3b82f6";
+    sctx.lineWidth = 2;
+    sctx.strokeRect(rx, ry, rs, rs);
+
+    // Render cropped QR-only preview
+    const pctx = qrPreviewCanvas.getContext("2d");
+    pctx.fillStyle = "#ffffff";
+    pctx.fillRect(0, 0, 160, 160);
+    pctx.drawImage(
+      qrLoadedImage,
+      qrBox.x,
+      qrBox.y,
+      qrBox.size,
+      qrBox.size,
+      8,
+      8,
+      144,
+      144
+    );
+  }
+
+  function syncSlidersFromBox() {
+    if (!qrLoadedImage) return;
+    const iw = qrLoadedImage.naturalWidth;
+    const ih = qrLoadedImage.naturalHeight;
+    const maxSide = Math.min(iw, ih);
+    qrCropSize.min = String(Math.max(20, Math.round(maxSide * 0.15)));
+    qrCropSize.max = String(maxSide);
+    qrCropSize.value = String(Math.round(qrBox.size));
+
+    qrCropX.max = String(Math.max(0, iw - qrBox.size));
+    qrCropY.max = String(Math.max(0, ih - qrBox.size));
+    qrCropX.value = String(Math.round(qrBox.x));
+    qrCropY.value = String(Math.round(qrBox.y));
+  }
+
+  function clampQrBox() {
+    if (!qrLoadedImage) return;
+    const iw = qrLoadedImage.naturalWidth;
+    const ih = qrLoadedImage.naturalHeight;
+    qrBox.size = Math.max(20, Math.min(qrBox.size, Math.min(iw, ih)));
+    qrBox.x = Math.max(0, Math.min(qrBox.x, iw - qrBox.size));
+    qrBox.y = Math.max(0, Math.min(qrBox.y, ih - qrBox.size));
+  }
+
+  if (qrFileInput) {
+    qrFileInput.addEventListener("change", async function () {
+      if (!this.files || !this.files.length) return;
+      const file = this.files[0];
+      qrSelectedFile = file;
+
+      const reader = new FileReader();
+      reader.onload = async function (ev) {
+        const img = new Image();
+        img.onload = async function () {
+          qrLoadedImage = img;
+          const minSide = Math.min(img.naturalWidth, img.naturalHeight);
+          qrBox = {
+            x: Math.round((img.naturalWidth - minSide) / 2),
+            y: Math.round((img.naturalHeight - minSide) / 2),
+            size: minSide,
+          };
+
+          // Ask backend to auto-detect exact QR square
+          try {
+            const fd = new FormData();
+            fd.append("qr_image", file);
+            const resp = await fetch("/admin/api/qr-detect", { method: "POST", body: fd });
+            const data = await resp.json();
+            if (data.success && Array.isArray(data.crop_rect)) {
+              const [l, t, r, b] = data.crop_rect;
+              const side = Math.max(r - l, b - t);
+              qrBox = { x: l, y: t, size: side };
+            }
+          } catch (_) {}
+
+          clampQrBox();
+          syncSlidersFromBox();
+          renderQrCropCanvases();
+          qrCropWorkspace.style.display = "block";
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    [qrCropX, qrCropY, qrCropSize].forEach((slider) => {
+      slider.addEventListener("input", function () {
+        qrBox.size = Number(qrCropSize.value);
+        qrBox.x = Number(qrCropX.value);
+        qrBox.y = Number(qrCropY.value);
+        clampQrBox();
+        syncSlidersFromBox();
+        renderQrCropCanvases();
+      });
+    });
+
+    // Drag square crop box directly on canvas
+    let draggingQr = false;
+    let dragStart = { px: 0, py: 0, bx: 0, by: 0 };
+    qrSourceCanvas.addEventListener("pointerdown", function (e) {
+      if (!qrLoadedImage) return;
+      draggingQr = true;
+      dragStart = { px: e.clientX, py: e.clientY, bx: qrBox.x, by: qrBox.y };
+      qrSourceCanvas.setPointerCapture(e.pointerId);
+    });
+    qrSourceCanvas.addEventListener("pointermove", function (e) {
+      if (!draggingQr || !qrLoadedImage) return;
+      const dispScale = qrSourceCanvas.width / qrLoadedImage.naturalWidth;
+      qrBox.x = dragStart.bx + (e.clientX - dragStart.px) / dispScale;
+      qrBox.y = dragStart.by + (e.clientY - dragStart.py) / dispScale;
+      clampQrBox();
+      syncSlidersFromBox();
+      renderQrCropCanvases();
+    });
+    qrSourceCanvas.addEventListener("pointerup", function () {
+      draggingQr = false;
+    });
+  }
+
+  window.cancelQrCrop = function () {
+    qrCropWorkspace.style.display = "none";
+    qrFileInput.value = "";
+    qrSelectedFile = null;
+    qrLoadedImage = null;
+  };
+
+  window.uploadCroppedQr = async function () {
+    if (!qrSelectedFile) return;
+    const btn = document.getElementById("saveQrBtn");
+    btn.disabled = true;
+    btn.textContent = "Saving...";
+
+    const fd = new FormData();
+    fd.append("qr_image", qrSelectedFile);
+    fd.append(
+      "crop_rect",
+      JSON.stringify([
+        Math.round(qrBox.x),
+        Math.round(qrBox.y),
+        Math.round(qrBox.x + qrBox.size),
+        Math.round(qrBox.y + qrBox.size),
+      ])
+    );
+
+    try {
+      const resp = await fetch("/admin/api/qr-upload", { method: "POST", body: fd });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to save QR code.", true);
+        return;
+      }
+      document.getElementById("savedQrImg").src = data.qr_url;
+      document.getElementById("savedQrPreviewWrap").style.display = "block";
+      cancelQrCrop();
+      showAdminToast("Payment QR code cropped and saved successfully.", false);
+    } catch (e) {
+      showAdminToast("Network error while uploading QR code.", true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Save Cropped QR Code";
+    }
+  };
+
+  window.deletePaymentQr = async function () {
+    if (!confirm("Remove the active Payment QR code from the registration page?")) return;
+    const resp = await fetch("/admin/api/qr-upload", { method: "DELETE" });
+    const data = await resp.json();
+    if (data.success) {
+      document.getElementById("savedQrPreviewWrap").style.display = "none";
+      document.getElementById("savedQrImg").src = "";
+      showAdminToast("Payment QR code removed.", false);
+    }
+  };
+})();

@@ -1,0 +1,1785 @@
+import io
+import json
+import os
+import re
+import threading
+import uuid
+import zipfile
+from functools import wraps
+
+import pymysql
+from flask import (
+    Flask,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
+from PIL import Image, ImageOps
+from werkzeug.utils import secure_filename
+
+from config import Config
+from db import ensure_database_and_tables, get_connection, get_settings_dict
+from demo_receipt import extract_upi_id, generate_demo_payment_screenshot
+from mailer import (
+    _resolve_smtp_config,
+    open_smtp_connection,
+    send_team_certificates_email,
+    test_smtp_connection,
+)
+from pdf_generator import (
+    generate_certificate_pdf,
+    generate_staff_event_report_pdf,
+    generate_team_verification_pdf,
+)
+from qr_cropper import crop_qr_image, detect_qr_crop_box
+
+app = Flask(__name__)
+app.config.from_object(Config)
+
+os.makedirs(Config.RECEIPT_UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(Config.PPT_UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(Config.QR_UPLOAD_FOLDER, exist_ok=True)
+
+_db_init_lock = threading.Lock()
+_db_initialized = False
+
+
+@app.before_request
+def _ensure_db_once():
+    global _db_initialized
+    if _db_initialized:
+        return
+    with _db_init_lock:
+        if not _db_initialized:
+            ensure_database_and_tables()
+            _db_initialized = True
+
+NAME_REGEX = re.compile(r"^[A-Za-z ]+$")
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+LOGO_PATH = os.path.join(app.root_path, "static", "images", "college_logo.png")
+
+
+def _allowed_file(filename, allowed_set):
+    if not filename or "." not in filename:
+        return False
+    ext = filename.rsplit(".", 1)[1].lower()
+    return ext in allowed_set
+
+
+def _normalize_name(raw_name):
+    cleaned = " ".join((raw_name or "").strip().split())
+    return cleaned
+
+
+def _validate_participant_name(name):
+    if not name or len(name) < 2 or len(name) > 100:
+        return False
+    return bool(NAME_REGEX.match(name))
+
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("is_admin"):
+            if request.path.startswith("/admin/api"):
+                return jsonify({"success": False, "error": "Admin authentication required."}), 401
+            return redirect(url_for("admin_login"))
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def team_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("team_id"):
+            return redirect(url_for("team_login"))
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def _fetch_all_events(conn):
+    with conn.cursor() as cur:
+        cur.execute("SELECT * FROM events ORDER BY display_order ASC, id ASC")
+        return cur.fetchall()
+
+
+def _fetch_team_full(conn, team_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT * FROM teams WHERE id = %s", (team_id,))
+        team = cur.fetchone()
+        if not team:
+            return None, []
+        cur.execute(
+            """
+            SELECT er.*, e.name AS event_name, e.slug AS event_slug, e.display_order
+            FROM event_registrations er
+            JOIN events e ON e.id = er.event_id
+            WHERE er.team_id = %s
+            ORDER BY e.display_order ASC, er.slot_index ASC
+            """,
+            (team_id,),
+        )
+        regs = cur.fetchall()
+        return team, regs
+
+
+def _group_registrations_by_event(regs):
+    grouped = {}
+    ordered = []
+    for r in regs:
+        eid = r["event_id"]
+        if eid not in grouped:
+            entry = {
+                "event_id": eid,
+                "event_name": r["event_name"],
+                "participants": [],
+            }
+            grouped[eid] = entry
+            ordered.append(entry)
+        grouped[eid]["participants"].append(r["participant_name"])
+    return ordered
+
+
+# ---------------- Public & Team Routes ---------------- #
+
+
+@app.route("/")
+def index():
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        events = _fetch_all_events(conn)
+    finally:
+        conn.close()
+    return render_template(
+        "index.html",
+        overall_rules=settings.get("overall_rules", ""),
+        events=events,
+        logged_in_team=bool(session.get("team_id")),
+    )
+
+
+def _payment_qr_info():
+    if os.path.exists(Config.PAYMENT_QR_PATH):
+        return True, int(os.path.getmtime(Config.PAYMENT_QR_PATH))
+    return False, 0
+
+
+@app.route("/payment-qr.png")
+def serve_payment_qr():
+    if not os.path.exists(Config.PAYMENT_QR_PATH):
+        return "Payment QR code not configured.", 404
+    with open(Config.PAYMENT_QR_PATH, "rb") as qf:
+        data = qf.read()
+    resp = send_file(io.BytesIO(data), mimetype="image/png", as_attachment=False)
+    resp.headers["Cache-Control"] = "no-store, max-age=0"
+    return resp
+
+
+@app.route("/demo-payment-screenshot.png")
+def serve_demo_payment_screenshot():
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+    finally:
+        conn.close()
+    upi_id = extract_upi_id(settings.get("payment_instructions", ""))
+    buf = generate_demo_payment_screenshot(upi_id=upi_id, amount=Config.FEE_PER_PARTICIPANT)
+    resp = send_file(buf, mimetype="image/png", as_attachment=False)
+    resp.headers["Cache-Control"] = "no-store, max-age=0"
+    return resp
+
+
+@app.route("/register")
+def register_page():
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, name FROM colleges ORDER BY name ASC")
+            colleges = cur.fetchall()
+        events = _fetch_all_events(conn)
+        settings = get_settings_dict(conn)
+    finally:
+        conn.close()
+    has_qr, qr_ver = _payment_qr_info()
+    return render_template(
+        "register.html",
+        colleges=colleges,
+        events=events,
+        fee_per_participant=Config.FEE_PER_PARTICIPANT,
+        payment_instructions=settings.get("payment_instructions", ""),
+        has_payment_qr=has_qr,
+        qr_version=qr_ver,
+    )
+
+
+@app.route("/api/departments/<int:college_id>")
+def api_departments_by_college(college_id):
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, name FROM departments WHERE college_id = %s ORDER BY name ASC",
+                (college_id,),
+            )
+            depts = cur.fetchall()
+        return jsonify({"success": True, "departments": depts})
+    finally:
+        conn.close()
+
+
+@app.route("/api/check-email")
+def api_check_email():
+    email = (request.args.get("email") or "").strip().lower()
+    if not email or not EMAIL_REGEX.match(email):
+        return jsonify({"valid": False, "exists": False})
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM teams WHERE LOWER(leader_email) = %s", (email,))
+            exists = cur.fetchone() is not None
+        return jsonify({"valid": True, "exists": exists})
+    finally:
+        conn.close()
+
+
+@app.route("/api/register", methods=["POST"])
+def api_register_team():
+    college_id_raw = request.form.get("college_id", "").strip()
+    department_id_raw = request.form.get("department_id", "").strip()
+    other_college_name = _normalize_name(request.form.get("other_college_name"))
+    other_department_name = _normalize_name(request.form.get("other_department_name"))
+    leader_email = (request.form.get("leader_email") or "").strip().lower()
+    events_raw = request.form.get("events_json", "{}")
+
+    is_other_college = college_id_raw == "other"
+    if is_other_college:
+        if not other_college_name or len(other_college_name) < 3 or len(other_college_name) > 255:
+            return jsonify({"success": False, "error": "Please enter a valid College Name (3–255 characters)."}), 400
+        if not other_department_name or len(other_department_name) < 2 or len(other_department_name) > 255:
+            return jsonify({"success": False, "error": "Please enter a valid Department Name (2–255 characters)."}), 400
+    else:
+        if not college_id_raw.isdigit() or not department_id_raw.isdigit():
+            return jsonify({"success": False, "error": "Please select both College and Department."}), 400
+        college_id = int(college_id_raw)
+        department_id = int(department_id_raw)
+
+    if not leader_email or not EMAIL_REGEX.match(leader_email):
+        return jsonify({"success": False, "error": "Please enter a valid Team Leader email address."}), 400
+
+    try:
+        events_payload = json.loads(events_raw)
+        if not isinstance(events_payload, dict):
+            raise ValueError()
+    except ValueError:
+        return jsonify({"success": False, "error": "Invalid event selection data."}), 400
+
+    receipt_file = request.files.get("payment_receipt")
+    if not receipt_file or not receipt_file.filename:
+        return jsonify({"success": False, "error": "Payment receipt upload is required."}), 400
+    if not _allowed_file(receipt_file.filename, Config.ALLOWED_RECEIPT_EXTENSIONS):
+        return jsonify(
+            {"success": False, "error": "Payment receipt must be a PNG, JPG, JPEG, or PDF file."}
+        ), 400
+
+    ppt_file = request.files.get("paper_ppt")
+
+    conn = get_connection(autocommit=False)
+    saved_paths = []
+    try:
+        with conn.cursor() as cur:
+            if is_other_college:
+                college = {"id": None, "name": other_college_name}
+                department = {"id": None, "name": other_department_name}
+            else:
+                # Verify college & department belong together
+                cur.execute("SELECT id, name FROM colleges WHERE id = %s", (college_id,))
+                college = cur.fetchone()
+                if not college:
+                    conn.rollback()
+                    return jsonify({"success": False, "error": "Selected college does not exist."}), 400
+
+                cur.execute(
+                    "SELECT id, name FROM departments WHERE id = %s AND college_id = %s",
+                    (department_id, college_id),
+                )
+                department = cur.fetchone()
+                if not department:
+                    conn.rollback()
+                    return jsonify(
+                        {"success": False, "error": "Selected department does not belong to this college."}
+                    ), 400
+
+            # Enforce one registration per email
+            cur.execute("SELECT id FROM teams WHERE LOWER(leader_email) = %s", (leader_email,))
+            if cur.fetchone():
+                conn.rollback()
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": "This Team Leader email has already been registered. Only one registration per email is permitted.",
+                    }
+                ), 409
+
+            cur.execute("SELECT * FROM events ORDER BY display_order ASC, id ASC")
+            all_events = cur.fetchall()
+            event_map = {str(ev["id"]): ev for ev in all_events}
+
+            selected_entries = []
+            unique_names_map = {}
+            ppt_required = False
+
+            for ev_id_str, names_list in events_payload.items():
+                if ev_id_str not in event_map:
+                    continue
+                ev = event_map[ev_id_str]
+                if not isinstance(names_list, list):
+                    conn.rollback()
+                    return jsonify({"success": False, "error": f"Invalid participants for {ev['name']}."}), 400
+
+                cleaned_names = [_normalize_name(n) for n in names_list if _normalize_name(n)]
+                if not cleaned_names:
+                    continue
+
+                if len(cleaned_names) > ev["max_participants"]:
+                    conn.rollback()
+                    return jsonify(
+                        {
+                            "success": False,
+                            "error": f"{ev['name']} allows a maximum of {ev['max_participants']} participant(s).",
+                        }
+                    ), 400
+
+                for pname in cleaned_names:
+                    if not _validate_participant_name(pname):
+                        conn.rollback()
+                        return jsonify(
+                            {
+                                "success": False,
+                                "error": f"Invalid participant name '{pname}' in {ev['name']}. Only letters and spaces are allowed.",
+                            }
+                        ), 400
+                    unique_names_map[pname.lower()] = pname
+
+                if ev["requires_ppt"]:
+                    ppt_required = True
+
+                selected_entries.append((ev, cleaned_names))
+
+            if not selected_entries:
+                conn.rollback()
+                return jsonify(
+                    {"success": False, "error": "Please select at least one event and enter participant name(s)."}
+                ), 400
+
+            if ppt_required:
+                if not ppt_file or not ppt_file.filename:
+                    conn.rollback()
+                    return jsonify(
+                        {
+                            "success": False,
+                            "error": "Paper Presentation requires uploading a .ppt, .pptx, or .pdf file.",
+                        }
+                    ), 400
+                if not _allowed_file(ppt_file.filename, Config.ALLOWED_PPT_EXTENSIONS):
+                    conn.rollback()
+                    return jsonify(
+                        {
+                            "success": False,
+                            "error": "Paper Presentation file must be in .ppt, .pptx, or .pdf format.",
+                        }
+                    ), 400
+
+            # Save uploaded files
+            receipt_orig = secure_filename(receipt_file.filename)
+            receipt_disk_name = f"{uuid.uuid4().hex}_{receipt_orig}"
+            receipt_disk_path = os.path.join(Config.RECEIPT_UPLOAD_FOLDER, receipt_disk_name)
+            receipt_file.save(receipt_disk_path)
+            saved_paths.append(receipt_disk_path)
+
+            ppt_disk_path = None
+            ppt_orig = None
+            if ppt_required and ppt_file and ppt_file.filename:
+                ppt_orig = secure_filename(ppt_file.filename)
+                ppt_disk_name = f"{uuid.uuid4().hex}_{ppt_orig}"
+                ppt_disk_path = os.path.join(Config.PPT_UPLOAD_FOLDER, ppt_disk_name)
+                ppt_file.save(ppt_disk_path)
+                saved_paths.append(ppt_disk_path)
+
+            # Do NOT assign lot_number yet; team enters PENDING until Verification Desk approves
+            unique_count = len(unique_names_map)
+            total_amount = unique_count * Config.FEE_PER_PARTICIPANT
+
+            cur.execute(
+                """
+                INSERT INTO teams (
+                  lot_number, verification_status, college_id, college_name, department_id, department_name,
+                  leader_email, unique_participant_count, total_amount,
+                  payment_receipt_path, payment_receipt_original_name,
+                  ppt_path, ppt_original_name
+                ) VALUES (NULL, 'PENDING', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    college["id"],
+                    college["name"],
+                    department["id"],
+                    department["name"],
+                    leader_email,
+                    unique_count,
+                    total_amount,
+                    receipt_disk_path,
+                    receipt_orig,
+                    ppt_disk_path,
+                    ppt_orig,
+                ),
+            )
+            team_id = cur.lastrowid
+
+            for ev, names in selected_entries:
+                for idx, pname in enumerate(names, start=1):
+                    cur.execute(
+                        """
+                        INSERT INTO event_registrations (team_id, event_id, participant_name, slot_index)
+                        VALUES (%s, %s, %s, %s)
+                        """,
+                        (team_id, ev["id"], pname, idx),
+                    )
+
+        conn.commit()
+
+        session["team_id"] = team_id
+        session["team_email"] = leader_email
+
+        return jsonify(
+            {
+                "success": True,
+                "verification_status": "PENDING",
+                "lot_number": None,
+                "college_name": college["name"],
+                "department_name": department["name"],
+                "leader_email": leader_email,
+                "unique_participant_count": unique_count,
+                "total_amount": total_amount,
+                "redirect_url": url_for("team_dashboard", registered="1"),
+            }
+        )
+    except pymysql.err.IntegrityError as exc:
+        conn.rollback()
+        for p in saved_paths:
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        if "leader_email" in str(exc).lower() or "duplicate" in str(exc).lower():
+            return jsonify(
+                {
+                    "success": False,
+                    "error": "This Team Leader email has already been registered. Only one registration per email is permitted.",
+                }
+            ), 409
+        return jsonify({"success": False, "error": f"Registration conflict: {exc}"}), 409
+    except Exception as exc:
+        conn.rollback()
+        for p in saved_paths:
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        return jsonify({"success": False, "error": f"Registration failed: {exc}"}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/login", methods=["GET", "POST"])
+def team_login():
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        if not email or not EMAIL_REGEX.match(email):
+            flash("Please enter a valid Team Leader email address.", "error")
+            return render_template("login.html")
+
+        conn = get_connection(autocommit=True)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id, leader_email FROM teams WHERE LOWER(leader_email) = %s",
+                    (email,),
+                )
+                team = cur.fetchone()
+        finally:
+            conn.close()
+
+        if not team:
+            flash("No registration found for that email address. Please verify and try again.", "error")
+            return render_template("login.html")
+
+        session["team_id"] = team["id"]
+        session["team_email"] = team["leader_email"]
+        return redirect(url_for("team_dashboard"))
+
+    if session.get("team_id"):
+        return redirect(url_for("team_dashboard"))
+    return render_template("login.html")
+
+
+@app.route("/logout")
+def team_logout():
+    session.pop("team_id", None)
+    session.pop("team_email", None)
+    return redirect(url_for("index"))
+
+
+@app.route("/api/team/status")
+def api_team_status():
+    team_id = session.get("team_id")
+    if not team_id:
+        return jsonify({"success": False, "authenticated": False}), 401
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, verification_status, lot_number, rejection_reason FROM teams WHERE id = %s",
+                (team_id,),
+            )
+            row = cur.fetchone()
+        if not row:
+            return jsonify({"success": False, "authenticated": False}), 404
+        return jsonify(
+            {
+                "success": True,
+                "authenticated": True,
+                "verification_status": row["verification_status"],
+                "lot_number": row["lot_number"],
+                "rejection_reason": row["rejection_reason"] or "",
+            }
+        )
+    finally:
+        conn.close()
+
+
+@app.route("/team")
+@team_required
+def team_dashboard():
+    conn = get_connection(autocommit=True)
+    try:
+        team, regs = _fetch_team_full(conn, session["team_id"])
+        if not team:
+            session.pop("team_id", None)
+            session.pop("team_email", None)
+            flash("Team record not found.", "error")
+            return redirect(url_for("team_login"))
+        all_events = _fetch_all_events(conn)
+    finally:
+        conn.close()
+
+    registered_events = _group_registrations_by_event(regs)
+    just_registered = request.args.get("registered") == "1"
+    return render_template(
+        "team_dashboard.html",
+        team=team,
+        registered_events=registered_events,
+        all_events=all_events,
+        just_registered=just_registered,
+    )
+
+
+# ---------------- Admin Authentication & Panel ---------------- #
+
+
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        if username == Config.ADMIN_USERNAME and password == Config.ADMIN_PASSWORD:
+            session["is_admin"] = True
+            return redirect(url_for("admin_dashboard"))
+        flash("Invalid admin username or password.", "error")
+    if session.get("is_admin"):
+        return redirect(url_for("admin_dashboard"))
+    return render_template("admin_login.html")
+
+
+@app.route("/admin/logout")
+def admin_logout():
+    session.pop("is_admin", None)
+    return redirect(url_for("admin_login"))
+
+
+@app.route("/admin")
+@admin_required
+def admin_dashboard():
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM colleges ORDER BY name ASC")
+            colleges = cur.fetchall()
+            cur.execute(
+                """
+                SELECT d.*, c.name AS college_name
+                FROM departments d
+                JOIN colleges c ON c.id = d.college_id
+                ORDER BY c.name ASC, d.name ASC
+                """
+            )
+            departments = cur.fetchall()
+
+            events = _fetch_all_events(conn)
+
+            cur.execute("SELECT * FROM teams WHERE verification_status = 'PENDING' ORDER BY created_at ASC, id ASC")
+            pending_teams = cur.fetchall()
+
+            cur.execute("SELECT * FROM teams WHERE verification_status = 'REJECTED' ORDER BY id DESC")
+            rejected_teams = cur.fetchall()
+
+            cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC")
+            teams = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT er.*, e.name AS event_name, e.display_order,
+                       t.lot_number, t.college_name, t.department_name, t.leader_email, t.verification_status
+                FROM event_registrations er
+                JOIN events e ON e.id = er.event_id
+                JOIN teams t ON t.id = er.team_id
+                ORDER BY e.display_order ASC, t.lot_number ASC, er.slot_index ASC
+                """
+            )
+            all_regs = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT el.*, t.lot_number, t.college_name
+                FROM email_logs el
+                JOIN teams t ON t.id = el.team_id
+                ORDER BY el.sent_at DESC
+                LIMIT 100
+                """
+            )
+            email_logs = cur.fetchall()
+
+            settings = get_settings_dict(conn)
+    finally:
+        conn.close()
+
+    # Group registrations by team (all teams) & by event (APPROVED teams only)
+    regs_by_team = {}
+    regs_by_event = {}
+    team_entries_by_event = {}
+    _ev_team_lookup = {}
+    for r in all_regs:
+        regs_by_team.setdefault(r["team_id"], []).append(r)
+        if r["verification_status"] == "APPROVED":
+            regs_by_event.setdefault(r["event_id"], []).append(r)
+            key = (r["event_id"], r["team_id"])
+            if key not in _ev_team_lookup:
+                entry = {
+                    "team_id": r["team_id"],
+                    "lot_number": r["lot_number"],
+                    "college_name": r["college_name"],
+                    "participants": [],
+                    "winner_rank": r["winner_rank"],
+                }
+                _ev_team_lookup[key] = entry
+                team_entries_by_event.setdefault(r["event_id"], []).append(entry)
+            _ev_team_lookup[key]["participants"].append(r["participant_name"])
+            if r["winner_rank"] and not _ev_team_lookup[key]["winner_rank"]:
+                _ev_team_lookup[key]["winner_rank"] = r["winner_rank"]
+
+    total_teams = len(teams)
+    total_unique_participants = sum(t["unique_participant_count"] for t in teams)
+    total_revenue = sum(t["total_amount"] for t in teams)
+    latest_lot = teams[-1]["lot_number"] if teams else "—"
+
+    has_qr, qr_ver = _payment_qr_info()
+    return render_template(
+        "admin_dashboard.html",
+        colleges=colleges,
+        departments=departments,
+        events=events,
+        pending_teams=pending_teams,
+        rejected_teams=rejected_teams,
+        teams=teams,
+        regs_by_team=regs_by_team,
+        regs_by_event=regs_by_event,
+        team_entries_by_event=team_entries_by_event,
+        email_logs=email_logs,
+        settings=settings,
+        stats={
+            "pending_count": len(pending_teams),
+            "total_teams": total_teams,
+            "total_unique_participants": total_unique_participants,
+            "total_revenue": total_revenue,
+            "latest_lot": latest_lot,
+        },
+        env_smtp_configured=bool(Config.SMTP_USERNAME and Config.SMTP_PASSWORD),
+        has_payment_qr=has_qr,
+        qr_version=qr_ver,
+    )
+
+
+@app.route("/admin/api/teams/<int:team_id>/verify", methods=["POST"])
+@admin_required
+def admin_verify_team(team_id):
+    """Approves a pending/rejected team, assigns the next sequential Lot Number, and unlocks events."""
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM teams WHERE id = %s FOR UPDATE", (team_id,))
+            team = cur.fetchone()
+            if not team:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Team not found."}), 404
+
+            if team["verification_status"] == "APPROVED" and team["lot_number"] is not None:
+                conn.commit()
+                return jsonify({"success": True, "lot_number": team["lot_number"]})
+
+            cur.execute(
+                "SELECT COALESCE(MAX(lot_number), %s) AS max_lot FROM teams WHERE lot_number IS NOT NULL FOR UPDATE",
+                (Config.STARTING_LOT_NUMBER - 1,),
+            )
+            max_lot = cur.fetchone()["max_lot"]
+            lot_number = max(Config.STARTING_LOT_NUMBER, int(max_lot) + 1)
+
+            cur.execute(
+                """
+                UPDATE teams
+                SET lot_number = %s,
+                    verification_status = 'APPROVED',
+                    verified_at = NOW(),
+                    rejection_reason = NULL
+                WHERE id = %s
+                """,
+                (lot_number, team_id),
+            )
+        conn.commit()
+        return jsonify({"success": True, "lot_number": lot_number})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/teams/<int:team_id>/reject", methods=["POST"])
+@admin_required
+def admin_reject_team(team_id):
+    data = request.get_json(silent=True) or {}
+    reason = (data.get("reason") or "Details or payment receipt could not be verified.").strip()[:250]
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT verification_status FROM teams WHERE id = %s FOR UPDATE", (team_id,))
+            row = cur.fetchone()
+            if not row:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Team not found."}), 404
+            if row["verification_status"] == "APPROVED":
+                conn.rollback()
+                return jsonify({"success": False, "error": "Approved teams with an assigned Lot Number cannot be rejected."}), 400
+            cur.execute(
+                """
+                UPDATE teams
+                SET verification_status = 'REJECTED',
+                    rejection_reason = %s,
+                    lot_number = NULL
+                WHERE id = %s
+                """,
+                (reason, team_id),
+            )
+        conn.commit()
+        return jsonify({"success": True})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/teams/<int:team_id>", methods=["DELETE"])
+@admin_required
+def admin_delete_team(team_id):
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT verification_status, payment_receipt_path, ppt_path FROM teams WHERE id = %s FOR UPDATE",
+                (team_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Team not found."}), 404
+            if row["verification_status"] == "APPROVED":
+                conn.rollback()
+                return jsonify({"success": False, "error": "Cannot delete an already approved team."}), 400
+            cur.execute("DELETE FROM teams WHERE id = %s", (team_id,))
+        conn.commit()
+        for p in (row["payment_receipt_path"], row["ppt_path"]):
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        return jsonify({"success": True})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/qr-detect", methods=["POST"])
+@admin_required
+def admin_detect_qr():
+    qr_file = request.files.get("qr_image")
+    if not qr_file or not qr_file.filename:
+        return jsonify({"success": False, "error": "Please select a QR image file."}), 400
+    if not _allowed_file(qr_file.filename, Config.ALLOWED_QR_EXTENSIONS):
+        return jsonify({"success": False, "error": "QR image must be PNG, JPG, JPEG, or WEBP."}), 400
+    try:
+        raw = qr_file.read()
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))
+        rect, detected = detect_qr_crop_box(img)
+        return jsonify(
+            {
+                "success": True,
+                "detected": detected,
+                "width": img.width,
+                "height": img.height,
+                "crop_rect": list(rect),
+            }
+        )
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Could not process image: {exc}"}), 400
+
+
+@app.route("/admin/api/qr-upload", methods=["POST", "DELETE"])
+@admin_required
+def admin_manage_qr():
+    if request.method == "DELETE":
+        if os.path.exists(Config.PAYMENT_QR_PATH):
+            os.remove(Config.PAYMENT_QR_PATH)
+        return jsonify({"success": True})
+
+    qr_file = request.files.get("qr_image")
+    if not qr_file or not qr_file.filename:
+        return jsonify({"success": False, "error": "Please choose a QR image file to upload."}), 400
+    if not _allowed_file(qr_file.filename, Config.ALLOWED_QR_EXTENSIONS):
+        return jsonify({"success": False, "error": "QR image must be PNG, JPG, JPEG, or WEBP."}), 400
+
+    crop_rect = None
+    crop_raw = (request.form.get("crop_rect") or "").strip()
+    if crop_raw:
+        try:
+            parsed = json.loads(crop_raw)
+            if isinstance(parsed, list) and len(parsed) == 4:
+                crop_rect = [float(v) for v in parsed]
+        except ValueError:
+            crop_rect = None
+
+    try:
+        raw = qr_file.read()
+        out_buf, final_rect, detected = crop_qr_image(raw, crop_rect=crop_rect, output_size=512)
+        with open(Config.PAYMENT_QR_PATH, "wb") as f:
+            f.write(out_buf.read())
+        _, qr_ver = _payment_qr_info()
+        return jsonify(
+            {
+                "success": True,
+                "detected": detected,
+                "crop_rect": list(final_rect),
+                "qr_url": url_for("serve_payment_qr", v=qr_ver),
+            }
+        )
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"QR crop/save failed: {exc}"}), 400
+
+
+# ---------------- Admin APIs: Colleges & Departments ---------------- #
+
+
+@app.route("/admin/api/colleges", methods=["POST"])
+@admin_required
+def admin_add_college():
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()
+    if not name:
+        return jsonify({"success": False, "error": "College name cannot be empty."}), 400
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO colleges (name) VALUES (%s)", (name,))
+            new_id = cur.lastrowid
+        return jsonify({"success": True, "college": {"id": new_id, "name": name}})
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Could not add college (maybe duplicate): {exc}"}), 400
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/colleges/<int:college_id>", methods=["PUT", "DELETE"])
+@admin_required
+def admin_manage_college(college_id):
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            if request.method == "PUT":
+                data = request.get_json(silent=True) or {}
+                name = (data.get("name") or "").strip()
+                if not name:
+                    return jsonify({"success": False, "error": "College name is required."}), 400
+                cur.execute("UPDATE colleges SET name = %s WHERE id = %s", (name, college_id))
+                return jsonify({"success": True})
+            else:
+                cur.execute("DELETE FROM colleges WHERE id = %s", (college_id,))
+                return jsonify({"success": True})
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/departments", methods=["POST"])
+@admin_required
+def admin_add_department():
+    data = request.get_json(silent=True) or {}
+    college_id = data.get("college_id")
+    name = (data.get("name") or "").strip()
+    if not college_id or not name:
+        return jsonify({"success": False, "error": "College and department name are required."}), 400
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO departments (college_id, name) VALUES (%s, %s)",
+                (int(college_id), name),
+            )
+            new_id = cur.lastrowid
+        return jsonify({"success": True, "department": {"id": new_id, "college_id": int(college_id), "name": name}})
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Could not add department: {exc}"}), 400
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/departments/<int:dept_id>", methods=["PUT", "DELETE"])
+@admin_required
+def admin_manage_department(dept_id):
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            if request.method == "PUT":
+                data = request.get_json(silent=True) or {}
+                name = (data.get("name") or "").strip()
+                if not name:
+                    return jsonify({"success": False, "error": "Department name is required."}), 400
+                cur.execute("UPDATE departments SET name = %s WHERE id = %s", (name, dept_id))
+                return jsonify({"success": True})
+            else:
+                cur.execute("DELETE FROM departments WHERE id = %s", (dept_id,))
+                return jsonify({"success": True})
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    finally:
+        conn.close()
+
+
+# ---------------- Admin APIs: Events, Rules, Coordinators & Settings ---------------- #
+
+
+def _make_unique_event_slug(cur, name, exclude_event_id=None):
+    base = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-") or "event"
+    base = base[:55]
+    candidate = base
+    suffix = 2
+    while True:
+        if exclude_event_id is not None:
+            cur.execute(
+                "SELECT id FROM events WHERE slug = %s AND id != %s",
+                (candidate, exclude_event_id),
+            )
+        else:
+            cur.execute("SELECT id FROM events WHERE slug = %s", (candidate,))
+        if not cur.fetchone():
+            return candidate
+        candidate = f"{base[:50]}-{suffix}"
+        suffix += 1
+
+
+@app.route("/admin/api/events", methods=["POST"])
+@admin_required
+def admin_add_event():
+    data = request.get_json(silent=True) or {}
+    name = _normalize_name(data.get("name"))
+    rules = (data.get("rules") or "").strip()
+    venue = (data.get("venue") or "").strip()
+    timing = (data.get("timing") or "").strip()
+    coord_name = (data.get("coordinator_name") or "").strip()
+    coord_phone = (data.get("coordinator_phone") or "").strip()
+    requires_ppt = 1 if data.get("requires_ppt") else 0
+
+    if not name or len(name) < 2 or len(name) > 150:
+        return jsonify({"success": False, "error": "Event title must be between 2 and 150 characters."}), 400
+
+    try:
+        max_participants = int(data.get("max_participants"))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Max participants must be a valid whole number."}), 400
+    if max_participants < 1 or max_participants > 20:
+        return jsonify({"success": False, "error": "Max participants must be between 1 and 20."}), 400
+
+    if not rules:
+        return jsonify({"success": False, "error": "Event rules cannot be empty."}), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM events WHERE LOWER(name) = %s", (name.lower(),))
+            if cur.fetchone():
+                conn.rollback()
+                return jsonify({"success": False, "error": "An event with this title already exists."}), 400
+
+            slug = _make_unique_event_slug(cur, name)
+            cur.execute("SELECT COALESCE(MAX(display_order), 0) + 1 AS next_ord FROM events")
+            next_ord = int(cur.fetchone()["next_ord"])
+
+            cur.execute(
+                """
+                INSERT INTO events (
+                  slug, name, max_participants, requires_ppt, rules,
+                  venue, timing, coordinator_name, coordinator_phone, display_order
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    slug,
+                    name,
+                    max_participants,
+                    requires_ppt,
+                    rules,
+                    venue,
+                    timing,
+                    coord_name,
+                    coord_phone,
+                    next_ord,
+                ),
+            )
+            new_id = cur.lastrowid
+        conn.commit()
+        return jsonify({"success": True, "event_id": new_id, "slug": slug})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/events/<int:event_id>", methods=["PUT", "DELETE"])
+@admin_required
+def admin_update_event(event_id):
+    if request.method == "DELETE":
+        conn = get_connection(autocommit=False)
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, name FROM events WHERE id = %s", (event_id,))
+                ev = cur.fetchone()
+                if not ev:
+                    conn.rollback()
+                    return jsonify({"success": False, "error": "Event not found."}), 404
+                cur.execute(
+                    "SELECT COUNT(*) AS cnt FROM event_registrations WHERE event_id = %s",
+                    (event_id,),
+                )
+                reg_cnt = int(cur.fetchone()["cnt"])
+                if reg_cnt > 0:
+                    conn.rollback()
+                    return jsonify(
+                        {
+                            "success": False,
+                            "error": f"Cannot delete '{ev['name']}' because {reg_cnt} participant registration(s) already exist for it.",
+                        }
+                    ), 400
+                cur.execute("DELETE FROM events WHERE id = %s", (event_id,))
+            conn.commit()
+            return jsonify({"success": True})
+        except Exception as exc:
+            conn.rollback()
+            return jsonify({"success": False, "error": str(exc)}), 500
+        finally:
+            conn.close()
+
+    data = request.get_json(silent=True) or {}
+    name = _normalize_name(data.get("name"))
+    rules = (data.get("rules") or "").strip()
+    venue = (data.get("venue") or "").strip()
+    timing = (data.get("timing") or "").strip()
+    coord_name = (data.get("coordinator_name") or "").strip()
+    coord_phone = (data.get("coordinator_phone") or "").strip()
+    requires_ppt = 1 if data.get("requires_ppt") else 0
+
+    if not name or len(name) < 2 or len(name) > 150:
+        return jsonify({"success": False, "error": "Event title must be between 2 and 150 characters."}), 400
+
+    try:
+        max_participants = int(data.get("max_participants"))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Max participants must be a valid whole number."}), 400
+    if max_participants < 1 or max_participants > 20:
+        return jsonify({"success": False, "error": "Max participants must be between 1 and 20."}), 400
+
+    if not rules:
+        return jsonify({"success": False, "error": "Event rules cannot be empty."}), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM events WHERE id = %s", (event_id,))
+            if not cur.fetchone():
+                conn.rollback()
+                return jsonify({"success": False, "error": "Event not found."}), 404
+
+            cur.execute(
+                "SELECT id FROM events WHERE LOWER(name) = %s AND id != %s",
+                (name.lower(), event_id),
+            )
+            if cur.fetchone():
+                conn.rollback()
+                return jsonify({"success": False, "error": "Another event with this title already exists."}), 400
+
+            cur.execute(
+                """
+                UPDATE events
+                SET name = %s, max_participants = %s, requires_ppt = %s,
+                    rules = %s, venue = %s, timing = %s,
+                    coordinator_name = %s, coordinator_phone = %s
+                WHERE id = %s
+                """,
+                (
+                    name,
+                    max_participants,
+                    requires_ppt,
+                    rules,
+                    venue,
+                    timing,
+                    coord_name,
+                    coord_phone,
+                    event_id,
+                ),
+            )
+        conn.commit()
+        return jsonify({"success": True})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/settings", methods=["PUT"])
+@admin_required
+def admin_update_settings():
+    data = request.get_json(silent=True) or {}
+    allowed_keys = {
+        "overall_rules",
+        "payment_instructions",
+        "event_date",
+        "smtp_host",
+        "smtp_port",
+        "smtp_username",
+        "smtp_password",
+        "smtp_from_name",
+        "smtp_use_tls",
+        "smtp_security",
+    }
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            for k, v in data.items():
+                if k in allowed_keys:
+                    cur.execute(
+                        """
+                        INSERT INTO settings (setting_key, setting_value)
+                        VALUES (%s, %s)
+                        ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                        """,
+                        (k, str(v)),
+                    )
+        conn.commit()
+        return jsonify({"success": True})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+# ---------------- Admin APIs: Edit Team Participant Names & File Downloads ---------------- #
+
+
+@app.route("/admin/api/registrations/<int:reg_id>", methods=["PUT"])
+@admin_required
+def admin_update_participant_name(reg_id):
+    data = request.get_json(silent=True) or {}
+    new_name = _normalize_name(data.get("participant_name"))
+    if not _validate_participant_name(new_name):
+        return jsonify(
+            {"success": False, "error": "Participant name must contain letters and spaces only."}
+        ), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT team_id FROM event_registrations WHERE id = %s", (reg_id,))
+            row = cur.fetchone()
+            if not row:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Registration entry not found."}), 404
+            team_id = row["team_id"]
+
+            cur.execute(
+                "UPDATE event_registrations SET participant_name = %s WHERE id = %s",
+                (new_name, reg_id),
+            )
+            # Recompute unique participant count (keep total_amount or update count cleanly)
+            cur.execute("SELECT participant_name FROM event_registrations WHERE team_id = %s", (team_id,))
+            names = cur.fetchall()
+            unique_count = len({n["participant_name"].strip().lower() for n in names})
+            cur.execute(
+                "UPDATE teams SET unique_participant_count = %s WHERE id = %s",
+                (unique_count, team_id),
+            )
+        conn.commit()
+        return jsonify({"success": True, "participant_name": new_name, "unique_participant_count": unique_count})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/files/receipt/<int:team_id>")
+@admin_required
+def admin_download_receipt(team_id):
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT payment_receipt_path, payment_receipt_original_name FROM teams WHERE id = %s",
+                (team_id,),
+            )
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    if not row or not row["payment_receipt_path"] or not os.path.exists(row["payment_receipt_path"]):
+        return "Receipt file not found.", 404
+    return send_file(
+        row["payment_receipt_path"],
+        as_attachment=False,
+        download_name=row["payment_receipt_original_name"],
+    )
+
+
+@app.route("/admin/files/ppt/<int:team_id>")
+@admin_required
+def admin_download_ppt(team_id):
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT lot_number, college_name, ppt_path, ppt_original_name FROM teams WHERE id = %s",
+                (team_id,),
+            )
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    if not row or not row["ppt_path"] or not os.path.exists(row["ppt_path"]):
+        return "Presentation file not found.", 404
+    orig_name = row["ppt_original_name"] or os.path.basename(row["ppt_path"])
+    ext = orig_name.rsplit(".", 1)[1].lower() if "." in orig_name else "pptx"
+    if row["lot_number"] is not None:
+        dl_name = f"Lot_{row['lot_number']}_{_safe_zip_part(row['college_name'])}.{ext}"
+    else:
+        dl_name = orig_name
+    return send_file(
+        row["ppt_path"],
+        as_attachment=True,
+        download_name=dl_name,
+    )
+
+
+@app.route("/admin/files/download-all-ppts")
+@admin_required
+def admin_download_all_ppts():
+    """
+    Packages all approved teams' Paper Presentation files (.ppt/.pptx/.pdf)
+    into a single ZIP renamed as Lot_<lot_number>_<College_Name>.<ext>.
+    """
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, lot_number, college_name, ppt_path, ppt_original_name
+                FROM teams
+                WHERE verification_status = 'APPROVED' AND ppt_path IS NOT NULL
+                ORDER BY lot_number ASC
+                """
+            )
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+
+    valid_rows = [r for r in rows if r["ppt_path"] and os.path.exists(r["ppt_path"])]
+    if not valid_rows:
+        return "No Paper Presentation files have been uploaded by approved teams yet.", 404
+
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for r in valid_rows:
+            orig = r["ppt_original_name"] or os.path.basename(r["ppt_path"])
+            ext = orig.rsplit(".", 1)[1].lower() if "." in orig else "pptx"
+            arcname = f"Lot_{r['lot_number']}_{_safe_zip_part(r['college_name'])}.{ext}"
+            zf.write(r["ppt_path"], arcname=arcname)
+
+    zip_buf.seek(0)
+    return send_file(
+        zip_buf,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name="EYIS27_All_Paper_Presentations.zip",
+    )
+
+
+# ---------------- Admin PDF Reports ---------------- #
+
+
+@app.route("/admin/reports/event-pdf")
+@admin_required
+def admin_export_event_pdf():
+    event_id_raw = request.args.get("event_id", "all")
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            if event_id_raw != "all" and event_id_raw.isdigit():
+                cur.execute("SELECT * FROM events WHERE id = %s", (int(event_id_raw),))
+                events = cur.fetchall()
+            else:
+                events = _fetch_all_events(conn)
+
+            events_with_rows = []
+            for ev in events:
+                cur.execute(
+                    """
+                    SELECT t.lot_number, er.participant_name, t.college_name, t.department_name
+                    FROM event_registrations er
+                    JOIN teams t ON t.id = er.team_id
+                    WHERE er.event_id = %s AND t.verification_status = 'APPROVED'
+                    ORDER BY t.lot_number ASC, er.slot_index ASC
+                    """,
+                    (ev["id"],),
+                )
+                rows = cur.fetchall()
+                events_with_rows.append({"event": ev, "rows": rows})
+    finally:
+        conn.close()
+
+    pdf_buf = generate_staff_event_report_pdf(events_with_rows)
+    fname = (
+        f"EYIS27_Event_Report_{events_with_rows[0]['event']['slug']}.pdf"
+        if len(events_with_rows) == 1
+        else "EYIS27_All_Events_Staff_Report.pdf"
+    )
+    return send_file(pdf_buf, mimetype="application/pdf", as_attachment=True, download_name=fname)
+
+
+@app.route("/admin/reports/team-verification-pdf")
+@admin_required
+def admin_export_team_verification_pdf():
+    team_id_raw = request.args.get("team_id", "all")
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            if team_id_raw != "all" and team_id_raw.isdigit():
+                cur.execute("SELECT * FROM teams WHERE id = %s", (int(team_id_raw),))
+                teams = cur.fetchall()
+            else:
+                cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC")
+                teams = cur.fetchall()
+
+            teams_data = []
+            for team in teams:
+                cur.execute(
+                    """
+                    SELECT er.*, e.name AS event_name
+                    FROM event_registrations er
+                    JOIN events e ON e.id = er.event_id
+                    WHERE er.team_id = %s
+                    ORDER BY e.display_order ASC, er.slot_index ASC
+                    """,
+                    (team["id"],),
+                )
+                regs = cur.fetchall()
+                team_copy = dict(team)
+                team_copy["events"] = _group_registrations_by_event(regs)
+                teams_data.append(team_copy)
+    finally:
+        conn.close()
+
+    if not teams_data:
+        return "No teams registered yet.", 404
+
+    pdf_buf = generate_team_verification_pdf(teams_data)
+    fname = (
+        f"EYIS27_Verification_Lot_{teams_data[0]['lot_number']}.pdf"
+        if len(teams_data) == 1
+        else "EYIS27_All_Teams_Verification_Sheets.pdf"
+    )
+    return send_file(pdf_buf, mimetype="application/pdf", as_attachment=True, download_name=fname)
+
+
+# ---------------- Admin Certificates, Winners & Email Dispatch ---------------- #
+
+
+@app.route("/admin/api/winners", methods=["POST"])
+@admin_required
+def admin_save_winners():
+    """
+    Expects JSON: {"winners": {"<event_id>": {"1": team_id_or_null, "2": team_id_or_null, "3": team_id_or_null}}}
+    Assigns winner_rank to ALL participants belonging to that Lot Number (team_id) in that event.
+    """
+    data = request.get_json(silent=True) or {}
+    winners_map = data.get("winners", {})
+    if not isinstance(winners_map, dict):
+        return jsonify({"success": False, "error": "Invalid winners payload."}), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            # Reset existing ranks first
+            cur.execute("UPDATE event_registrations SET winner_rank = NULL")
+            for ev_id_str, ranks in winners_map.items():
+                if not str(ev_id_str).isdigit() or not isinstance(ranks, dict):
+                    continue
+                ev_id = int(ev_id_str)
+                used_team_ids = set()
+                for rank_num in (1, 2, 3):
+                    team_id_val = ranks.get(str(rank_num))
+                    if team_id_val and str(team_id_val).isdigit():
+                        team_id_int = int(team_id_val)
+                        if team_id_int in used_team_ids:
+                            conn.rollback()
+                            return jsonify(
+                                {
+                                    "success": False,
+                                    "error": "The same Lot Number cannot hold two prize ranks in the same event.",
+                                }
+                            ), 400
+                        used_team_ids.add(team_id_int)
+                        cur.execute(
+                            "UPDATE event_registrations SET winner_rank = %s WHERE team_id = %s AND event_id = %s",
+                            (rank_num, team_id_int, ev_id),
+                        )
+        conn.commit()
+        return jsonify({"success": True})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/certificate/preview")
+@admin_required
+def admin_preview_certificate():
+    rank_raw = request.args.get("rank", "")
+    winner_rank = int(rank_raw) if rank_raw in ("1", "2", "3") else None
+    reg_id_raw = request.args.get("reg_id", "")
+
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        event_date = settings.get("event_date", "2027")
+        if reg_id_raw.isdigit():
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT er.participant_name, er.winner_rank, e.name AS event_name,
+                           t.college_name, t.department_name
+                    FROM event_registrations er
+                    JOIN events e ON e.id = er.event_id
+                    JOIN teams t ON t.id = er.team_id
+                    WHERE er.id = %s
+                    """,
+                    (int(reg_id_raw),),
+                )
+                row = cur.fetchone()
+                if row:
+                    buf = generate_certificate_pdf(
+                        participant_name=row["participant_name"],
+                        college_name=row["college_name"],
+                        department_name=row["department_name"],
+                        event_name=row["event_name"],
+                        winner_rank=row["winner_rank"],
+                        event_date=event_date,
+                        logo_path=LOGO_PATH,
+                    )
+                    return send_file(
+                        buf,
+                        mimetype="application/pdf",
+                        as_attachment=False,
+                        download_name="Certificate_Preview.pdf",
+                    )
+    finally:
+        conn.close()
+
+    buf = generate_certificate_pdf(
+        participant_name="Sample Participant",
+        college_name="Sample Arts & Science College",
+        department_name="B.Sc. Information Technology",
+        event_name="Software Contest",
+        winner_rank=winner_rank,
+        event_date=event_date,
+        logo_path=LOGO_PATH,
+    )
+    return send_file(
+        buf,
+        mimetype="application/pdf",
+        as_attachment=False,
+        download_name="EYIS27_Certificate_Preview.pdf",
+    )
+
+
+def _safe_zip_part(text):
+    cleaned = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in str(text))
+    return "_".join(filter(None, cleaned.split("_"))) or "item"
+
+
+@app.route("/admin/certificates/download-zip")
+@admin_required
+def admin_download_certificates_zip():
+    """
+    Downloads generated certificates as PDFs packaged into a ZIP file.
+    - team_id=<id>: ZIP containing that team's certificate PDFs.
+    - team_id=all: ZIP containing one folder per team/college with their certificate PDFs.
+    """
+    team_id_raw = request.args.get("team_id", "all")
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        event_date = settings.get("event_date", "2027")
+        with conn.cursor() as cur:
+            if team_id_raw != "all" and team_id_raw.isdigit():
+                cur.execute(
+                    "SELECT * FROM teams WHERE id = %s AND verification_status = 'APPROVED'",
+                    (int(team_id_raw),),
+                )
+                teams = cur.fetchall()
+            else:
+                cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC")
+                teams = cur.fetchall()
+
+            if not teams:
+                return "No registered teams found.", 404
+
+            zip_buf = io.BytesIO()
+            with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                single_team = len(teams) == 1 and team_id_raw != "all"
+                for team in teams:
+                    cur.execute(
+                        """
+                        SELECT er.*, e.name AS event_name
+                        FROM event_registrations er
+                        JOIN events e ON e.id = er.event_id
+                        WHERE er.team_id = %s
+                        ORDER BY e.display_order ASC, er.slot_index ASC
+                        """,
+                        (team["id"],),
+                    )
+                    regs = cur.fetchall()
+                    if not regs:
+                        continue
+
+                    lot_no = team["lot_number"]
+                    college_slug = _safe_zip_part(team["college_name"])
+
+                    for reg in regs:
+                        pdf_buf = generate_certificate_pdf(
+                            participant_name=reg["participant_name"],
+                            college_name=team["college_name"],
+                            department_name=team["department_name"],
+                            event_name=reg["event_name"],
+                            winner_rank=reg.get("winner_rank"),
+                            event_date=event_date,
+                            logo_path=LOGO_PATH,
+                        )
+                        rank_tag = (
+                            f"Winner_{reg['winner_rank']}"
+                            if reg.get("winner_rank") in (1, 2, 3)
+                            else "Participation"
+                        )
+                        pdf_name = (
+                            f"EYIS27_Lot{lot_no}_{_safe_zip_part(reg['event_name'])}"
+                            f"_{_safe_zip_part(reg['participant_name'])}_{rank_tag}.pdf"
+                        )
+                        arcname = (
+                            pdf_name
+                            if single_team
+                            else f"Lot_{lot_no}_{college_slug}/{pdf_name}"
+                        )
+                        zf.writestr(arcname, pdf_buf.read())
+
+            zip_buf.seek(0)
+            if len(teams) == 1 and team_id_raw != "all":
+                t0 = teams[0]
+                dl_name = f"EYIS27_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_Certificates.zip"
+            else:
+                dl_name = "EYIS27_All_Colleges_Certificates.zip"
+
+            return send_file(
+                zip_buf,
+                mimetype="application/zip",
+                as_attachment=True,
+                download_name=dl_name,
+            )
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/test-smtp", methods=["POST"])
+@admin_required
+def admin_test_smtp():
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+    finally:
+        conn.close()
+    try:
+        cfg = test_smtp_connection(settings)
+        return jsonify(
+            {
+                "success": True,
+                "message": f"SMTP connection & login succeeded ({cfg['host']}:{cfg['port']} via {cfg['security'].upper()}).",
+            }
+        )
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+
+
+@app.route("/admin/api/send-certificates", methods=["POST"])
+@admin_required
+def admin_send_certificates():
+    data = request.get_json(silent=True) or {}
+    team_id_target = data.get("team_id")  # None/"all" or specific team_id
+    confirm_phrase = (data.get("confirm_phrase") or "").strip().upper()
+    if confirm_phrase != "PUBLISH":
+        return jsonify(
+            {
+                "success": False,
+                "error": "Second-step confirmation failed. Please type PUBLISH to confirm sending certificates and receipts.",
+            }
+        ), 400
+
+    conn = get_connection(autocommit=True)
+    smtp_server = None
+    try:
+        settings = get_settings_dict(conn)
+        with conn.cursor() as cur:
+            if team_id_target and str(team_id_target).isdigit():
+                cur.execute(
+                    "SELECT * FROM teams WHERE id = %s AND verification_status = 'APPROVED'",
+                    (int(team_id_target),),
+                )
+                teams = cur.fetchall()
+            else:
+                cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC")
+                teams = cur.fetchall()
+
+        if not teams:
+            return jsonify({"success": False, "error": "No registered teams found to email."}), 400
+
+        try:
+            smtp_cfg = _resolve_smtp_config(settings)
+            smtp_server = open_smtp_connection(smtp_cfg)
+        except Exception as exc:
+            return jsonify({"success": False, "error": str(exc)}), 400
+
+        results = []
+        sent_count = 0
+        failed_count = 0
+
+        for team in teams:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT er.*, e.name AS event_name
+                    FROM event_registrations er
+                    JOIN events e ON e.id = er.event_id
+                    WHERE er.team_id = %s
+                    ORDER BY e.display_order ASC, er.slot_index ASC
+                    """,
+                    (team["id"],),
+                )
+                regs = cur.fetchall()
+
+            try:
+                subject, smtp_server = send_team_certificates_email(
+                    team, regs, settings, LOGO_PATH, server=smtp_server
+                )
+                status = "SENT"
+                err_msg = None
+                sent_count += 1
+            except Exception as exc:
+                subject = f"EYIS'27 Official Certificates & Payment Receipt | Lot #{team['lot_number']}"
+                status = "FAILED"
+                err_msg = str(exc)
+                failed_count += 1
+
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO email_logs (team_id, recipient_email, subject, status, error_message)
+                    VALUES (%s, %s, %s, %s, %s)
+                    """,
+                    (team["id"], team["leader_email"], subject, status, err_msg),
+                )
+
+            results.append(
+                {
+                    "lot_number": team["lot_number"],
+                    "email": team["leader_email"],
+                    "status": status,
+                    "error": err_msg,
+                }
+            )
+
+        return jsonify(
+            {
+                "success": failed_count == 0,
+                "sent_count": sent_count,
+                "failed_count": failed_count,
+                "results": results,
+            }
+        )
+    finally:
+        if smtp_server is not None:
+            try:
+                smtp_server.quit()
+            except Exception:
+                pass
+        conn.close()
+
+
+if __name__ == "__main__":
+    ensure_database_and_tables()
+    port = int(os.getenv("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port, debug=os.getenv("FLASK_ENV") == "development")

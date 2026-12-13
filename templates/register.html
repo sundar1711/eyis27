@@ -1,0 +1,302 @@
+{% extends "base.html" %}
+
+{% block title %}Team Registration — EYIS'27 | VHNSN College{% endblock %}
+
+{% block content %}
+<div style="padding: 28px 0 48px;">
+  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px;">
+    <div>
+      <h2 style="margin: 0; font-size: 1.65rem; font-weight: 800;">EYIS'27 Team Registration</h2>
+      <p style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.92rem;">
+        Register your college team for one or more symposium events.
+      </p>
+    </div>
+    <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">&larr; Back to Home</a>
+  </div>
+
+  <div id="formErrorBanner" class="alert alert-error" style="display: none;"></div>
+
+  <form id="registrationForm" novalidate enctype="multipart/form-data">
+    <!-- Section 1: Team Details -->
+    <div class="card" style="margin-bottom: 20px;">
+      <h3 class="card-title">1. College &amp; Team Leader Details</h3>
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label" for="collegeSelect">College Name *</label>
+          <select id="collegeSelect" name="college_id" class="form-control" required>
+            <option value="">-- Select College --</option>
+            {% for col in colleges %}
+              <option value="{{ col.id }}">{{ col.name }}</option>
+            {% endfor %}
+            <option value="other">Other (Non-Listed College)</option>
+          </select>
+        </div>
+
+        <div class="form-group" id="deptSelectGroup">
+          <label class="form-label" for="departmentSelect">Department *</label>
+          <select id="departmentSelect" name="department_id" class="form-control" required disabled>
+            <option value="">-- Select College First --</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-grid" id="otherCollegeFields" style="display: none;">
+        <div class="form-group">
+          <label class="form-label" for="otherCollegeName">Enter College Name (with City) *</label>
+          <input
+            type="text"
+            id="otherCollegeName"
+            name="other_college_name"
+            class="form-control"
+            placeholder="e.g., ABC Arts &amp; Science College, Madurai"
+            maxlength="255"
+          />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="otherDepartmentName">Enter Department Name *</label>
+          <input
+            type="text"
+            id="otherDepartmentName"
+            name="other_department_name"
+            class="form-control"
+            placeholder="e.g., B.Sc. Computer Science"
+            maxlength="255"
+          />
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-bottom: 0;">
+        <label class="form-label" for="leaderEmail">Team Leader Email Address *</label>
+        <input
+          type="email"
+          id="leaderEmail"
+          name="leader_email"
+          class="form-control"
+          placeholder="teamleader@example.com"
+          required
+        />
+        <span class="form-hint">
+          Important: Official certificates and payment receipt will be sent to this email address. Only one registration per email is permitted.
+        </span>
+        <div id="emailCheckFeedback" class="field-error"></div>
+      </div>
+    </div>
+
+    <!-- Section 2: Event Participation -->
+    <div class="card" style="margin-bottom: 20px;">
+      <h3 class="card-title">2. Select Events &amp; Enter Participant Names</h3>
+      <p style="margin: -6px 0 14px; color: var(--text-secondary); font-size: 0.9rem;">
+        Participating in all events is <strong>not mandatory</strong>. Select only the events your team wishes to join.
+        Participant names must contain <strong>letters and spaces only</strong> (no numbers or special characters).
+      </p>
+
+      <div class="event-cards-grid">
+        {% for ev in events %}
+        <div class="event-reg-card" data-event-id="{{ ev.id }}" data-max="{{ ev.max_participants }}" data-requires-ppt="{{ ev.requires_ppt }}" data-event-name="{{ ev.name }}">
+          <div class="event-card-head" onclick="toggleEventCard(this, event)">
+            <div class="event-check-wrap">
+              <input
+                type="checkbox"
+                class="event-checkbox"
+                id="ev_chk_{{ ev.id }}"
+                data-event-id="{{ ev.id }}"
+              />
+              <label for="ev_chk_{{ ev.id }}" style="font-weight: 700; font-size: 1.02rem; cursor: pointer;">
+                {{ ev.name }}
+              </label>
+            </div>
+            <span class="event-badge">
+              Max {{ ev.max_participants }} {{ 'Person' if ev.max_participants == 1 else 'Persons' }}
+            </span>
+          </div>
+
+          <button type="button" class="event-rules-toggle" onclick="toggleRulesPreview({{ ev.id }})">
+            View Event Rules &amp; Info
+          </button>
+          <div class="event-rules-box" id="rulesBox_{{ ev.id }}" style="display: none;">{{ ev.rules }}
+{% if ev.venue or ev.timing %}
+Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</div>
+
+          <div class="participant-inputs" id="inputs_{{ ev.id }}">
+            {% for i in range(1, ev.max_participants + 1) %}
+            <div class="form-group" style="margin-bottom: 10px;">
+              <label class="form-label" for="ev_{{ ev.id }}_p_{{ i }}" style="font-size: 0.84rem;">
+                Participant {{ i }} Name {% if i == 1 %}*{% else %}(Optional){% endif %}
+              </label>
+              <input
+                type="text"
+                id="ev_{{ ev.id }}_p_{{ i }}"
+                class="form-control participant-name-input"
+                data-event-id="{{ ev.id }}"
+                data-slot="{{ i }}"
+                placeholder="Enter full name (letters only)"
+                autocomplete="off"
+              />
+              <div class="field-error name-error">Only letters and spaces are allowed (min 2 letters).</div>
+            </div>
+            {% endfor %}
+
+            {% if ev.requires_ppt %}
+            <div class="form-group" style="margin-top: 12px; margin-bottom: 0; padding: 12px; border-radius: 8px; background: rgba(21, 88, 201, 0.14); border: 1px dashed rgba(59, 130, 246, 0.55);">
+              <label class="form-label" for="paperPptInput_{{ ev.id }}" style="color: #9ec2ff;">
+                Upload Presentation File (.ppt / .pptx / .pdf) *
+              </label>
+              <input
+                type="file"
+                id="paperPptInput_{{ ev.id }}"
+                name="paper_ppt"
+                class="form-control paper-ppt-input"
+                data-event-id="{{ ev.id }}"
+                accept=".ppt,.pptx,.pdf"
+              />
+              <span class="form-hint">Mandatory for {{ ev.name }} participants (.ppt, .pptx, or .pdf).</span>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Section 3: Fee Calculation & Payment Receipt -->
+    <div class="card">
+      <h3 class="card-title">3. Registration Fee &amp; Payment Receipt</h3>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start;">
+        {% if has_payment_qr %}
+        <div style="flex: 0 0 auto; text-align: center;">
+          <div style="background: #ffffff; padding: 10px; border-radius: 12px; display: inline-block; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);">
+            <img
+              src="{{ url_for('serve_payment_qr', v=qr_version) }}"
+              alt="Payment QR Code"
+              style="width: 176px; height: 176px; display: block; object-fit: contain;"
+            />
+          </div>
+          <div style="margin-top: 6px; font-size: 0.78rem; color: #9ec2ff; font-weight: 600;">
+            Scan QR Code to Pay
+          </div>
+        </div>
+        {% endif %}
+
+        <div style="flex: 1 1 280px; display: grid; gap: 12px;">
+          <div class="alert alert-info" style="margin-bottom: 0; white-space: pre-wrap;">{{ payment_instructions }}</div>
+
+          <div class="alert alert-warning" style="margin-bottom: 0;">
+            <div style="font-weight: 700; margin-bottom: 6px;">Payment Screenshot Validation Rules (Important):</div>
+            <ul style="margin: 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.55;">
+              <li>Your uploaded screenshot / PDF <strong>must clearly show</strong> the <strong>UPI Reference Number (UTR)</strong> and <strong>Transaction ID</strong> (e.g., UPI / Google / App Transaction ID).</li>
+              <li>Ensure the <strong>Paid Amount (₹{{ fee_per_participant }} &times; participants)</strong>, <strong>Payment Status (Paid / Success)</strong>, <strong>Date &amp; Time</strong>, and <strong>College UPI ID</strong> are clearly visible.</li>
+              <li>Sensitive personal details (like your bank account number or sender UPI ID) may be hidden, but screenshots missing the <strong>UPI Ref. No. / Transaction ID</strong> will not be approved.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div style="flex: 0 0 auto; text-align: center; max-width: 196px;">
+          <div style="font-size: 0.78rem; color: #fde68a; font-weight: 700; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em;">
+            Demo Screenshot
+          </div>
+          <button
+            type="button"
+            id="openDemoScreenshotBtn"
+            style="background: #ffffff; padding: 6px; border-radius: 12px; border: 2px solid rgba(59, 130, 246, 0.55); cursor: pointer; display: inline-block; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);"
+            title="Click to enlarge demo payment screenshot"
+          >
+            <img
+              src="{{ url_for('serve_demo_payment_screenshot') }}"
+              alt="Demo Payment Screenshot Reference"
+              style="width: 168px; height: auto; display: block; border-radius: 8px;"
+            />
+          </button>
+          <div style="margin-top: 6px; font-size: 0.76rem; color: #9ec2ff;">
+            Click image to enlarge<br />(Sample ₹{{ fee_per_participant }} receipt)
+          </div>
+        </div>
+      </div>
+
+      <div class="fee-summary-box">
+        <div>
+          <div style="font-size: 0.85rem; color: #b7d2ff; text-transform: uppercase; letter-spacing: 0.05em;">
+            Calculated Registration Fee (₹{{ fee_per_participant }} per unique student)
+          </div>
+          <div style="margin-top: 4px; font-size: 0.95rem; color: #dbeafe;">
+            Unique Participants: <strong id="uniqueCountDisplay">0</strong>
+            <span id="uniqueNamesPreview" style="color: #93b4f5; font-size: 0.85rem; display: block; margin-top: 2px;"></span>
+          </div>
+        </div>
+        <div class="fee-amount" id="totalFeeDisplay">₹0</div>
+      </div>
+
+      <div class="form-group" style="margin-bottom: 0;">
+        <label class="form-label" for="paymentReceiptInput">Upload Payment Receipt (PNG / JPG / PDF) *</label>
+        <input
+          type="file"
+          id="paymentReceiptInput"
+          name="payment_receipt"
+          class="form-control"
+          accept=".png,.jpg,.jpeg,.pdf"
+          required
+        />
+        <span class="form-hint">Attach a screenshot or PDF of your ₹<span id="receiptHintAmount">0</span> payment receipt.</span>
+      </div>
+
+      <div style="margin-top: 24px; display: flex; justify-content: flex-end;">
+        <button type="button" id="reviewSubmitBtn" class="btn btn-primary btn-lg">
+          Register Team
+        </button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<!-- Confirmation Popup (Double Verification with Edit Option) -->
+<div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+  <div class="modal-dialog" style="max-width: 680px;">
+    <div class="modal-header">
+      <h3 class="modal-title" id="confirmModalTitle">Confirm Registration Details</h3>
+      <button type="button" class="modal-close" id="closeConfirmModalBtn" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="alert alert-warning">
+      <strong>Final Check Warning:</strong> Please verify all entered details carefully.
+      <strong>Details cannot be modified after final registration is submitted.</strong>
+    </div>
+
+    <div id="confirmSummaryBody" style="font-size: 0.93rem; color: #e2ecff;"></div>
+
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" id="editDetailsBtn">Edit Details</button>
+      <button type="button" class="btn btn-primary" id="finalSubmitBtn">Confirm &amp; Register</button>
+    </div>
+  </div>
+</div>
+
+<!-- Demo Payment Screenshot Enlarge Modal -->
+<div class="modal-backdrop" id="demoScreenshotModal" role="dialog" aria-modal="true" aria-labelledby="demoScreenshotModalTitle">
+  <div class="modal-dialog" style="max-width: 460px; text-align: center;">
+    <div class="modal-header">
+      <h3 class="modal-title" id="demoScreenshotModalTitle">Demo Payment Screenshot (Reference)</h3>
+      <button type="button" class="modal-close" id="closeDemoScreenshotBtn" aria-label="Close">&times;</button>
+    </div>
+    <p style="margin: 0 0 12px; font-size: 0.86rem; color: var(--text-secondary); text-align: left;">
+      Make sure your uploaded payment screenshot clearly displays the <strong>UPI Transaction ID / Ref No.</strong>, <strong>App / Google Transaction ID</strong>, <strong>Amount</strong>, and <strong>College UPI ID</strong> as highlighted below.
+    </p>
+    <div style="background: #ffffff; padding: 8px; border-radius: 12px; display: inline-block;">
+      <img
+        src="{{ url_for('serve_demo_payment_screenshot') }}"
+        alt="Demo Payment Screenshot Full Preview"
+        style="max-width: 100%; max-height: 68vh; display: block; border-radius: 8px;"
+      />
+    </div>
+    <div class="modal-actions" style="justify-content: center;">
+      <button type="button" class="btn btn-primary" id="okDemoScreenshotBtn">Got It</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.FEE_PER_PARTICIPANT = {{ fee_per_participant }};
+</script>
+<script src="{{ url_for('static', filename='js/register.js') }}"></script>
+{% endblock %}

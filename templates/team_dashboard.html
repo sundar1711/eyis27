@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+
+{% block title %}
+  {% if team.verification_status == 'APPROVED' %}
+    Lot #{{ team.lot_number }} Team Dashboard — EYIS'27
+  {% else %}
+    Verification Status — EYIS'27
+  {% endif %}
+{% endblock %}
+
+{% block head_extra %}
+  {% if team.verification_status == 'PENDING' %}
+  <meta http-equiv="refresh" content="8" />
+  {% endif %}
+{% endblock %}
+
+{% block sub_topbar %}
+<div class="team-topbar">
+  <div class="team-topbar-inner">
+    <div class="team-identity">
+      {% if team.verification_status == 'APPROVED' %}
+        <span class="lot-pill">Lot No: {{ team.lot_number }}</span>
+      {% elif team.verification_status == 'REJECTED' %}
+        <span class="lot-pill" style="background: linear-gradient(135deg, #b91c1c 0%, #dc2626 100%);">Verification Rejected</span>
+      {% else %}
+        <span class="lot-pill" style="background: linear-gradient(135deg, #b45309 0%, #d97706 100%);">Pending Verification</span>
+      {% endif %}
+      <div>
+        <div style="font-weight: 700; color: #ffffff; font-size: 0.98rem;">{{ team.college_name }}</div>
+        <div style="font-size: 0.84rem; color: #9ec2ff;">{{ team.department_name }} &middot; {{ team.leader_email }}</div>
+      </div>
+    </div>
+    <a href="{{ url_for('team_logout') }}" class="btn btn-danger btn-sm">Logout</a>
+  </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<div style="padding: 24px 0 48px;">
+
+  {% if team.verification_status == 'PENDING' %}
+  <!-- WAITING FOR VERIFICATION DESK APPROVAL -->
+  <div class="card" style="max-width: 760px; margin: 16px auto; text-align: center; border-color: rgba(245, 158, 11, 0.5);">
+    <div class="hero-badge" style="background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.5); color: #fde68a;">
+      Verification In Progress
+    </div>
+    <h2 style="margin: 4px 0 10px; font-size: clamp(1.4rem, 3vw, 1.9rem); color: #ffffff;">
+      Waiting for Verification Desk Approval
+    </h2>
+    <p style="margin: 0 auto 18px; max-width: 580px; color: var(--text-secondary); font-size: 0.96rem;">
+      Your registration and payment receipt have been submitted. Once the Verification Desk verifies your details and payment, your <strong>Lot Number</strong> will be assigned and your team will be officially added to the selected events.
+    </p>
+
+    <div class="alert alert-info" style="display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin-bottom: 18px;">
+      <span id="pollStatusText">Checking verification status automatically every 3 seconds...</span>
+      <button type="button" class="btn btn-primary btn-sm" onclick="checkStatusNow()">Refresh Now</button>
+    </div>
+
+    <div style="text-align: left; margin-top: 8px; padding: 16px; border-radius: 12px; background: rgba(6, 10, 20, 0.88); border: 1px solid var(--border-subtle);">
+      <div style="font-weight: 700; color: #dbeafe; margin-bottom: 10px;">Submitted Details (Under Review)</div>
+      <div style="display: grid; gap: 6px; font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 12px;">
+        <div><strong>College:</strong> {{ team.college_name }}</div>
+        <div><strong>Department:</strong> {{ team.department_name }}</div>
+        <div><strong>Team Leader Email:</strong> {{ team.leader_email }}</div>
+        <div><strong>Unique Participants:</strong> {{ team.unique_participant_count }} &middot; <strong>Declared Fee:</strong> ₹{{ team.total_amount }}</div>
+        <div>
+          <strong>Payment Receipt:</strong> {{ team.payment_receipt_original_name }}
+          {% if team.ppt_original_name %}
+            &nbsp;|&nbsp; <strong>Paper File:</strong> {{ team.ppt_original_name }}
+          {% endif %}
+        </div>
+      </div>
+      <div style="font-weight: 700; color: #dbeafe; margin-bottom: 6px;">Requested Event Entries:</div>
+      <ul style="margin: 0; padding-left: 20px; color: var(--text-secondary); font-size: 0.9rem;">
+        {% for ev in registered_events %}
+        <li><strong>{{ ev.event_name }}:</strong> {{ ev.participants | join(", ") }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+
+  {% elif team.verification_status == 'REJECTED' %}
+  <!-- REJECTED STATE -->
+  <div class="card" style="max-width: 720px; margin: 16px auto; border-color: rgba(239, 68, 68, 0.55);">
+    <div class="alert alert-error" style="margin-bottom: 12px;">
+      <strong>Registration Not Approved by Verification Desk</strong>
+    </div>
+    <p style="margin: 0 0 10px; color: #e2ecff;">
+      Reason: <strong>{{ team.rejection_reason or 'Submitted details or payment receipt could not be verified.' }}</strong>
+    </p>
+    <p style="margin: 0; color: var(--text-secondary); font-size: 0.92rem;">
+      Please contact the symposium Verification Desk / Admin with your Team Leader Email (<strong>{{ team.leader_email }}</strong>) to resolve this issue.
+    </p>
+  </div>
+
+  {% else %}
+  <!-- APPROVED TEAM DASHBOARD -->
+  {% if just_registered %}
+  <div class="alert alert-success" style="margin-bottom: 20px; padding: 18px;">
+    <div style="font-size: 1.15rem; font-weight: 800; margin-bottom: 4px;">
+      Verified &amp; Approved! Your Assigned Lot Number is {{ team.lot_number }}.
+    </div>
+    <div style="font-size: 0.92rem;">
+      Please note your Lot Number (<strong>{{ team.lot_number }}</strong>) for event check-in. You can log in anytime using <strong>{{ team.leader_email }}</strong> to review updated rules, venues, and timings.
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Team Registered Participants -->
+  <div class="card" style="margin-bottom: 22px;">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px;">
+      <h3 class="card-title" style="margin: 0;">Confirmed Events &amp; Participants</h3>
+      <span class="event-badge">
+        Unique Participants: {{ team.unique_participant_count }} &middot; Fee Paid: ₹{{ team.total_amount }}
+      </span>
+    </div>
+
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>S.No</th>
+            <th>Event Name</th>
+            <th>Registered Participant(s)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ev in registered_events %}
+          <tr>
+            <td>{{ loop.index }}</td>
+            <td><strong>{{ ev.event_name }}</strong></td>
+            <td>{{ ev.participants | join(", ") }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="3">No events registered.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div style="margin-top: 12px; font-size: 0.86rem; color: var(--text-secondary);">
+      <strong>Payment Receipt:</strong> {{ team.payment_receipt_original_name }}
+      {% if team.ppt_original_name %}
+        &nbsp;|&nbsp; <strong>Paper Presentation File:</strong> {{ team.ppt_original_name }}
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- All Symposium Events: Rules, Venues & Timings -->
+  <div class="card" style="margin-bottom: 22px;">
+    <h3 class="card-title">Event Rules, Venues &amp; Schedule</h3>
+    <div style="display: grid; gap: 16px;">
+      {% for ev in all_events %}
+      <div style="padding: 16px; border-radius: 12px; background: rgba(6, 10, 20, 0.9); border: 1px solid var(--border-subtle);">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+          <h4 style="margin: 0; font-size: 1.08rem; color: #ffffff;">{{ ev.name }}</h4>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+            <span class="event-badge">Venue: {{ ev.venue or 'To be announced' }}</span>
+            <span class="event-badge">Timing: {{ ev.timing or 'To be announced' }}</span>
+          </div>
+        </div>
+        <pre class="rules-list-pre" style="font-size: 0.89rem; color: var(--text-secondary);">{{ ev.rules }}</pre>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Event Coordinators (Bottom of Page, left blank when not yet set by Admin) -->
+  <div class="card">
+    <h3 class="card-title">Event Coordinators</h3>
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Event</th>
+            <th>Coordinator Name</th>
+            <th>Phone Number</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ev in all_events %}
+          <tr>
+            <td><strong>{{ ev.name }}</strong></td>
+            <td>{{ ev.coordinator_name if ev.coordinator_name else '' }}</td>
+            <td>{{ ev.coordinator_phone if ev.coordinator_phone else '' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if team.verification_status == 'PENDING' %}
+<script>
+  (function () {
+    const statusText = document.getElementById("pollStatusText");
+    let checking = false;
+
+    window.checkStatusNow = async function () {
+      if (checking) return;
+      checking = true;
+      try {
+        const resp = await fetch("/api/team/status?t=" + Date.now(), { cache: "no-store" });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (data.success && data.verification_status !== "PENDING") {
+          statusText.textContent = "Status updated! Reloading page...";
+          window.location.reload();
+          return;
+        }
+        statusText.textContent = "Checking verification status automatically every 3 seconds... (Last checked: " + new Date().toLocaleTimeString() + ")";
+      } catch (_) {
+      } finally {
+        checking = false;
+      }
+    };
+
+    setInterval(window.checkStatusNow, 3000);
+  })();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero-section">
+  <span class="hero-badge">Inter-Collegiate Technical Symposium</span>
+  <h2 class="event-hero-title">EYIS'27</h2>
+  <p class="event-hero-sub">An Inter-Collegiate Meet</p>
+
+  <div class="hero-actions">
+    <button type="button" id="openRegisterNoticeBtn" class="btn btn-primary btn-lg">
+      Register Your Team
+    </button>
+    {% if logged_in_team %}
+      <a href="{{ url_for('team_dashboard') }}" class="btn btn-secondary btn-lg">
+        My Team Dashboard
+      </a>
+    {% else %}
+      <a href="{{ url_for('team_login') }}" class="btn btn-secondary btn-lg">
+        Team Login
+      </a>
+    {% endif %}
+  </div>
+</section>
+
+<section class="rules-section">
+  <div class="card">
+    <h3 class="card-title">Overall Symposium Rules &amp; Guidelines</h3>
+    <pre class="rules-list-pre">{{ overall_rules }}</pre>
+
+    {% if events %}
+    <div class="events-preview-grid">
+      {% for ev in events %}
+      <div class="mini-event-chip">
+        <strong>{{ ev.name }}</strong>
+        <span>
+          Max {{ ev.max_participants }} {{ 'Participant' if ev.max_participants == 1 else 'Participants' }}
+          {% if ev.requires_ppt %} &middot; PPT/PPTX/PDF Required{% endif %}
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<!-- One-Time Registration Notice Modal -->
+<div class="modal-backdrop" id="registerNoticeModal" role="dialog" aria-modal="true" aria-labelledby="noticeModalTitle">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title" id="noticeModalTitle">Important Registration Notice</h3>
+      <button type="button" class="modal-close" id="closeNoticeModalBtn" aria-label="Close">&times;</button>
+    </div>
+    <div class="alert alert-warning" style="margin-bottom: 14px;">
+      <strong>Please read carefully before proceeding:</strong>
+    </div>
+    <p style="margin: 0 0 10px; color: #dbe7ff;">
+      Only <strong>one-time registration</strong> is permitted for each team, and each Team Leader email address can be registered only once.
+    </p>
+    <p style="margin: 0 0 10px; color: #b7c8e8;">
+      Please ensure that all participant names (letters only), college/department selections, payment receipt, and the Paper Presentation file (<code>.ppt</code> / <code>.pptx</code> / <code>.pdf</code>, if participating) are ready before proceeding.
+    </p>
+    <p style="margin: 0; color: #9db2d8; font-size: 0.9rem;">
+      Registration details cannot be modified by the team after final submission.
+    </p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" id="cancelNoticeBtn">Cancel</button>
+      <a href="{{ url_for('register_page') }}" class="btn btn-primary" id="agreeProceedBtn">I Agree, Proceed to Register</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    const openBtn = document.getElementById("openRegisterNoticeBtn");
+    const modal = document.getElementById("registerNoticeModal");
+    const closeBtn = document.getElementById("closeNoticeModalBtn");
+    const cancelBtn = document.getElementById("cancelNoticeBtn");
+
+    function closeModal() {
+      modal.classList.remove("open");
+    }
+
+    openBtn.addEventListener("click", function () {
+      modal.classList.add("open");
+    });
+    closeBtn.addEventListener("click", closeModal);
+    cancelBtn.addEventListener("click", closeModal);
+    modal.addEventListener("click", function (e) {
+      if (e.target === modal) closeModal();
+    });
+  })();
+</script>
+{% endblock %}

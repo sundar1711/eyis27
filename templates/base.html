@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}EYIS'27 — Department Of Information Technology | VHNSN College{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  {% block head_extra %}{% endblock %}
+</head>
+<body>
+  <!-- Smooth Dual-Color Fluid Background -->
+  <div class="fluid-bg" aria-hidden="true">
+    <div class="fluid-orb fluid-orb-1"></div>
+    <div class="fluid-orb fluid-orb-2"></div>
+    <div class="fluid-orb fluid-orb-3"></div>
+  </div>
+
+  {% block top_header %}
+  <header class="symposium-header">
+    <div class="header-grid">
+      <div class="logo-box logo-box-col">
+        <a href="{{ url_for('index') }}" title="EYIS'27 Home">
+          <img
+            src="{{ url_for('static', filename='images/college_logo.png') }}"
+            alt="VHNSN College Logo"
+            class="logo-img"
+            width="96"
+            height="96"
+          />
+        </a>
+        <div class="logo-estd">Estd: 1947</div>
+      </div>
+      <div class="header-center">
+        <h1 class="dept-title">Department Of Information Technology</h1>
+        <p class="college-subtitle">VHNSN College</p>
+        <p class="college-meta-line">A Govt. Aided Autonomous Institution, Affiliated to Madurai Kamaraj University</p>
+        <p class="college-meta-line">Accredited with &lsquo;A+&rsquo; Grade (5<sup>th</sup> Cycle) by NAAC</p>
+        <p class="college-meta-sub">VIRUDHUNAGAR - 626 001, Tamil Nadu, India.</p>
+      </div>
+      <div class="logo-box">
+        <img
+          src="{{ url_for('static', filename='images/logo_80.png') }}"
+          alt="VHNSN College 80 Years Logo"
+          class="logo-img-80"
+          width="102"
+          height="102"
+        />
+      </div>
+    </div>
+  </header>
+  {% endblock %}
+
+  {% block sub_topbar %}{% endblock %}
+
+  <main>
+    <div class="container">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div style="margin-top: 16px;">
+            {% for category, msg in messages %}
+              <div class="alert alert-{{ 'error' if category == 'error' else ('success' if category == 'success' else 'info') }}">
+                {{ msg }}
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <span>EYIS'27 — Department Of Information Technology, VHNSN College (Autonomous), Virudhunagar – 626001</span>
+      &nbsp;|&nbsp;
+      <a href="{{ url_for('index') }}">Home</a>
+      &nbsp;&middot;&nbsp;
+      <a href="{{ url_for('team_login') }}">Team Login</a>
+      &nbsp;&middot;&nbsp;
+      <a href="{{ url_for('admin_login') }}">Admin Panel</a>
+    </div>
+  </footer>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

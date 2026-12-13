@@ -1,0 +1,827 @@
+{% extends "base.html" %}
+
+{% block title %}Admin Panel — EYIS'27 | VHNSN College{% endblock %}
+
+{% block sub_topbar %}
+<div class="team-topbar">
+  <div class="team-topbar-inner">
+    <div class="team-identity">
+      <span class="lot-pill">Admin Panel</span>
+      <span style="font-size: 0.92rem; color: #dbeafe;">EYIS'27 — Department Of Information Technology</span>
+    </div>
+    <div style="display: flex; gap: 10px;">
+      <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">Public Home</a>
+      <a href="{{ url_for('admin_logout') }}" class="btn btn-danger btn-sm">Logout</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<div style="padding: 22px 0 54px;">
+  <div id="adminToast" class="alert" style="display: none;"></div>
+
+  <!-- Quick Stats -->
+  <div class="stats-grid">
+    <div class="stat-card" style="{% if stats.pending_count > 0 %}border-color: rgba(245, 158, 11, 0.55);{% endif %}">
+      <div class="stat-label">Pending Verification</div>
+      <div class="stat-value" style="{% if stats.pending_count > 0 %}color: #fde68a;{% endif %}">{{ stats.pending_count }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Approved Teams</div>
+      <div class="stat-value">{{ stats.total_teams }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Unique Participants</div>
+      <div class="stat-value">{{ stats.total_unique_participants }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Total Fee Collected</div>
+      <div class="stat-value">₹{{ stats.total_revenue }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Latest Lot No.</div>
+      <div class="stat-value">{{ stats.latest_lot }}</div>
+    </div>
+  </div>
+
+  <!-- Navigation Tabs -->
+  <div class="tabs-bar" role="tablist">
+    <button type="button" class="tab-btn active" data-tab="tab-verification">
+      Verification Desk{% if stats.pending_count > 0 %} ({{ stats.pending_count }}){% endif %}
+    </button>
+    <button type="button" class="tab-btn" data-tab="tab-teams">Approved Teams ({{ stats.total_teams }})</button>
+    <button type="button" class="tab-btn" data-tab="tab-events">Events, Rules &amp; Coordinators</button>
+    <button type="button" class="tab-btn" data-tab="tab-colleges">Colleges &amp; Departments</button>
+    <button type="button" class="tab-btn" data-tab="tab-reports">Staff B&amp;W PDF Reports</button>
+    <button type="button" class="tab-btn" data-tab="tab-certificates">Certificates &amp; Mail</button>
+  </div>
+
+  <!-- TAB 0: VERIFICATION DESK -->
+  <section id="tab-verification" class="tab-panel active">
+    <div class="card" style="margin-bottom: 20px;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px;">
+        <div>
+          <h3 class="card-title" style="margin: 0;">Verification Desk — Pending Team Approvals</h3>
+          <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
+            Verify participant details and payment receipt before approving. Only after clicking <strong>Verify &amp; Assign Lot</strong> will the Lot Number be assigned and the team added to events.
+          </p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.location.reload()">Refresh Queue</button>
+      </div>
+
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Submitted</th>
+              <th>College &amp; Department</th>
+              <th>Team Leader Email</th>
+              <th>Events &amp; Participants</th>
+              <th>Payment &amp; Files</th>
+              <th>Verification Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in pending_teams %}
+            {% set tregs = regs_by_team.get(t.id, []) %}
+            <tr>
+              <td style="font-size: 0.82rem; color: var(--text-secondary);">{{ t.created_at }}</td>
+              <td>
+                <strong>{{ t.college_name }}</strong><br />
+                <span style="font-size: 0.84rem; color: #9ec2ff;">{{ t.department_name }}</span>
+              </td>
+              <td style="word-break: break-word;">{{ t.leader_email }}</td>
+              <td>
+                {% for reg in tregs %}
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed rgba(59,130,246,0.16);">
+                  <div>
+                    <span style="font-size: 0.78rem; color: #93b4f5;">{{ reg.event_name }}:</span>
+                    <strong id="regName_pending_{{ reg.id }}">{{ reg.participant_name }}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    style="padding: 3px 8px; font-size: 0.75rem;"
+                    onclick="openEditParticipantModal({{ reg.id }}, '{{ reg.participant_name|e }}', '{{ reg.event_name|e }}')"
+                  >
+                    Edit
+                  </button>
+                </div>
+                {% endfor %}
+              </td>
+              <td>
+                <div><strong>₹{{ t.total_amount }}</strong> ({{ t.unique_participant_count }} pax)</div>
+                <div style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px;">
+                  <a href="{{ url_for('admin_download_receipt', team_id=t.id) }}" target="_blank" class="btn btn-primary btn-sm" style="padding: 4px 10px; font-size: 0.78rem;">
+                    View Receipt
+                  </a>
+                  {% if t.ppt_path %}
+                  <a href="{{ url_for('admin_download_ppt', team_id=t.id) }}" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;">
+                    Paper File
+                  </a>
+                  {% endif %}
+                </div>
+              </td>
+              <td>
+                <div style="display: flex; flex-direction: column; gap: 6px; min-width: 165px;">
+                  <button
+                    type="button"
+                    class="btn btn-success btn-sm"
+                    onclick="verifyPendingTeam({{ t.id }}, '{{ t.college_name|e }}', {{ t.total_amount }})"
+                  >
+                    Verify &amp; Assign Lot
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-sm"
+                    onclick="rejectPendingTeam({{ t.id }}, '{{ t.college_name|e }}')"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 26px;">
+                No teams are currently waiting for verification.
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    {% if rejected_teams %}
+    <div class="card">
+      <h3 class="card-title">Rejected Registrations</h3>
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>College &amp; Department</th>
+              <th>Team Leader Email</th>
+              <th>Reason</th>
+              <th>Receipt</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in rejected_teams %}
+            <tr>
+              <td><strong>{{ t.college_name }}</strong><br /><span style="font-size: 0.82rem; color: #9ec2ff;">{{ t.department_name }}</span></td>
+              <td>{{ t.leader_email }}</td>
+              <td style="color: #fca5a5;">{{ t.rejection_reason }}</td>
+              <td><a href="{{ url_for('admin_download_receipt', team_id=t.id) }}" target="_blank" class="btn btn-secondary btn-sm">View Receipt</a></td>
+              <td>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                  <button type="button" class="btn btn-success btn-sm" onclick="verifyPendingTeam({{ t.id }}, '{{ t.college_name|e }}', {{ t.total_amount }})">Approve Now</button>
+                  <button type="button" class="btn btn-danger btn-sm" onclick="deleteUnverifiedTeam({{ t.id }}, '{{ t.leader_email|e }}')">Delete &amp; Free Email</button>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- TAB 1: APPROVED TEAMS & PARTICIPANT EDITING + VERIFICATION PDF -->
+  <section id="tab-teams" class="tab-panel">
+    <div class="card">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px;">
+        <div>
+          <h3 class="card-title" style="margin: 0;">Approved Teams &amp; Participant Management</h3>
+          <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
+            All verified teams with assigned Lot Numbers. Edit participant names, export Team Verification Sheets, or download Certificates ZIP.
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+          <input type="text" id="teamSearchInput" class="form-control" style="width: 220px; padding: 8px 12px;" placeholder="Search lot, college, email..." />
+          {% if teams %}
+          <a href="{{ url_for('admin_download_all_ppts') }}" class="btn btn-secondary btn-sm">
+            Download All PPTs (ZIP)
+          </a>
+          <a href="{{ url_for('admin_export_team_verification_pdf', team_id='all') }}" class="btn btn-primary btn-sm">
+            Export All Verification PDF
+          </a>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="data-table" id="teamsTable">
+          <thead>
+            <tr>
+              <th>Lot No.</th>
+              <th>College &amp; Department</th>
+              <th>Team Leader Email</th>
+              <th>Events &amp; Participants (Click Edit)</th>
+              <th>Fee &amp; Files</th>
+              <th>Verification PDF</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in teams %}
+            {% set tregs = regs_by_team.get(t.id, []) %}
+            <tr class="team-row" data-search="{{ t.lot_number }} {{ t.college_name|lower }} {{ t.department_name|lower }} {{ t.leader_email|lower }}">
+              <td><span class="lot-pill">{{ t.lot_number }}</span></td>
+              <td>
+                <strong>{{ t.college_name }}</strong><br />
+                <span style="font-size: 0.84rem; color: #9ec2ff;">{{ t.department_name }}</span>
+              </td>
+              <td style="word-break: break-word;">{{ t.leader_email }}</td>
+              <td>
+                {% for reg in tregs %}
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed rgba(59,130,246,0.16);">
+                  <div>
+                    <span style="font-size: 0.78rem; color: #93b4f5;">{{ reg.event_name }}:</span>
+                    <strong id="regName_{{ reg.id }}">{{ reg.participant_name }}</strong>
+                    {% if reg.winner_rank %}
+                      <span class="event-badge" style="margin-left: 4px; background: rgba(234,179,8,0.2); color: #fde047;">
+                        #{{ reg.winner_rank }} Prize
+                      </span>
+                    {% endif %}
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    style="padding: 3px 8px; font-size: 0.75rem;"
+                    onclick="openEditParticipantModal({{ reg.id }}, '{{ reg.participant_name|e }}', '{{ reg.event_name|e }}')"
+                  >
+                    Edit
+                  </button>
+                </div>
+                {% endfor %}
+              </td>
+              <td>
+                <div><strong>₹{{ t.total_amount }}</strong> ({{ t.unique_participant_count }} pax)</div>
+                <div style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px;">
+                  <a href="{{ url_for('admin_download_receipt', team_id=t.id) }}" target="_blank" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;">
+                    Receipt
+                  </a>
+                  {% if t.ppt_path %}
+                  <a href="{{ url_for('admin_download_ppt', team_id=t.id) }}" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;">
+                    Paper File
+                  </a>
+                  {% endif %}
+                </div>
+              </td>
+              <td>
+                <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                  <a href="{{ url_for('admin_export_team_verification_pdf', team_id=t.id) }}" class="btn btn-primary btn-sm">
+                    Team PDF
+                  </a>
+                  <a href="{{ url_for('admin_download_certificates_zip', team_id=t.id) }}" class="btn btn-secondary btn-sm" title="Download this team's certificates as a ZIP of PDFs">
+                    Certs ZIP
+                  </a>
+                </div>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 26px;">
+                No approved teams yet. Review pending registrations in the Verification Desk tab.
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: EVENTS, RULES, VENUES, TIMINGS & COORDINATORS -->
+  <section id="tab-events" class="tab-panel">
+    <div class="card" style="margin-bottom: 20px;">
+      <h3 class="card-title">Symposium Global Settings (Landing Page &amp; Payment Info)</h3>
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label" for="settingEventDate">Symposium Date (Shown on Certificates)</label>
+          <input type="text" id="settingEventDate" class="form-control" value="{{ settings.get('event_date', '') }}" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="settingOverallRules">Overall Rules (Displayed on Front Landing Page)</label>
+        <textarea id="settingOverallRules" class="form-control" rows="6">{{ settings.get('overall_rules', '') }}</textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="settingPaymentInstructions">Payment Instructions (Displayed on Registration Page)</label>
+        <textarea id="settingPaymentInstructions" class="form-control" rows="4">{{ settings.get('payment_instructions', '') }}</textarea>
+      </div>
+      <button type="button" class="btn btn-primary" onclick="saveGlobalSettings()">Save Global Settings</button>
+
+      <hr style="border: none; border-top: 1px solid var(--border-subtle); margin: 22px 0;" />
+
+      <h4 style="margin: 0 0 8px; font-size: 1.05rem; color: #ffffff;">Payment QR Code (Auto-Cropped to QR Only)</h4>
+      <p style="margin: 0 0 14px; font-size: 0.86rem; color: var(--text-secondary);">
+        Upload any UPI / GPay / PhonePe / Bank QR image or screenshot. It is automatically cropped to show <strong>only the QR code</strong> on the registration page, and you can adjust the square crop box before saving.
+      </p>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start;">
+        <div id="savedQrPreviewWrap" style="{% if not has_payment_qr %}display: none;{% endif %} text-align: center;">
+          <div style="font-size: 0.78rem; color: #9ec2ff; margin-bottom: 6px; font-weight: 600;">Active QR on Registration Page</div>
+          <div style="background: #ffffff; padding: 8px; border-radius: 10px; display: inline-block;">
+            <img id="savedQrImg" src="{% if has_payment_qr %}{{ url_for('serve_payment_qr', v=qr_version) }}{% endif %}" alt="Active Payment QR" style="width: 150px; height: 150px; display: block; object-fit: contain;" />
+          </div>
+          <div style="margin-top: 8px;">
+            <button type="button" class="btn btn-danger btn-sm" onclick="deletePaymentQr()">Remove QR</button>
+          </div>
+        </div>
+
+        <div style="flex: 1 1 280px;">
+          <div class="form-group">
+            <label class="form-label" for="qrFileInput">Upload / Replace Payment QR Image</label>
+            <input type="file" id="qrFileInput" class="form-control" accept=".png,.jpg,.jpeg,.webp" />
+          </div>
+
+          <div id="qrCropWorkspace" style="display: none; padding: 14px; border-radius: 12px; background: rgba(6,10,20,0.92); border: 1px solid var(--border-strong);">
+            <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;">
+              <div>
+                <div style="font-size: 0.78rem; color: #9ec2ff; margin-bottom: 6px;">Source Image (Drag or adjust crop box)</div>
+                <canvas id="qrSourceCanvas" style="max-width: 280px; max-height: 280px; border-radius: 8px; border: 1px solid var(--border-subtle); cursor: move; touch-action: none;"></canvas>
+              </div>
+              <div>
+                <div style="font-size: 0.78rem; color: #86efac; margin-bottom: 6px; font-weight: 600;">Cropped Output (QR Code Only)</div>
+                <div style="background: #ffffff; padding: 8px; border-radius: 10px; display: inline-block;">
+                  <canvas id="qrPreviewCanvas" width="160" height="160" style="width: 160px; height: 160px; display: block;"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-grid" style="margin-top: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" style="font-size: 0.78rem;">Crop Left (X)</label>
+                <input type="range" id="qrCropX" min="0" max="100" value="0" class="form-control" style="padding: 4px;" />
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" style="font-size: 0.78rem;">Crop Top (Y)</label>
+                <input type="range" id="qrCropY" min="0" max="100" value="0" class="form-control" style="padding: 4px;" />
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" style="font-size: 0.78rem;">Square Size</label>
+                <input type="range" id="qrCropSize" min="30" max="100" value="100" class="form-control" style="padding: 4px;" />
+              </div>
+            </div>
+
+            <div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px;">
+              <button type="button" class="btn btn-primary btn-sm" id="saveQrBtn" onclick="uploadCroppedQr()">Save Cropped QR Code</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="cancelQrCrop()">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom: 20px;">
+      <h3 class="card-title">Add New Symposium Event</h3>
+      <p style="margin: -6px 0 14px; font-size: 0.86rem; color: var(--text-secondary);">
+        Events added here automatically appear on the Public Home Page, Registration Form, Team Dashboard, Staff Reports, and Certificate Winners Selection.
+      </p>
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label" for="newEventName">Event Title *</label>
+          <input type="text" id="newEventName" class="form-control" placeholder="e.g., Web Designing" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="newEventMaxParticipants">Max Participants per Team *</label>
+          <input type="number" id="newEventMaxParticipants" class="form-control" min="1" max="20" value="1" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="newEventVenue">Venue</label>
+          <input type="text" id="newEventVenue" class="form-control" placeholder="e.g., IT Lab III" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="newEventTiming">Timing</label>
+          <input type="text" id="newEventTiming" class="form-control" placeholder="e.g., 11:00 AM – 12:30 PM" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="newEventCoordName">Coordinator Name</label>
+          <input type="text" id="newEventCoordName" class="form-control" placeholder="Optional until assigned" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="newEventCoordPhone">Coordinator Phone</label>
+          <input type="text" id="newEventCoordPhone" class="form-control" placeholder="Optional until assigned" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="newEventRules">Event Rules *</label>
+        <textarea id="newEventRules" class="form-control" rows="4" placeholder="1. Maximum of ... participants per team.&#10;2. ..."></textarea>
+      </div>
+      <div class="form-group" style="display: flex; align-items: center; gap: 10px;">
+        <input type="checkbox" id="newEventRequiresPpt" style="width: 18px; height: 18px; accent-color: var(--cobalt-bright);" />
+        <label for="newEventRequiresPpt" style="font-size: 0.9rem; color: #dbe7ff; cursor: pointer;">
+          Requires Presentation File Upload (.ppt / .pptx / .pdf) during registration
+        </label>
+      </div>
+      <button type="button" class="btn btn-primary" onclick="addNewEvent()">Add Event</button>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">Edit Event Title, Max Participants, Rules, Venues, Timings &amp; Coordinators</h3>
+      <div style="display: grid; gap: 18px;">
+        {% for ev in events %}
+        <div class="event-editor-card" data-event-id="{{ ev.id }}" style="padding: 18px; border-radius: 12px; background: rgba(6,10,20,0.9); border: 1px solid var(--border-subtle);">
+          <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px;">
+            <h4 style="margin: 0; font-size: 1.1rem; color: #ffffff;">{{ ev.name }}</h4>
+            <span class="event-badge">Max {{ ev.max_participants }} {{ 'Person' if ev.max_participants == 1 else 'Persons' }}</span>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label">Event Title *</label>
+              <input type="text" class="form-control ev-name" value="{{ ev.name }}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Max Participants *</label>
+              <input type="number" class="form-control ev-max-participants" min="1" max="20" value="{{ ev.max_participants }}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Venue</label>
+              <input type="text" class="form-control ev-venue" value="{{ ev.venue }}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Timing</label>
+              <input type="text" class="form-control ev-timing" value="{{ ev.timing }}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Coordinator Name</label>
+              <input type="text" class="form-control ev-coord-name" value="{{ ev.coordinator_name }}" placeholder="Leave blank until assigned" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Coordinator Phone</label>
+              <input type="text" class="form-control ev-coord-phone" value="{{ ev.coordinator_phone }}" placeholder="Leave blank until assigned" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Event Rules *</label>
+            <textarea class="form-control ev-rules" rows="4">{{ ev.rules }}</textarea>
+          </div>
+          <div class="form-group" style="display: flex; align-items: center; gap: 10px;">
+            <input type="checkbox" class="ev-requires-ppt" id="evReqPpt_{{ ev.id }}" {% if ev.requires_ppt %}checked{% endif %} style="width: 17px; height: 17px; accent-color: var(--cobalt-bright);" />
+            <label for="evReqPpt_{{ ev.id }}" style="font-size: 0.86rem; color: #cbdcf8; cursor: pointer;">
+              Requires Presentation Upload (.ppt / .pptx / .pdf)
+            </label>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveEventDetails({{ ev.id }}, this)">
+              Save {{ ev.name }}
+            </button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="deleteEvent({{ ev.id }}, '{{ ev.name|e }}')">
+              Delete Event
+            </button>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: COLLEGES & DEPARTMENTS -->
+  <section id="tab-colleges" class="tab-panel">
+    <div class="form-grid">
+      <div class="card">
+        <h3 class="card-title">Manage Colleges</h3>
+        <div style="display: flex; gap: 8px; margin-bottom: 16px;">
+          <input type="text" id="newCollegeName" class="form-control" placeholder="Add new college name & city" />
+          <button type="button" class="btn btn-primary btn-sm" onclick="addCollege()">Add</button>
+        </div>
+        <div id="collegesList" style="display: grid; gap: 8px;">
+          {% for col in colleges %}
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(6,10,20,0.9); border: 1px solid var(--border-subtle);">
+            <span style="font-size: 0.92rem;">{{ col.name }}</span>
+            <div style="display: flex; gap: 6px; flex-shrink: 0;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="renameCollege({{ col.id }}, '{{ col.name|e }}')">Rename</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteCollege({{ col.id }}, '{{ col.name|e }}')">Delete</button>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Manage Departments (Per College)</h3>
+        <div class="form-group">
+          <label class="form-label" for="deptCollegeFilter">Select College</label>
+          <select id="deptCollegeFilter" class="form-control" onchange="filterDepartmentsList()">
+            {% for col in colleges %}
+              <option value="{{ col.id }}">{{ col.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div style="display: flex; gap: 8px; margin-bottom: 16px;">
+          <input type="text" id="newDeptName" class="form-control" placeholder="Add department for selected college" />
+          <button type="button" class="btn btn-primary btn-sm" onclick="addDepartment()">Add</button>
+        </div>
+        <div id="departmentsList" style="display: grid; gap: 8px;">
+          {% for d in departments %}
+          <div class="dept-item-row" data-college-id="{{ d.college_id }}" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(6,10,20,0.9); border: 1px solid var(--border-subtle);">
+            <span style="font-size: 0.9rem;">{{ d.name }}</span>
+            <div style="display: flex; gap: 6px; flex-shrink: 0;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="renameDepartment({{ d.id }}, '{{ d.name|e }}')">Rename</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteDepartment({{ d.id }}, '{{ d.name|e }}')">Delete</button>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: B&W STAFF PDF REPORTS -->
+  <section id="tab-reports" class="tab-panel">
+    <div class="card">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px;">
+        <div>
+          <h3 class="card-title" style="margin: 0;">Event-Wise Staff Attendance Reports (Black &amp; White PDF)</h3>
+          <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
+            Print-ready Black &amp; White PDFs containing Event Name, Lot Number, Participant Name, College, Department, and blank Participant Signature column.
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          {% if teams %}
+          <a href="{{ url_for('admin_download_all_ppts') }}" class="btn btn-secondary">
+            Download All PPTs (ZIP)
+          </a>
+          {% endif %}
+          <a href="{{ url_for('admin_export_event_pdf', event_id='all') }}" class="btn btn-primary">
+            Download All Events B&amp;W PDF
+          </a>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Event Name</th>
+              <th>Registered Participants</th>
+              <th>Venue &amp; Timing</th>
+              <th>B&amp;W Staff PDF</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ev in events %}
+            {% set ev_rows = regs_by_event.get(ev.id, []) %}
+            <tr>
+              <td><strong>{{ ev.name }}</strong></td>
+              <td>{{ ev_rows|length }} participant(s)</td>
+              <td>{{ ev.venue or '—' }} &middot; {{ ev.timing or '—' }}</td>
+              <td>
+                <a href="{{ url_for('admin_export_event_pdf', event_id=ev.id) }}" class="btn btn-secondary btn-sm">
+                  Export {{ ev.name }} PDF
+                </a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: CERTIFICATES, WINNERS & MAIL MODULE -->
+  <section id="tab-certificates" class="tab-panel">
+    <div class="card" style="margin-bottom: 20px;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
+        <div>
+          <h3 class="card-title" style="margin: 0;">1. Select Event Winners (1st, 2nd &amp; 3rd Place)</h3>
+          <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
+            Selected winners receive <strong>Certificate of Merit</strong>; all other participants receive <strong>Certificate of Participation</strong>.
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <a href="{{ url_for('admin_preview_certificate', rank='1') }}" target="_blank" class="btn btn-secondary btn-sm">Preview Winner Cert</a>
+          <a href="{{ url_for('admin_preview_certificate') }}" target="_blank" class="btn btn-secondary btn-sm">Preview Participation Cert</a>
+        </div>
+      </div>
+
+      <div style="display: grid; gap: 16px;">
+        {% for ev in events %}
+        {% set ev_teams = team_entries_by_event.get(ev.id, []) %}
+        <div class="winner-event-block" data-event-id="{{ ev.id }}" style="padding: 16px; border-radius: 10px; background: rgba(6,10,20,0.9); border: 1px solid var(--border-subtle);">
+          <h4 style="margin: 0 0 10px; color: #ffffff;">{{ ev.name }} ({{ ev_teams|length }} {{ 'team' if ev_teams|length == 1 else 'teams' }})</h4>
+          {% if ev_teams %}
+          <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));">
+            {% for rank_num, rank_label in [(1, '1st Place (First)'), (2, '2nd Place (Second)'), (3, '3rd Place (Third)')] %}
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" style="font-size: 0.82rem;">{{ rank_label }}</label>
+              <select class="form-control winner-select" data-rank="{{ rank_num }}">
+                <option value="">-- None Selected --</option>
+                {% for t_entry in ev_teams %}
+                  <option value="{{ t_entry.team_id }}" {% if t_entry.winner_rank == rank_num %}selected{% endif %}>
+                    Lot #{{ t_entry.lot_number }} - {{ t_entry.college_name }} ({{ t_entry.participants | join(', ') }})
+                  </option>
+                {% endfor %}
+              </select>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <div style="font-size: 0.86rem; color: var(--text-muted);">No approved teams registered for this event yet.</div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+
+      <div style="margin-top: 18px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center;">
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+          {% if teams %}
+          <button type="button" class="btn btn-secondary" onclick="downloadAllCertsZip()">
+            Download All Colleges Certificates (ZIP)
+          </button>
+          <select id="zipTeamSelect" class="form-control" style="width: auto; min-width: 220px; padding: 9px 12px;">
+            {% for t in teams %}
+              <option value="{{ t.id }}">Lot #{{ t.lot_number }} — {{ t.college_name }}</option>
+            {% endfor %}
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadSelectedTeamZip()">
+            Download Team ZIP
+          </button>
+          {% endif %}
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+          <button type="button" class="btn btn-secondary" onclick="saveWinners()">Save Winners Selection</button>
+          <button type="button" class="btn btn-primary" onclick="openPublishStep1()">Publish &amp; Email Certificates + Receipts</button>
+        </div>
+      </div>
+      {% if teams %}
+      <p style="margin: 10px 0 0; font-size: 0.83rem; color: var(--text-secondary);">
+        Note: Downloaded ZIPs automatically save your current winner selections and include <strong>1st, 2nd &amp; 3rd Place Merit Certificates</strong> (<code>_Winner_1/2/3.pdf</code>) along with <strong>Participation Certificates</strong> (<code>_Participation.pdf</code>).
+      </p>
+      {% endif %}
+    </div>
+
+    <!-- SMTP Settings -->
+    <div class="card" style="margin-bottom: 20px;">
+      <h3 class="card-title">2. Email (SMTP) Configuration</h3>
+      <p style="margin: -6px 0 14px; font-size: 0.86rem; color: var(--text-secondary);">
+        {% if env_smtp_configured %}
+          <code>.env</code> SMTP credentials detected. Any values entered below override <code>.env</code> settings.
+        {% else %}
+          Configure Gmail SMTP (use a 16-character Google App Password) here or in your <code>.env</code> file before publishing certificates.
+        {% endif %}
+      </p>
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label">SMTP Host</label>
+          <input type="text" id="smtpHost" class="form-control" value="{{ settings.get('smtp_host', '') }}" placeholder="smtp.gmail.com" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">SMTP Port</label>
+          <input type="text" id="smtpPort" class="form-control" value="{{ settings.get('smtp_port', '') }}" placeholder="587 (STARTTLS) or 465 (SSL)" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Security Mode</label>
+          {% set cur_sec = settings.get('smtp_security', 'auto') %}
+          <select id="smtpSecurity" class="form-control">
+            <option value="auto" {% if cur_sec == 'auto' %}selected{% endif %}>Auto (465 = SSL, 587 = STARTTLS)</option>
+            <option value="starttls" {% if cur_sec == 'starttls' %}selected{% endif %}>STARTTLS (Port 587)</option>
+            <option value="ssl" {% if cur_sec == 'ssl' %}selected{% endif %}>SSL / TLS (Port 465)</option>
+            <option value="none" {% if cur_sec == 'none' %}selected{% endif %}>None (Plain)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Sender Email (Username)</label>
+          <input type="email" id="smtpUsername" class="form-control" value="{{ settings.get('smtp_username', '') }}" placeholder="dept-it@gmail.com" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">SMTP Password / App Password</label>
+          <input type="password" id="smtpPassword" class="form-control" value="{{ settings.get('smtp_password', '') }}" placeholder="16-char Google App Password" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Sender Display Name</label>
+          <input type="text" id="smtpFromName" class="form-control" value="{{ settings.get('smtp_from_name', '') }}" placeholder="EYIS'27 - Department Of Information Technology, VHNSN College" />
+        </div>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="saveSmtpSettings()">Save SMTP Settings</button>
+        <button type="button" class="btn btn-primary btn-sm" id="testSmtpBtn" onclick="testSmtpConnection()">Test SMTP Connection</button>
+      </div>
+      <div id="smtpTestFeedback" class="alert" style="display: none; margin-top: 12px;"></div>
+    </div>
+
+    <!-- Email Logs -->
+    <div class="card">
+      <h3 class="card-title">3. Certificate &amp; Receipt Email Dispatch Logs</h3>
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Lot No.</th>
+              <th>College</th>
+              <th>Recipient Email</th>
+              <th>Status</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in email_logs %}
+            <tr>
+              <td>{{ log.sent_at }}</td>
+              <td>{{ log.lot_number }}</td>
+              <td>{{ log.college_name }}</td>
+              <td>{{ log.recipient_email }}</td>
+              <td>
+                <span class="event-badge" style="{% if log.status == 'SENT' %}background: rgba(22,163,74,0.25); color: #86efac;{% else %}background: rgba(220,38,38,0.25); color: #fca5a5;{% endif %}">
+                  {{ log.status }}
+                </span>
+              </td>
+              <td style="font-size: 0.82rem; color: var(--text-secondary);">{{ log.error_message or 'Certificates & payment receipt delivered' }}</td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">
+                No certificates have been emailed yet.
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Edit Participant Modal -->
+<div class="modal-backdrop" id="editParticipantModal">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title">Edit Participant Name</h3>
+      <button type="button" class="modal-close" onclick="closeModal('editParticipantModal')">&times;</button>
+    </div>
+    <p id="editPartEventLabel" style="margin: 0 0 12px; color: var(--text-secondary);"></p>
+    <input type="hidden" id="editRegId" />
+    <div class="form-group">
+      <label class="form-label" for="editPartNameInput">Participant Name (Letters &amp; spaces only)</label>
+      <input type="text" id="editPartNameInput" class="form-control" />
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('editParticipantModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" onclick="submitParticipantEdit()">Save Name</button>
+    </div>
+  </div>
+</div>
+
+<!-- Certificate Publish Step 1 Modal -->
+<div class="modal-backdrop" id="publishStep1Modal">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title">Step 1 of 2: Review Certificate &amp; Receipt Dispatch</h3>
+      <button type="button" class="modal-close" onclick="closeModal('publishStep1Modal')">&times;</button>
+    </div>
+    <div class="alert alert-info">
+      First, your latest winner selections will be saved. Each registered Team Leader will receive an email with:
+      <ul style="margin: 8px 0 0; padding-left: 18px;">
+        <li>Official <strong>Certificate of Merit</strong> (1st / 2nd / 3rd Place) &amp; <strong>Certificate of Participation</strong> (all other entries)</li>
+        <li>Their submitted <strong>Payment Receipt</strong> attached</li>
+      </ul>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="publishTargetTeam">Target Recipients</label>
+      <select id="publishTargetTeam" class="form-control">
+        <option value="all">All Registered Teams ({{ teams|length }} teams)</option>
+        {% for t in teams %}
+          <option value="{{ t.id }}">Lot #{{ t.lot_number }} — {{ t.college_name }} ({{ t.leader_email }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('publishStep1Modal')">Cancel</button>
+      <button type="button" class="btn btn-primary" onclick="proceedToPublishStep2()">Continue to Step 2 &rarr;</button>
+    </div>
+  </div>
+</div>
+
+<!-- Certificate Publish Step 2 Modal -->
+<div class="modal-backdrop" id="publishStep2Modal">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title">Step 2 of 2: Final Confirmation to Email Certificates</h3>
+      <button type="button" class="modal-close" onclick="closeModal('publishStep2Modal')">&times;</button>
+    </div>
+    <div class="alert alert-warning">
+      <strong>Confirm Dispatch:</strong> This will generate PDF certificates and send emails with payment receipts to the selected Team Leader email address(es).
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="confirmPublishPhrase">Type <code>PUBLISH</code> below to confirm:</label>
+      <input type="text" id="confirmPublishPhrase" class="form-control" placeholder="PUBLISH" autocomplete="off" />
+    </div>
+    <div id="publishStatusOutput" style="display: none; margin-top: 10px;"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('publishStep2Modal')">Cancel</button>
+      <button type="button" class="btn btn-success" id="executePublishBtn" onclick="executePublishCertificates()">
+        Send Certificates &amp; Receipts Now
+      </button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,64 @@
+import os
+from urllib.parse import urlparse
+from dotenv import load_dotenv
+
+BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
+
+def _parse_database_url():
+    db_url = (os.getenv("DATABASE_URL") or os.getenv("MYSQL_URL") or "").strip()
+    if not db_url:
+        return {}
+    parsed = urlparse(db_url)
+    return {
+        "host": parsed.hostname or "127.0.0.1",
+        "port": parsed.port or 3306,
+        "user": parsed.username or "root",
+        "password": parsed.password or "",
+        "db": parsed.path.lstrip("/") or "ice26_symposium",
+    }
+
+
+_url_cfg = _parse_database_url()
+
+
+class Config:
+    SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "ice26-vhnsn-it-symposium-secret-key")
+    MAX_CONTENT_LENGTH = 25 * 1024 * 1024  # 25 MB max upload
+
+    UPLOAD_ROOT = os.getenv("UPLOAD_ROOT") or os.path.join(BASE_DIR, "uploads")
+    RECEIPT_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "receipts")
+    PPT_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "ppts")
+    QR_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "qr")
+    PAYMENT_QR_PATH = os.path.join(QR_UPLOAD_FOLDER, "payment_qr.png")
+
+    ALLOWED_PPT_EXTENSIONS = {"ppt", "pptx", "pdf"}
+    ALLOWED_RECEIPT_EXTENSIONS = {"png", "jpg", "jpeg", "pdf"}
+    ALLOWED_QR_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+
+    ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
+    ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "ice26admin")
+
+    MYSQL_HOST = _url_cfg.get("host") or os.getenv("MYSQL_HOST") or os.getenv("MYSQLHOST") or "127.0.0.1"
+    MYSQL_PORT = int(_url_cfg.get("port") or os.getenv("MYSQL_PORT") or os.getenv("MYSQLPORT") or "3306")
+    MYSQL_USER = _url_cfg.get("user") or os.getenv("MYSQL_USER") or os.getenv("MYSQLUSER") or "root"
+    MYSQL_PASSWORD = (
+        _url_cfg["password"]
+        if "password" in _url_cfg
+        else (os.getenv("MYSQL_PASSWORD") if os.getenv("MYSQL_PASSWORD") is not None else os.getenv("MYSQLPASSWORD", ""))
+    )
+    MYSQL_DB = _url_cfg.get("db") or os.getenv("MYSQL_DB") or os.getenv("MYSQLDATABASE") or "ice26_symposium"
+    MYSQL_SSL_CA = os.getenv("MYSQL_SSL_CA", "").strip()
+    MYSQL_USE_SSL = os.getenv("MYSQL_USE_SSL", "false").lower() == "true"
+    MYSQL_SSL_DISABLED = os.getenv("MYSQL_SSL_DISABLED", "false").lower() == "true"
+
+    SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
+    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
+    SMTP_USERNAME = os.getenv("SMTP_USERNAME", "")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+    SMTP_FROM_NAME = os.getenv("SMTP_FROM_NAME", "EYIS'27 - Department Of Information Technology, VHNSN College")
+
+    FEE_PER_PARTICIPANT = 236
+    STARTING_LOT_NUMBER = 20
