@@ -881,3 +881,80 @@ table.data-table tr:hover td {
     grid-template-columns: 1fr;
   }
 }
+
+/* Event Feedback & Star Ratings */
+.feedback-hero-card {
+  border-color: var(--border-strong);
+  background: linear-gradient(145deg, rgba(14, 24, 50, 0.92) 0%, rgba(8, 12, 24, 0.94) 100%);
+}
+
+.feedback-events-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.feedback-event-card {
+  padding: 15px;
+  border-radius: 12px;
+  background: rgba(6, 10, 20, 0.9);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 0.18s ease;
+}
+
+.feedback-event-card.has-rating {
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.star-rating-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 0 10px;
+}
+
+.star-rating-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.star-btn {
+  background: none;
+  border: none;
+  padding: 2px 3px;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: #334155;
+  cursor: pointer;
+  transition: transform 0.12s ease, color 0.12s ease;
+}
+
+.star-btn:hover,
+.star-btn.hovered {
+  color: #fcd34d;
+  transform: scale(1.12);
+}
+
+.star-btn.active {
+  color: #fbbf24;
+  text-shadow: 0 0 10px rgba(251, 191, 36, 0.35);
+}
+
+.star-rating-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.star-display {
+  color: #fbbf24;
+  letter-spacing: 1px;
+  font-size: 1rem;
+  white-space: nowrap;
+}
+
+.star-display-muted {
+  color: #334155;
+}

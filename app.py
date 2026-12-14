@@ -694,6 +694,10 @@ def api_team_status():
         conn.close()
 
 
+def _is_feedback_enabled(settings):
+    return str((settings or {}).get("feedback_enabled", "false")).strip().lower() == "true"
+
+
 @app.route("/team")
 @team_required
 def team_dashboard():
@@ -706,18 +710,152 @@ def team_dashboard():
             flash("Team record not found.", "error")
             return redirect(url_for("team_login"))
         all_events = _fetch_all_events(conn)
+        settings = get_settings_dict(conn)
+        feedback_enabled = _is_feedback_enabled(settings)
+        feedback_by_event = {}
+        if team["verification_status"] == "APPROVED" and feedback_enabled:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT event_id, rating, feedback_text, updated_at
+                    FROM event_feedback
+                    WHERE team_id = %s
+                    """,
+                    (team["id"],),
+                )
+                for row in cur.fetchall():
+                    feedback_by_event[row["event_id"]] = row
     finally:
         conn.close()
 
     registered_events = _group_registrations_by_event(regs)
+    registered_event_ids = {ev["event_id"] for ev in registered_events}
     just_registered = request.args.get("registered") == "1"
     return render_template(
         "team_dashboard.html",
         team=team,
         registered_events=registered_events,
+        registered_event_ids=registered_event_ids,
         all_events=all_events,
+        feedback_enabled=feedback_enabled,
+        feedback_by_event=feedback_by_event,
         just_registered=just_registered,
     )
+
+
+@app.route("/api/team/feedback", methods=["POST"])
+def api_team_submit_feedback():
+    team_id = session.get("team_id")
+    if not team_id:
+        return jsonify({"success": False, "error": "Please log in as a team first."}), 401
+
+    data = request.get_json(silent=True) or {}
+    items = data.get("feedbacks")
+    if not isinstance(items, list):
+        return jsonify({"success": False, "error": "Invalid feedback payload."}), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, verification_status FROM teams WHERE id = %s", (team_id,))
+            team = cur.fetchone()
+            if not team:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Team record not found."}), 404
+            if team["verification_status"] != "APPROVED":
+                conn.rollback()
+                return jsonify(
+                    {"success": False, "error": "Feedback is available only after admin approval."}
+                ), 403
+
+            settings = get_settings_dict(conn)
+            if not _is_feedback_enabled(settings):
+                conn.rollback()
+                return jsonify(
+                    {"success": False, "error": "Feedback option is currently disabled by the admin."}
+                ), 403
+
+            all_events = _fetch_all_events(conn)
+            event_map = {str(ev["id"]): ev for ev in all_events}
+
+            entries_to_save = []
+            seen_events = set()
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                ev_id_str = str(item.get("event_id", "")).strip()
+                if ev_id_str not in event_map or ev_id_str in seen_events:
+                    continue
+                seen_events.add(ev_id_str)
+                ev = event_map[ev_id_str]
+
+                rating_raw = item.get("rating")
+                fb_text = (item.get("feedback_text") or "").strip()
+
+                has_rating = rating_raw is not None and str(rating_raw).strip() not in ("", "0")
+                if not has_rating and not fb_text:
+                    continue
+
+                if not has_rating:
+                    conn.rollback()
+                    return jsonify(
+                        {
+                            "success": False,
+                            "error": f"Please select a star rating (1–5) for '{ev['name']}'.",
+                        }
+                    ), 400
+
+                try:
+                    rating = int(rating_raw)
+                except (TypeError, ValueError):
+                    rating = 0
+                if rating < 1 or rating > 5:
+                    conn.rollback()
+                    return jsonify(
+                        {
+                            "success": False,
+                            "error": f"Star rating for '{ev['name']}' must be between 1 and 5.",
+                        }
+                    ), 400
+
+                if len(fb_text) > 2000:
+                    conn.rollback()
+                    return jsonify(
+                        {
+                            "success": False,
+                            "error": f"Feedback for '{ev['name']}' must be 2000 characters or fewer.",
+                        }
+                    ), 400
+
+                entries_to_save.append((team_id, ev["id"], rating, fb_text))
+
+            if not entries_to_save:
+                conn.rollback()
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": "Please select a star rating for at least one event before submitting.",
+                    }
+                ), 400
+
+            for tid, eid, rating, fb_text in entries_to_save:
+                cur.execute(
+                    """
+                    INSERT INTO event_feedback (team_id, event_id, rating, feedback_text)
+                    VALUES (%s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE
+                      rating = VALUES(rating),
+                      feedback_text = VALUES(feedback_text)
+                    """,
+                    (tid, eid, rating, fb_text),
+                )
+        conn.commit()
+        return jsonify({"success": True, "saved_count": len(entries_to_save)})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": f"Could not save feedback: {exc}"}), 500
+    finally:
+        conn.close()
 
 
 # ---------------- Admin Authentication & Panel ---------------- #
@@ -819,9 +957,46 @@ def admin_dashboard():
             )
             email_logs = cur.fetchall()
 
+            cur.execute(
+                """
+                SELECT ef.id, ef.team_id, ef.event_id, ef.rating, ef.feedback_text,
+                       ef.created_at, ef.updated_at,
+                       e.name AS event_name, e.display_order,
+                       t.lot_number, t.college_name, t.department_name, t.leader_email
+                FROM event_feedback ef
+                JOIN events e ON e.id = ef.event_id
+                JOIN teams t ON t.id = ef.team_id
+                ORDER BY ef.updated_at DESC, e.display_order ASC, t.lot_number ASC
+                """
+            )
+            feedback_list = cur.fetchall()
+
             settings = get_settings_dict(conn)
     finally:
         conn.close()
+
+    # Build per-event feedback summary
+    fb_by_ev_tmp = {}
+    for fb in feedback_list:
+        fb_by_ev_tmp.setdefault(fb["event_id"], []).append(fb["rating"])
+    feedback_summary = []
+    for ev in events:
+        ratings = fb_by_ev_tmp.get(ev["id"], [])
+        feedback_summary.append(
+            {
+                "event_id": ev["id"],
+                "event_name": ev["name"],
+                "count": len(ratings),
+                "avg_rating": round(sum(ratings) / len(ratings), 1) if ratings else None,
+            }
+        )
+    feedback_enabled = _is_feedback_enabled(settings)
+    feedback_count = len(feedback_list)
+    feedback_avg = (
+        round(sum(fb["rating"] for fb in feedback_list) / feedback_count, 1)
+        if feedback_count
+        else None
+    )
 
     # Group registrations by team (all teams & event-grouped) & by event (APPROVED teams only)
     regs_by_team = {}
@@ -885,6 +1060,11 @@ def admin_dashboard():
         regs_by_event=regs_by_event,
         team_entries_by_event=team_entries_by_event,
         email_logs=email_logs,
+        feedback_list=feedback_list,
+        feedback_summary=feedback_summary,
+        feedback_enabled=feedback_enabled,
+        feedback_count=feedback_count,
+        feedback_avg=feedback_avg,
         settings=settings,
         stats={
             "pending_count": len(pending_teams),
@@ -892,6 +1072,7 @@ def admin_dashboard():
             "total_unique_participants": total_unique_participants,
             "total_revenue": total_revenue,
             "latest_lot": latest_lot,
+            "feedback_count": feedback_count,
         },
         env_smtp_configured=bool(Config.SMTP_USERNAME and Config.SMTP_PASSWORD),
         has_payment_qr=has_qr,
@@ -1532,6 +1713,7 @@ def admin_update_settings():
         "smtp_from_name",
         "smtp_use_tls",
         "smtp_security",
+        "feedback_enabled",
     }
     conn = get_connection(autocommit=False)
     try:
@@ -1547,6 +1729,56 @@ def admin_update_settings():
                         (k, str(v)),
                     )
         conn.commit()
+        return jsonify({"success": True})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/feedback/permission", methods=["POST"])
+@admin_required
+def admin_toggle_feedback_permission():
+    data = request.get_json(silent=True) or {}
+    conn = get_connection(autocommit=False)
+    try:
+        settings = get_settings_dict(conn)
+        current = _is_feedback_enabled(settings)
+        if "enabled" in data:
+            new_state = bool(data["enabled"])
+        else:
+            new_state = not current
+        val_str = "true" if new_state else "false"
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO settings (setting_key, setting_value)
+                VALUES ('feedback_enabled', %s)
+                ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                """,
+                (val_str,),
+            )
+        conn.commit()
+        return jsonify({"success": True, "feedback_enabled": new_state})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/feedback/<int:feedback_id>", methods=["DELETE"])
+@admin_required
+def admin_delete_feedback(feedback_id):
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM event_feedback WHERE id = %s", (feedback_id,))
+            deleted = cur.rowcount
+        conn.commit()
+        if not deleted:
+            return jsonify({"success": False, "error": "Feedback entry not found."}), 404
         return jsonify({"success": True})
     except Exception as exc:
         conn.rollback()

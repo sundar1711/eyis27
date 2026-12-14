@@ -170,6 +170,7 @@ DEFAULT_SETTINGS = {
     "smtp_password": "",
     "smtp_from_name": "",
     "smtp_use_tls": "true",
+    "feedback_enabled": "false",
 }
 
 
@@ -357,6 +358,24 @@ def ensure_database_and_tables():
                   `sent_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                   CONSTRAINT `fk_email_team` FOREIGN KEY (`team_id`)
                     REFERENCES `teams`(`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS `event_feedback` (
+                  `id` INT AUTO_INCREMENT PRIMARY KEY,
+                  `team_id` INT NOT NULL,
+                  `event_id` INT NOT NULL,
+                  `rating` TINYINT NOT NULL,
+                  `feedback_text` TEXT NOT NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  UNIQUE KEY `uq_feedback_team_event` (`team_id`, `event_id`),
+                  CONSTRAINT `fk_fb_team` FOREIGN KEY (`team_id`)
+                    REFERENCES `teams`(`id`) ON DELETE CASCADE,
+                  CONSTRAINT `fk_fb_event` FOREIGN KEY (`event_id`)
+                    REFERENCES `events`(`id`) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """
             )

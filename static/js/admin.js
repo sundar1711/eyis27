@@ -966,4 +966,109 @@
       showAdminToast("Payment QR code removed.", false);
     }
   };
+
+  // ---------------- Event Feedback Permission & Reader ----------------
+  window.toggleFeedbackPermission = async function (btn) {
+    const currentlyEnabled = btn.dataset.enabled === "true";
+    const targetState = !currentlyEnabled;
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Updating...";
+
+    try {
+      const resp = await fetch("/admin/api/feedback/permission", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: targetState }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Could not update feedback permission.", true);
+        btn.textContent = origText;
+        return;
+      }
+
+      const enabled = !!data.feedback_enabled;
+      btn.dataset.enabled = enabled ? "true" : "false";
+      btn.className = "btn " + (enabled ? "btn-danger" : "btn-success");
+      btn.textContent = enabled ? "Disable Team Feedback" : "Allow Team Feedback";
+
+      const badge = document.getElementById("feedbackPermBadge");
+      if (badge) {
+        badge.textContent = enabled ? "Permission: ENABLED" : "Permission: DISABLED";
+        badge.style.background = enabled ? "rgba(22,163,74,0.22)" : "rgba(220,38,38,0.2)";
+        badge.style.borderColor = enabled ? "rgba(34,197,94,0.45)" : "rgba(239,68,68,0.45)";
+        badge.style.color = enabled ? "#86efac" : "#fca5a5";
+      }
+
+      const statLabel = document.getElementById("statFeedbackStatus");
+      if (statLabel) {
+        statLabel.textContent = enabled ? "Team Form: ON" : "Team Form: OFF";
+        statLabel.style.color = enabled ? "#86efac" : "#fca5a5";
+      }
+
+      showAdminToast(
+        enabled
+          ? "Feedback enabled! Approved teams can now see the Feedback option on their Team Page."
+          : "Feedback disabled. The Feedback option is now hidden from Team Pages.",
+        false
+      );
+    } catch (_) {
+      showAdminToast("Network error while updating feedback permission.", true);
+      btn.textContent = origText;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  function applyFeedbackFilters() {
+    const evSel = document.getElementById("feedbackEventFilter");
+    const rateSel = document.getElementById("feedbackRatingFilter");
+    const searchEl = document.getElementById("feedbackSearchInput");
+    const evVal = evSel ? evSel.value : "all";
+    const rateVal = rateSel ? rateSel.value : "all";
+    const q = searchEl ? searchEl.value.trim().toLowerCase() : "";
+
+    document.querySelectorAll(".feedback-row").forEach((row) => {
+      const matchEv = evVal === "all" || row.dataset.eventId === evVal;
+      const matchRate = rateVal === "all" || row.dataset.rating === rateVal;
+      const matchSearch = !q || (row.dataset.search || "").includes(q);
+      row.style.display = matchEv && matchRate && matchSearch ? "" : "none";
+    });
+  }
+
+  window.filterFeedbackByEvent = function (eventId) {
+    const evSel = document.getElementById("feedbackEventFilter");
+    if (evSel) {
+      evSel.value = String(eventId);
+      applyFeedbackFilters();
+    }
+  };
+
+  const fbEvFilter = document.getElementById("feedbackEventFilter");
+  if (fbEvFilter) fbEvFilter.addEventListener("change", applyFeedbackFilters);
+  const fbRateFilter = document.getElementById("feedbackRatingFilter");
+  if (fbRateFilter) fbRateFilter.addEventListener("change", applyFeedbackFilters);
+  const fbSearch = document.getElementById("feedbackSearchInput");
+  if (fbSearch) fbSearch.addEventListener("input", applyFeedbackFilters);
+
+  window.deleteFeedbackEntry = async function (feedbackId, btn) {
+    if (!confirm("Delete this feedback entry permanently?")) return;
+    btn.disabled = true;
+    try {
+      const resp = await fetch("/admin/api/feedback/" + feedbackId, { method: "DELETE" });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to delete feedback.", true);
+        btn.disabled = false;
+        return;
+      }
+      const row = btn.closest("tr");
+      if (row) row.remove();
+      showAdminToast("Feedback entry deleted.", false);
+    } catch (_) {
+      showAdminToast("Network error while deleting feedback.", true);
+      btn.disabled = false;
+    }
+  };
 })();

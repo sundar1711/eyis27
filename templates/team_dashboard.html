@@ -106,6 +106,97 @@
   </div>
   {% endif %}
 
+  {% if feedback_enabled %}
+  <!-- EVENT FEEDBACK (Top of Team Page after Admin Approval & Permission) -->
+  <div class="card feedback-hero-card" style="margin-bottom: 22px;">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
+      <div>
+        <h3 class="card-title" style="margin: 0;">Event Feedback</h3>
+        <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
+          Rate each event with stars (1–5) and share your feedback below.
+        </p>
+      </div>
+      {% if feedback_by_event %}
+      <span class="event-badge" style="background: rgba(22, 163, 74, 0.22); border-color: rgba(34, 197, 94, 0.45); color: #86efac;">
+        {{ feedback_by_event|length }} {{ 'Event' if feedback_by_event|length == 1 else 'Events' }} Rated
+      </span>
+      {% endif %}
+    </div>
+
+    <div class="feedback-events-grid" id="teamFeedbackGrid">
+      {% set ns = namespace(ordered_events=[]) %}
+      {% for ev in all_events %}
+        {% if ev.id in registered_event_ids %}
+          {% set ns.ordered_events = ns.ordered_events + [ev] %}
+        {% endif %}
+      {% endfor %}
+      {% for ev in all_events %}
+        {% if ev.id not in registered_event_ids %}
+          {% set ns.ordered_events = ns.ordered_events + [ev] %}
+        {% endif %}
+      {% endfor %}
+
+      {% for ev in ns.ordered_events %}
+      {% set existing_fb = feedback_by_event.get(ev.id) %}
+      {% set cur_rating = existing_fb.rating if existing_fb else 0 %}
+      <div
+        class="feedback-event-card{% if cur_rating > 0 %} has-rating{% endif %}"
+        data-event-id="{{ ev.id }}"
+        data-rating="{{ cur_rating }}"
+      >
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;">
+          <strong style="font-size: 1rem; color: #ffffff;">{{ ev.name }}</strong>
+          <div style="display: flex; gap: 6px; align-items: center;">
+            {% if ev.id in registered_event_ids %}
+              <span class="event-badge">Your Event</span>
+            {% endif %}
+            <span
+              class="event-badge fb-saved-badge"
+              style="background: rgba(22, 163, 74, 0.22); border-color: rgba(34, 197, 94, 0.45); color: #86efac; {% if not existing_fb %}display: none;{% endif %}"
+            >
+              Submitted &#10003;
+            </span>
+          </div>
+        </div>
+
+        <div class="star-rating-row">
+          <div class="star-rating-group" role="radiogroup" aria-label="Star rating for {{ ev.name }}">
+            {% for star_val in [1, 2, 3, 4, 5] %}
+            <button
+              type="button"
+              class="star-btn{% if cur_rating >= star_val %} active{% endif %}"
+              data-value="{{ star_val }}"
+              aria-label="{{ star_val }} star{% if star_val > 1 %}s{% endif %} for {{ ev.name }}"
+              title="{{ star_val }} / 5"
+            >&#9733;</button>
+            {% endfor %}
+          </div>
+          <span class="star-rating-label">
+            {% if cur_rating > 0 %}{{ cur_rating }} / 5 Stars{% else %}Select stars{% endif %}
+          </span>
+        </div>
+
+        <textarea
+          class="form-control fb-textarea"
+          rows="2"
+          maxlength="2000"
+          style="min-height: 68px; font-size: 0.88rem;"
+          placeholder="Write your feedback for {{ ev.name }}..."
+        >{{ existing_fb.feedback_text if existing_fb else '' }}</textarea>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div id="teamFeedbackAlert" class="alert" style="display: none; margin-top: 14px; margin-bottom: 0;"></div>
+
+    <div style="margin-top: 16px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; align-items: center;">
+      <button type="button" class="btn btn-primary" id="submitTeamFeedbackBtn" onclick="submitTeamFeedback()">
+        {{ 'Update Event Feedback' if feedback_by_event else 'Submit Event Feedback' }}
+      </button>
+    </div>
+  </div>
+  {% endif %}
+
   <!-- Team Registered Participants -->
   <div class="card" style="margin-bottom: 22px;">
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px;">
@@ -221,6 +312,109 @@
     };
 
     setInterval(window.checkStatusNow, 3000);
+  })();
+</script>
+{% elif team.verification_status == 'APPROVED' and feedback_enabled %}
+<script>
+  (function () {
+    const cards = document.querySelectorAll(".feedback-event-card");
+
+    function paintStars(card, rating, isHover) {
+      card.querySelectorAll(".star-btn").forEach((btn) => {
+        const val = Number(btn.dataset.value);
+        btn.classList.toggle("active", !isHover && val <= rating);
+        btn.classList.toggle("hovered", isHover && val <= rating);
+      });
+    }
+
+    cards.forEach((card) => {
+      const label = card.querySelector(".star-rating-label");
+      card.querySelectorAll(".star-btn").forEach((btn) => {
+        const val = Number(btn.dataset.value);
+        btn.addEventListener("mouseenter", () => {
+          paintStars(card, val, true);
+        });
+        btn.addEventListener("mouseleave", () => {
+          const cur = Number(card.dataset.rating || 0);
+          card.querySelectorAll(".star-btn").forEach((b) => b.classList.remove("hovered"));
+          paintStars(card, cur, false);
+        });
+        btn.addEventListener("click", () => {
+          const cur = Number(card.dataset.rating || 0);
+          const next = cur === val ? 0 : val;
+          card.dataset.rating = String(next);
+          card.classList.toggle("has-rating", next > 0);
+          paintStars(card, next, false);
+          if (label) {
+            label.textContent = next > 0 ? `${next} / 5 Stars` : "Select stars";
+          }
+        });
+      });
+    });
+
+    window.submitTeamFeedback = async function () {
+      const alertBox = document.getElementById("teamFeedbackAlert");
+      const btn = document.getElementById("submitTeamFeedbackBtn");
+      const feedbacks = [];
+
+      document.querySelectorAll(".feedback-event-card").forEach((card) => {
+        const eventId = Number(card.dataset.eventId);
+        const rating = Number(card.dataset.rating || 0);
+        const text = (card.querySelector(".fb-textarea").value || "").trim();
+        if (rating > 0 || text.length > 0) {
+          feedbacks.push({
+            event_id: eventId,
+            rating: rating,
+            feedback_text: text,
+          });
+        }
+      });
+
+      alertBox.style.display = "none";
+      if (!feedbacks.length) {
+        alertBox.className = "alert alert-error";
+        alertBox.textContent = "Please select a star rating for at least one event before submitting.";
+        alertBox.style.display = "block";
+        return;
+      }
+
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Submitting...";
+
+      try {
+        const resp = await fetch("/api/team/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ feedbacks }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          alertBox.className = "alert alert-error";
+          alertBox.textContent = data.error || "Could not submit feedback.";
+          alertBox.style.display = "block";
+          return;
+        }
+        feedbacks.forEach((item) => {
+          const card = document.querySelector(`.feedback-event-card[data-event-id="${item.event_id}"]`);
+          if (card) {
+            const badge = card.querySelector(".fb-saved-badge");
+            if (badge) badge.style.display = "inline-block";
+          }
+        });
+        alertBox.className = "alert alert-success";
+        alertBox.textContent = `Thank you! Feedback saved for ${data.saved_count} event(s).`;
+        alertBox.style.display = "block";
+        btn.textContent = "Update Event Feedback";
+      } catch (_) {
+        alertBox.className = "alert alert-error";
+        alertBox.textContent = "Network error while saving feedback.";
+        alertBox.style.display = "block";
+        btn.textContent = origText;
+      } finally {
+        btn.disabled = false;
+      }
+    };
   })();
 </script>
 {% endif %}
