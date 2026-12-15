@@ -475,12 +475,12 @@ def api_register_team():
                 if not cleaned_names:
                     continue
 
-                if len(cleaned_names) > ev["max_participants"]:
+                if len(cleaned_names) != ev["max_participants"]:
                     conn.rollback()
                     return jsonify(
                         {
                             "success": False,
-                            "error": f"{ev['name']} allows a maximum of {ev['max_participants']} participant(s).",
+                            "error": f"{ev['name']} requires all {ev['max_participants']} participant name(s).",
                         }
                     ), 400
 

@@ -228,18 +228,18 @@
       const names = [];
       for (const inp of inputs) {
         const cleaned = normalizeName(inp.value);
-        if (!cleaned) continue;
+        if (!cleaned) {
+          showError(`Please enter all ${inputs.length} participant name(s) for ${evName} (or uncheck the event).`);
+          inp.focus();
+          return null;
+        }
         if (!NAME_REGEX.test(cleaned) || cleaned.length < 2) {
           inp.parentElement.querySelector(".name-error").style.display = "block";
           showError(`Invalid participant name "${cleaned}" in ${evName}. Only letters and spaces are allowed.`);
+          inp.focus();
           return null;
         }
         names.push(cleaned);
-      }
-
-      if (names.length === 0) {
-        showError(`Please enter at least one participant name for ${evName} (or uncheck the event).`);
-        return null;
       }
 
       if (reqPpt) {
