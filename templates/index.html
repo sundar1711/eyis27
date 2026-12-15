@@ -88,9 +88,15 @@
     <p style="margin: 0; color: #9db2d8; font-size: 0.9rem;">
       Registration details cannot be modified by the team after final submission.
     </p>
+    <label class="notice-agree-box" for="agreeNoticeCheckbox">
+      <input type="checkbox" id="agreeNoticeCheckbox" class="notice-agree-checkbox" />
+      <span style="color: #e2ecff; font-size: 0.92rem; font-weight: 600; line-height: 1.45;">
+        I have read and agree to the registration rules and instructions above.
+      </span>
+    </label>
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" id="cancelNoticeBtn">Cancel</button>
-      <a href="{{ url_for('register_page') }}" class="btn btn-primary" id="agreeProceedBtn">I Agree, Proceed to Register</a>
+      <button type="button" class="btn btn-primary" id="agreeProceedBtn" disabled>Continue to Register &rarr;</button>
     </div>
   </div>
 </div>
@@ -103,13 +109,24 @@
     const modal = document.getElementById("registerNoticeModal");
     const closeBtn = document.getElementById("closeNoticeModalBtn");
     const cancelBtn = document.getElementById("cancelNoticeBtn");
+    const agreeChk = document.getElementById("agreeNoticeCheckbox");
+    const proceedBtn = document.getElementById("agreeProceedBtn");
 
     function closeModal() {
       modal.classList.remove("open");
     }
 
     openBtn.addEventListener("click", function () {
+      agreeChk.checked = false;
+      proceedBtn.disabled = true;
       modal.classList.add("open");
+    });
+    agreeChk.addEventListener("change", function () {
+      proceedBtn.disabled = !this.checked;
+    });
+    proceedBtn.addEventListener("click", function () {
+      if (!agreeChk.checked) return;
+      window.location.href = "{{ url_for('register_page') }}";
     });
     closeBtn.addEventListener("click", closeModal);
     cancelBtn.addEventListener("click", closeModal);

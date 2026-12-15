@@ -274,47 +274,61 @@ main {
 }
 
 .hero-emblem-card {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at center, #ffffff 0%, #f1f6ff 100%);
-  border: 2px solid rgba(59, 130, 246, 0.5);
-  box-shadow: 0 12px 34px rgba(21, 88, 201, 0.35), 0 0 24px rgba(255, 255, 255, 0.08);
-  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  transition: transform 0.25s ease;
+}
+
+.hero-emblem-card::before {
+  content: "";
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  background: radial-gradient(circle at center, rgba(59, 130, 246, 0.34) 0%, rgba(21, 88, 201, 0.14) 55%, rgba(0, 0, 0, 0) 75%);
+  filter: blur(12px);
+  z-index: 0;
+  pointer-events: none;
 }
 
 .hero-emblem-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 16px 40px rgba(21, 88, 201, 0.5), 0 0 28px rgba(147, 197, 253, 0.2);
+  transform: translateY(-2px) scale(1.02);
 }
 
 .hero-emblem-it {
-  width: 176px;
-  height: 176px;
-  border-radius: 50%;
-  padding: 10px;
+  width: 186px;
+  height: 186px;
+  padding: 0;
 }
 
 .hero-emblem-it img {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  border-radius: 50%;
   display: block;
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.85)) drop-shadow(0 0 14px rgba(59, 130, 246, 0.65));
 }
 
 .hero-emblem-eyis {
-  width: 210px;
-  height: 138px;
-  border-radius: 22px;
-  padding: 10px 14px;
+  width: 224px;
+  height: 146px;
+  padding: 0;
 }
 
 .hero-emblem-eyis img {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
+  filter: drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 14px rgba(59, 130, 246, 0.65));
 }
 
 .hero-emblem-caption {
@@ -355,18 +369,18 @@ main {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #ffffff;
-  border-radius: 10px;
-  padding: 4px 8px;
-  border: 1px solid rgba(59, 130, 246, 0.45);
-  box-shadow: 0 2px 10px rgba(21, 88, 201, 0.25);
+  background: transparent;
+  border: none;
+  padding: 2px;
+  box-shadow: none;
 }
 
 .eyis-inline-logo {
-  height: 34px;
+  height: 40px;
   width: auto;
   display: block;
   object-fit: contain;
+  filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 10px rgba(59, 130, 246, 0.65));
 }
 
 /* WhatsApp Action Button */
@@ -631,6 +645,65 @@ main {
 textarea.form-control {
   min-height: 110px;
   resize: vertical;
+}
+
+/* Themed Choose File Button across all pages */
+input[type="file"].form-control {
+  padding: 7px 10px;
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+
+input[type="file"].form-control::file-selector-button,
+input[type="file"].form-control::-webkit-file-upload-button {
+  margin-right: 12px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(59, 130, 246, 0.55);
+  background: linear-gradient(135deg, var(--cobalt) 0%, #1e6ef0 100%);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(21, 88, 201, 0.35);
+  transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+}
+
+input[type="file"].form-control::file-selector-button:hover,
+input[type="file"].form-control::-webkit-file-upload-button:hover {
+  background: linear-gradient(135deg, #1b66e3 0%, #3b82f6 100%);
+  box-shadow: 0 6px 18px rgba(21, 88, 201, 0.55);
+}
+
+/* Notice Modal Agreement Checkbox */
+.notice-agree-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(21, 88, 201, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.42);
+  cursor: pointer;
+  user-select: none;
+}
+
+.notice-agree-checkbox {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--cobalt-bright);
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 /* Event Registration Cards */
