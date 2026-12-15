@@ -731,6 +731,8 @@ def team_dashboard():
     registered_event_ids = {ev["event_id"] for ev in registered_events}
     just_registered = request.args.get("registered") == "1"
     whatsapp_group_link = (settings.get("whatsapp_group_link") or "").strip()
+    if whatsapp_group_link and not re.match(r"^https?://", whatsapp_group_link, re.IGNORECASE):
+        whatsapp_group_link = "https://" + whatsapp_group_link
     return render_template(
         "team_dashboard.html",
         team=team,

@@ -270,12 +270,72 @@
     }
   };
 
-  // Save global settings
+  // Save global settings & WhatsApp group link
+  function syncWhatsappLinkInputs(val, badge) {
+    const inp1 = document.getElementById("verificationWhatsappLinkInput");
+    const inp2 = document.getElementById("settingWhatsappGroupLink");
+    if (inp1) inp1.value = val;
+    if (inp2) inp2.value = val;
+    if (badge) {
+      const hasLink = !!val.trim();
+      badge.textContent = hasLink ? "Active Link Set" : "Link Not Set";
+      badge.style.background = hasLink ? "rgba(22,163,74,0.22)" : "rgba(245,158,11,0.18)";
+      badge.style.borderColor = hasLink ? "rgba(34,197,94,0.45)" : "rgba(245,158,11,0.45)";
+      badge.style.color = hasLink ? "#86efac" : "#fde68a";
+    }
+  }
+
+  window.saveWhatsappGroupLink = async function (btn) {
+    const inp = document.getElementById("verificationWhatsappLinkInput");
+    const badge = document.getElementById("waLinkStatusBadge");
+    if (!inp) return;
+    let link = inp.value.trim();
+    if (link && !/^https?:\/\//i.test(link)) {
+      link = "https://" + link;
+    }
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Saving...";
+    }
+    try {
+      const resp = await fetch("/admin/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ whatsapp_group_link: link }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to save WhatsApp link.", true);
+        return;
+      }
+      syncWhatsappLinkInputs(link, badge);
+      showAdminToast(
+        link
+          ? "Event WhatsApp group link saved! Approved teams will see the Join WhatsApp popup."
+          : "WhatsApp group link cleared.",
+        false
+      );
+    } catch (_) {
+      showAdminToast("Network error while saving WhatsApp group link.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  };
+
   window.saveGlobalSettings = async function () {
     const waEl = document.getElementById("settingWhatsappGroupLink");
+    const badge = document.getElementById("waLinkStatusBadge");
+    let waLink = waEl ? waEl.value.trim() : "";
+    if (waLink && !/^https?:\/\//i.test(waLink)) {
+      waLink = "https://" + waLink;
+    }
     const payload = {
       event_date: document.getElementById("settingEventDate").value,
-      whatsapp_group_link: waEl ? waEl.value.trim() : "",
+      whatsapp_group_link: waLink,
       overall_rules: document.getElementById("settingOverallRules").value,
       payment_instructions: document.getElementById("settingPaymentInstructions").value,
     };
@@ -285,6 +345,9 @@
       body: JSON.stringify(payload),
     });
     const data = await resp.json();
+    if (data.success) {
+      syncWhatsappLinkInputs(waLink, badge);
+    }
     showAdminToast(data.success ? "Global settings updated." : (data.error || "Update failed."), !data.success);
   };
 

@@ -67,6 +67,37 @@
 
   <!-- TAB 0: VERIFICATION DESK -->
   <section id="tab-verification" class="tab-panel active">
+    <div class="card" style="margin-bottom: 20px; border-color: rgba(34, 197, 94, 0.4);">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px;">
+        <div>
+          <h3 class="card-title" style="margin: 0;">Event WhatsApp Group Link (Shown in Popup After Lot Allotment)</h3>
+          <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--text-secondary);">
+            Set or update the WhatsApp group invite URL here. Approved teams automatically see a popup with a <strong>Join WhatsApp Group</strong> button after Lot Number allotment.
+          </p>
+        </div>
+        <span
+          id="waLinkStatusBadge"
+          class="event-badge"
+          style="{% if settings.get('whatsapp_group_link', '').strip() %}background: rgba(22,163,74,0.22); border-color: rgba(34,197,94,0.45); color: #86efac;{% else %}background: rgba(245,158,11,0.18); border-color: rgba(245,158,11,0.45); color: #fde68a;{% endif %}"
+        >
+          {{ 'Active Link Set' if settings.get('whatsapp_group_link', '').strip() else 'Link Not Set' }}
+        </span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+        <input
+          type="url"
+          id="verificationWhatsappLinkInput"
+          class="form-control"
+          style="flex: 1 1 320px;"
+          value="{{ settings.get('whatsapp_group_link', '') }}"
+          placeholder="https://chat.whatsapp.com/..."
+        />
+        <button type="button" class="btn btn-whatsapp btn-sm" id="saveWaLinkBtn" onclick="saveWhatsappGroupLink(this)">
+          Save WhatsApp Link
+        </button>
+      </div>
+    </div>
+
     <div class="card" style="margin-bottom: 20px;">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px;">
         <div>
@@ -450,56 +481,6 @@
         </table>
       </div>
     </div>
-
-    <!-- Teams Not Yet Submitted Feedback -->
-    <div class="card" style="margin-top: 20px;">
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
-        <div>
-          <h3 class="card-title" style="margin: 0;">Teams Not Yet Provided Feedback</h3>
-          <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
-            Approved teams that have not submitted any event feedback yet.
-          </p>
-        </div>
-        <span class="event-badge" style="{% if missing_feedback_teams %}background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.45); color: #fde68a;{% else %}background: rgba(22, 163, 74, 0.22); border-color: rgba(34, 197, 94, 0.45); color: #86efac;{% endif %}">
-          {{ missing_feedback_teams|length }} {{ 'Team' if missing_feedback_teams|length == 1 else 'Teams' }} Pending
-        </span>
-      </div>
-
-      <div class="table-responsive">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Lot No.</th>
-              <th>College Name</th>
-              <th>Department Name</th>
-              <th>Coordinator / Team Leader Email</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for t in missing_feedback_teams %}
-            <tr>
-              <td><span class="lot-pill">{{ t.lot_number }}</span></td>
-              <td><strong>{{ t.college_name }}</strong></td>
-              <td>{{ t.department_name }}</td>
-              <td style="word-break: break-word;">{{ t.leader_email }}</td>
-              <td>
-                <span class="event-badge" style="background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.45); color: #fde68a;">
-                  Not Submitted
-                </span>
-              </td>
-            </tr>
-            {% else %}
-            <tr>
-              <td colspan="5" style="text-align: center; color: #86efac; padding: 22px;">
-                All approved teams have provided their feedback!
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
   </section>
 
   <!-- TAB 2: EVENTS, RULES, VENUES, TIMINGS & COORDINATORS -->
@@ -825,56 +806,6 @@
         </table>
       </div>
     </div>
-
-    <!-- Teams Not Yet Submitted Feedback -->
-    <div class="card" style="margin-top: 20px;">
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
-        <div>
-          <h3 class="card-title" style="margin: 0;">Teams Not Yet Provided Feedback</h3>
-          <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
-            Approved teams that have not submitted any event feedback yet.
-          </p>
-        </div>
-        <span class="event-badge" style="{% if missing_feedback_teams %}background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.45); color: #fde68a;{% else %}background: rgba(22, 163, 74, 0.22); border-color: rgba(34, 197, 94, 0.45); color: #86efac;{% endif %}">
-          {{ missing_feedback_teams|length }} {{ 'Team' if missing_feedback_teams|length == 1 else 'Teams' }} Pending
-        </span>
-      </div>
-
-      <div class="table-responsive">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Lot No.</th>
-              <th>College Name</th>
-              <th>Department Name</th>
-              <th>Coordinator / Team Leader Email</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for t in missing_feedback_teams %}
-            <tr>
-              <td><span class="lot-pill">{{ t.lot_number }}</span></td>
-              <td><strong>{{ t.college_name }}</strong></td>
-              <td>{{ t.department_name }}</td>
-              <td style="word-break: break-word;">{{ t.leader_email }}</td>
-              <td>
-                <span class="event-badge" style="background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.45); color: #fde68a;">
-                  Not Submitted
-                </span>
-              </td>
-            </tr>
-            {% else %}
-            <tr>
-              <td colspan="5" style="text-align: center; color: #86efac; padding: 22px;">
-                All approved teams have provided their feedback!
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
   </section>
 
   <!-- TAB 5: CERTIFICATES, WINNERS & MAIL MODULE -->
@@ -1037,56 +968,6 @@
             <tr>
               <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 20px;">
                 No certificates have been emailed yet.
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- Teams Not Yet Submitted Feedback -->
-    <div class="card" style="margin-top: 20px;">
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
-        <div>
-          <h3 class="card-title" style="margin: 0;">Teams Not Yet Provided Feedback</h3>
-          <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
-            Approved teams that have not submitted any event feedback yet.
-          </p>
-        </div>
-        <span class="event-badge" style="{% if missing_feedback_teams %}background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.45); color: #fde68a;{% else %}background: rgba(22, 163, 74, 0.22); border-color: rgba(34, 197, 94, 0.45); color: #86efac;{% endif %}">
-          {{ missing_feedback_teams|length }} {{ 'Team' if missing_feedback_teams|length == 1 else 'Teams' }} Pending
-        </span>
-      </div>
-
-      <div class="table-responsive">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Lot No.</th>
-              <th>College Name</th>
-              <th>Department Name</th>
-              <th>Coordinator / Team Leader Email</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for t in missing_feedback_teams %}
-            <tr>
-              <td><span class="lot-pill">{{ t.lot_number }}</span></td>
-              <td><strong>{{ t.college_name }}</strong></td>
-              <td>{{ t.department_name }}</td>
-              <td style="word-break: break-word;">{{ t.leader_email }}</td>
-              <td>
-                <span class="event-badge" style="background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.45); color: #fde68a;">
-                  Not Submitted
-                </span>
-              </td>
-            </tr>
-            {% else %}
-            <tr>
-              <td colspan="5" style="text-align: center; color: #86efac; padding: 22px;">
-                All approved teams have provided their feedback!
               </td>
             </tr>
             {% endfor %}
