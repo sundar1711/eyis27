@@ -160,7 +160,7 @@ DEFAULT_SETTINGS = {
     "payment_instructions": (
         "Registration Fee: ₹236 per participant (inclusive of all taxes; each participant is allowed in only one event).\n"
         "UPI ID: vhnsnit.eyis27@okaxis (Update in Admin Panel)\n"
-        "Account Name: Head, Dept. of IT, Virudhunagar Hindu Nadars' Senthikumara Nadar College\n"
+        "Account Name: Head, Department of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College\n"
         "Please complete the UPI/Bank transfer for the calculated total amount and upload a clear screenshot or PDF receipt that clearly shows the UPI Reference Number, Transaction ID, Paid Amount, and Payment Status."
     ),
     "event_date": "March 2027",
@@ -539,9 +539,17 @@ def ensure_database_and_tables():
             cur.execute(
                 """
                 UPDATE settings
-                SET setting_value = REPLACE(setting_value, 'Head, Dept. of IT, VHNSN College', 'Head, Dept. of IT, Virudhunagar Hindu Nadars'' Senthikumara Nadar College')
+                SET setting_value = REPLACE(
+                    REPLACE(
+                        setting_value,
+                        'Head, Dept. of IT, VHNSN College',
+                        'Head, Department of Information Technology, Virudhunagar Hindu Nadars'' Senthikumara Nadar College'
+                    ),
+                    'Head, Dept. of IT, Virudhunagar Hindu Nadars'' Senthikumara Nadar College',
+                    'Head, Department of Information Technology, Virudhunagar Hindu Nadars'' Senthikumara Nadar College'
+                )
                 WHERE setting_key = 'payment_instructions'
-                  AND setting_value LIKE '%Head, Dept. of IT, VHNSN College%'
+                  AND setting_value LIKE '%Dept. of IT%'
                 """
             )
             # Rename Connections -> Word Hunt cleanly

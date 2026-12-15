@@ -35,6 +35,7 @@ from mailer import (
 from pdf_generator import (
     filter_certificate_registrations,
     generate_certificate_pdf,
+    generate_detailed_feedback_pdf,
     generate_staff_event_report_pdf,
     generate_team_participations_pdf,
     generate_team_verification_pdf,
@@ -459,8 +460,7 @@ def api_register_team():
             event_map = {str(ev["id"]): ev for ev in all_events}
 
             selected_entries = []
-            unique_names_map = {}
-            seen_participant_events = {}
+            total_participants = 0
             ppt_required = False
 
             for ev_id_str, names_list in events_payload.items():
@@ -493,24 +493,8 @@ def api_register_team():
                                 "error": f"Invalid participant name '{pname}' in {ev['name']}. Only letters and spaces are allowed.",
                             }
                         ), 400
-                    key = pname.lower()
-                    if key in seen_participant_events:
-                        conn.rollback()
-                        prev_event = seen_participant_events[key]
-                        if prev_event == ev["name"]:
-                            dup_msg = (
-                                f"Participant '{pname}' is entered multiple times in {ev['name']}. "
-                                "Duplicate participant names are not allowed."
-                            )
-                        else:
-                            dup_msg = (
-                                f"Participant '{pname}' is already registered in {prev_event}. "
-                                "Each participant is allowed in only one event."
-                            )
-                        return jsonify({"success": False, "error": dup_msg}), 400
-                    seen_participant_events[key] = ev["name"]
-                    unique_names_map[key] = pname
 
+                total_participants += len(cleaned_names)
                 if ev["requires_ppt"]:
                     ppt_required = True
 
@@ -557,7 +541,7 @@ def api_register_team():
                 saved_paths.append(ppt_disk_path)
 
             # Do NOT assign lot_number yet; team enters PENDING until Verification Desk approves
-            unique_count = len(unique_names_map)
+            unique_count = total_participants
             total_amount = unique_count * Config.FEE_PER_PARTICIPANT
 
             cur.execute(
@@ -1112,6 +1096,8 @@ def admin_dashboard():
         if feedback_count
         else None
     )
+    submitted_fb_team_ids = {fb["team_id"] for fb in feedback_list}
+    missing_feedback_teams = [t for t in teams if t["id"] not in submitted_fb_team_ids]
 
     # Group registrations by team (all teams & event-grouped) & by event (APPROVED teams only)
     regs_by_team = {}
@@ -1176,6 +1162,7 @@ def admin_dashboard():
         team_entries_by_event=team_entries_by_event,
         email_logs=email_logs,
         feedback_list=feedback_list,
+        missing_feedback_teams=missing_feedback_teams,
         feedback_summary=feedback_summary,
         feedback_enabled=feedback_enabled,
         feedback_count=feedback_count,
@@ -1927,35 +1914,11 @@ def admin_update_participant_name(reg_id):
             team_id = row["team_id"]
 
             cur.execute(
-                """
-                SELECT er.participant_name, e.name AS event_name
-                FROM event_registrations er
-                JOIN events e ON e.id = er.event_id
-                WHERE er.team_id = %s AND er.id != %s
-                """,
-                (team_id, reg_id),
-            )
-            for other in cur.fetchall():
-                if _normalize_name(other["participant_name"]).lower() == new_name.lower():
-                    conn.rollback()
-                    return jsonify(
-                        {
-                            "success": False,
-                            "error": (
-                                f"Participant '{new_name}' is already registered in {other['event_name']}. "
-                                "Each participant is allowed in only one event."
-                            ),
-                        }
-                    ), 400
-
-            cur.execute(
                 "UPDATE event_registrations SET participant_name = %s WHERE id = %s",
                 (new_name, reg_id),
             )
-            # Recompute unique participant count (keep total_amount or update count cleanly)
-            cur.execute("SELECT participant_name FROM event_registrations WHERE team_id = %s", (team_id,))
-            names = cur.fetchall()
-            unique_count = len({n["participant_name"].strip().lower() for n in names})
+            cur.execute("SELECT COUNT(*) AS cnt FROM event_registrations WHERE team_id = %s", (team_id,))
+            unique_count = int(cur.fetchone()["cnt"])
             cur.execute(
                 "UPDATE teams SET unique_participant_count = %s WHERE id = %s",
                 (unique_count, team_id),
@@ -2190,6 +2153,46 @@ def admin_export_participations_pdf():
         mimetype="application/pdf",
         as_attachment=True,
         download_name="EYIS2k27_Team_Wise_Participations_List.pdf",
+    )
+
+
+@app.route("/admin/reports/feedback-pdf")
+@admin_required
+def admin_export_feedback_pdf():
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT ef.id, ef.team_id, ef.event_id, ef.rating, ef.feedback_text,
+                       ef.created_at, ef.updated_at,
+                       e.name AS event_name, e.display_order,
+                       t.lot_number, t.college_name, t.department_name, t.leader_email
+                FROM event_feedback ef
+                JOIN events e ON e.id = ef.event_id
+                JOIN teams t ON t.id = ef.team_id
+                ORDER BY t.lot_number ASC, e.display_order ASC
+                """
+            )
+            feedback_list = cur.fetchall()
+            cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC")
+            approved_teams = cur.fetchall()
+    finally:
+        conn.close()
+
+    submitted_ids = {fb["team_id"] for fb in feedback_list}
+    missing_teams = [t for t in approved_teams if t["id"] not in submitted_ids]
+    fb_avg = (
+        round(sum(fb["rating"] for fb in feedback_list) / len(feedback_list), 1)
+        if feedback_list
+        else None
+    )
+    pdf_buf = generate_detailed_feedback_pdf(feedback_list, missing_teams, fb_avg)
+    return send_file(
+        pdf_buf,
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name="EYIS2k27_Detailed_Feedback_Report.pdf",
     )
 
 

@@ -114,90 +114,26 @@
     } catch (_) {}
   });
 
-  // Handle event checkbox toggle & fee calculation
-  function findParticipantConflicts() {
-    const seen = new Map();
-    const conflicts = new Map();
-
-    document.querySelectorAll(".event-reg-card").forEach((card) => {
-      const chk = card.querySelector(".event-checkbox");
-      if (!chk.checked) return;
-      const evId = card.dataset.eventId;
-      const evName = card.dataset.eventName;
-
-      card.querySelectorAll(".participant-name-input").forEach((inp) => {
-        const cleaned = normalizeName(inp.value);
-        if (!cleaned || cleaned.length < 2 || !NAME_REGEX.test(cleaned)) return;
-        const key = cleaned.toLowerCase();
-        if (seen.has(key)) {
-          const prev = seen.get(key);
-          const message =
-            prev.eventId === evId
-              ? `"${cleaned}" is already entered in ${evName}. Duplicate participant names are not allowed.`
-              : `"${cleaned}" is already entered in "${prev.eventName}". Each participant is allowed in only one event.`;
-          conflicts.set(inp, {
-            key,
-            name: cleaned,
-            eventId: evId,
-            eventName: evName,
-            otherEventId: prev.eventId,
-            otherEventName: prev.eventName,
-            message,
-          });
-        } else {
-          seen.set(key, { eventId: evId, eventName: evName, name: cleaned, input: inp });
-        }
-      });
-    });
-
-    return conflicts;
-  }
-
-  function updateDuplicateIndicators() {
-    const conflicts = findParticipantConflicts();
-    document.querySelectorAll(".participant-name-input").forEach((inp) => {
-      const dupEl = inp.parentElement.querySelector(".duplicate-error");
-      const conflict = conflicts.get(inp);
-      if (conflict) {
-        if (dupEl) {
-          dupEl.textContent = conflict.message;
-          dupEl.style.display = "block";
-        }
-        inp.style.borderColor = "#ef4444";
-      } else {
-        if (dupEl) {
-          dupEl.textContent = "";
-          dupEl.style.display = "none";
-        }
-        inp.style.borderColor = "";
-        delete inp.dataset.lastAlertKey;
-      }
-    });
-    return conflicts;
-  }
-
+  // Handle event checkbox toggle & fee calculation (same participant names allowed across events)
   function recalculateFee() {
-    const uniqueMap = new Map();
+    const namesList = [];
     document.querySelectorAll(".event-reg-card").forEach((card) => {
       const chk = card.querySelector(".event-checkbox");
       if (!chk.checked) return;
       card.querySelectorAll(".participant-name-input").forEach((inp) => {
         const cleaned = normalizeName(inp.value);
         if (cleaned.length >= 2 && NAME_REGEX.test(cleaned)) {
-          const key = cleaned.toLowerCase();
-          if (!uniqueMap.has(key)) {
-            uniqueMap.set(key, cleaned);
-          }
+          namesList.push(cleaned);
         }
       });
     });
-    const count = uniqueMap.size;
+    const count = namesList.length;
     const total = count * FEE;
     uniqueCountDisplay.textContent = String(count);
     totalFeeDisplay.textContent = "₹" + total;
     receiptHintAmount.textContent = String(total);
-    uniqueNamesPreview.textContent = count > 0 ? Array.from(uniqueMap.values()).join(", ") : "No participants entered yet";
-    return { count, total, names: Array.from(uniqueMap.values()) };
+    uniqueNamesPreview.textContent = count > 0 ? namesList.join(", ") : "No participants entered yet";
+    return { count, total, names: namesList };
   }
 
   document.querySelectorAll(".event-checkbox").forEach((chk) => {
@@ -208,30 +144,11 @@
       } else {
         card.classList.remove("active");
         card.querySelectorAll(".name-error").forEach((e) => (e.style.display = "none"));
-        card.querySelectorAll(".duplicate-error").forEach((e) => {
-          e.textContent = "";
-          e.style.display = "none";
-        });
         card.querySelectorAll(".participant-name-input").forEach((inp) => {
           inp.style.borderColor = "";
-          delete inp.dataset.lastAlertKey;
         });
       }
-      const conflicts = updateDuplicateIndicators();
       recalculateFee();
-      if (this.checked) {
-        for (const inp of card.querySelectorAll(".participant-name-input")) {
-          const conflict = conflicts.get(inp);
-          if (conflict) {
-            const sig = `${conflict.key}|${conflict.otherEventId}`;
-            if (inp.dataset.lastAlertKey !== sig) {
-              inp.dataset.lastAlertKey = sig;
-              alert(conflict.message);
-            }
-            break;
-          }
-        }
-      }
     });
   });
 
@@ -244,20 +161,7 @@
       } else {
         errEl.style.display = "none";
       }
-      updateDuplicateIndicators();
       recalculateFee();
-    });
-
-    inp.addEventListener("blur", function () {
-      const conflicts = updateDuplicateIndicators();
-      const conflict = conflicts.get(this);
-      if (conflict) {
-        const sig = `${conflict.key}|${conflict.otherEventId}`;
-        if (this.dataset.lastAlertKey !== sig) {
-          this.dataset.lastAlertKey = sig;
-          alert(conflict.message);
-        }
-      }
     });
   });
 
@@ -308,7 +212,6 @@
 
     const selectedEvents = {};
     const summaryEvents = [];
-    const seenParticipantEvents = new Map();
     let pptRequired = false;
     let pptInputEl = null;
 
@@ -331,20 +234,6 @@
           showError(`Invalid participant name "${cleaned}" in ${evName}. Only letters and spaces are allowed.`);
           return null;
         }
-        const key = cleaned.toLowerCase();
-        if (seenParticipantEvents.has(key)) {
-          const prevEvent = seenParticipantEvents.get(key);
-          const dupMsg =
-            prevEvent === evName
-              ? `"${cleaned}" is entered multiple times in ${evName}. Duplicate participant names are not allowed.`
-              : `"${cleaned}" is already entered in "${prevEvent}". Each participant is allowed in only one event.`;
-          updateDuplicateIndicators();
-          showError(dupMsg);
-          alert(dupMsg);
-          inp.focus();
-          return null;
-        }
-        seenParticipantEvents.set(key, evName);
         names.push(cleaned);
       }
 

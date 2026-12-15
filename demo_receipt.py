@@ -98,7 +98,7 @@ def generate_demo_payment_screenshot(upi_id="vhnsnit.eyis27@okaxis", amount=236)
 
     # Paid to
     _draw_centered_text(draw, cx, 234, "Paid to", f_sub, text_muted)
-    _draw_centered_text(draw, cx, 260, "Head, Dept. of IT, VHNSN College", f_title, text_dark)
+    _draw_centered_text(draw, cx, 260, "Department of Information Technology, VHNSN College", _load_font(16, bold=True), text_dark)
 
     # Category pill
     pill_w, pill_h = 220, 36
@@ -132,7 +132,7 @@ def generate_demo_payment_screenshot(upi_id="vhnsnit.eyis27@okaxis", amount=236)
     _draw_centered_text(draw, (tag1[0] + tag1[2]) / 2, 472, "MUST BE CLEAR", _load_font(12, bold=True), (21, 128, 61))
 
     # To: College UPI ID (and masked bank details)
-    draw.text((48, 526), "To: VHNSN College (Dept. of IT)", font=f_label, fill=text_muted)
+    draw.text((48, 526), "To: Department of Information Technology, VHNSN College", font=f_label, fill=text_muted)
     draw.text((48, 548), f"UPI ID: {upi_id}", font=f_val_bold, fill=text_dark)
     draw.text((48, 572), "A/c: •••• •••• (Hidden)", font=f_small, fill=text_muted)
 

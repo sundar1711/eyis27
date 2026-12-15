@@ -641,26 +641,176 @@ def generate_team_participations_pdf(teams_with_participations):
     return buffer
 
 
+def generate_detailed_feedback_pdf(feedback_list, missing_feedback_teams=None, feedback_avg=None):
+    """
+    Generates a single printable PDF report containing detailed feedback submitted by teams
+    (Lot Number, College Name, Department Name, Event, Rating, Feedback) plus a list of
+    approved teams that have not yet submitted feedback.
+    """
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=32,
+        bottomMargin=32,
+        title="EYIS'2k27 Detailed Team Feedback Report",
+    )
+    st = _bw_styles()
+    story = []
+
+    story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
+    story.append(Paragraph("Department Of Information Technology", st["dept"]))
+    story.append(Paragraph("EYIS'2k27 — STATE LEVEL INTER-COLLEGIATE MEET | DETAILED TEAM FEEDBACK REPORT", st["sub"]))
+    story.append(Spacer(1, 10))
+
+    missing_list = missing_feedback_teams or []
+    avg_text = f"{feedback_avg} / 5" if feedback_avg is not None else "N/A"
+    summary_table = Table(
+        [
+            [
+                Paragraph(f"<b>Total Feedback Entries:</b> {len(feedback_list)}", st["meta"]),
+                Paragraph(f"<b>Overall Average Rating:</b> {avg_text}", st["meta"]),
+                Paragraph(f"<b>Teams Pending Feedback:</b> {len(missing_list)}", st["meta"]),
+            ]
+        ],
+        colWidths=[174.4, 174.4, 174.4],
+    )
+    summary_table.setStyle(
+        TableStyle(
+            [
+                ("BOX", (0, 0), (-1, -1), 0.9, colors.black),
+                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.black),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.Color(0.95, 0.95, 0.95)),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ]
+        )
+    )
+    story.append(summary_table)
+    story.append(Spacer(1, 12))
+
+    story.append(Paragraph("<b>1. Team Feedback Details</b>", st["meta"]))
+    story.append(Spacer(1, 4))
+
+    table_data = [
+        [
+            Paragraph("<b>Lot No.</b>", st["cell_bold_center"]),
+            Paragraph("<b>College Name</b>", st["cell_bold_center"]),
+            Paragraph("<b>Department Name</b>", st["cell_bold_center"]),
+            Paragraph("<b>Event</b>", st["cell_bold_center"]),
+            Paragraph("<b>Rating</b>", st["cell_bold_center"]),
+            Paragraph("<b>Feedback</b>", st["cell_bold_center"]),
+        ]
+    ]
+
+    if not feedback_list:
+        table_data.append(
+            [
+                Paragraph("—", st["cell_center"]),
+                Paragraph("No feedback submitted by teams yet.", st["cell"]),
+                Paragraph("", st["cell"]),
+                Paragraph("", st["cell"]),
+                Paragraph("", st["cell"]),
+                Paragraph("", st["cell"]),
+            ]
+        )
+    else:
+        for fb in feedback_list:
+            fb_text = (fb.get("feedback_text") or "").strip() or "No written comment"
+            table_data.append(
+                [
+                    Paragraph(str(fb.get("lot_number") or "—"), st["cell_bold_center"]),
+                    Paragraph(_esc(fb.get("college_name")), st["cell"]),
+                    Paragraph(_esc(fb.get("department_name")), st["cell"]),
+                    Paragraph(_esc(fb.get("event_name")), st["cell"]),
+                    Paragraph(f"{fb.get('rating', 0)} / 5", st["cell_center"]),
+                    Paragraph(_esc(fb_text), st["cell"]),
+                ]
+            )
+
+    fb_table = Table(table_data, colWidths=[44, 128, 104, 78, 44, 125.2], repeatRows=1)
+    fb_table.setStyle(
+        TableStyle(
+            [
+                ("BOX", (0, 0), (-1, -1), 1.0, colors.black),
+                ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ]
+        )
+    )
+    story.append(fb_table)
+    story.append(Spacer(1, 16))
+
+    story.append(Paragraph("<b>2. Teams Yet to Submit Feedback</b>", st["meta"]))
+    story.append(Spacer(1, 4))
+
+    miss_data = [
+        [
+            Paragraph("<b>Lot No.</b>", st["cell_bold_center"]),
+            Paragraph("<b>College Name</b>", st["cell_bold_center"]),
+            Paragraph("<b>Department Name</b>", st["cell_bold_center"]),
+            Paragraph("<b>Coordinator / Leader Email</b>", st["cell_bold_center"]),
+        ]
+    ]
+    if not missing_list:
+        miss_data.append(
+            [
+                Paragraph("—", st["cell_center"]),
+                Paragraph("All approved teams have submitted feedback.", st["cell"]),
+                Paragraph("", st["cell"]),
+                Paragraph("", st["cell"]),
+            ]
+        )
+    else:
+        for t in missing_list:
+            miss_data.append(
+                [
+                    Paragraph(str(t.get("lot_number") or "—"), st["cell_bold_center"]),
+                    Paragraph(_esc(t.get("college_name")), st["cell"]),
+                    Paragraph(_esc(t.get("department_name")), st["cell"]),
+                    Paragraph(_esc(t.get("leader_email")), st["cell"]),
+                ]
+            )
+
+    miss_table = Table(miss_data, colWidths=[48, 175, 145, 155.2], repeatRows=1)
+    miss_table.setStyle(
+        TableStyle(
+            [
+                ("BOX", (0, 0), (-1, -1), 1.0, colors.black),
+                ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ]
+        )
+    )
+    story.append(miss_table)
+
+    doc.build(story)
+    buffer.seek(0)
+    return buffer
+
+
 def filter_certificate_registrations(registrations):
     """
-    Filters registrations for certificate generation:
-    - Participants who won 1st, 2nd, or 3rd prize receive ONLY their Merit certificate(s).
-    - Participation certificates are generated ONLY for participants who did not win any prize.
+    Returns registration rows for certificate generation:
+    - Registrations with winner_rank 1/2/3 receive Merit certificates.
+    - Other registrations receive Participation certificates.
     """
-    winning_names = {
-        " ".join((r.get("participant_name") or "").strip().split()).lower()
-        for r in registrations
-        if r.get("winner_rank") in (1, 2, 3)
-    }
-    eligible = []
-    for r in registrations:
-        if r.get("winner_rank") in (1, 2, 3):
-            eligible.append(r)
-        else:
-            norm_name = " ".join((r.get("participant_name") or "").strip().split()).lower()
-            if norm_name not in winning_names:
-                eligible.append(r)
-    return eligible
+    return list(registrations)
 
 
 def generate_certificate_pdf(
