@@ -56,8 +56,17 @@
   {% block eyis_brand_bar %}
   <div class="eyis-brand-bar">
     <div class="eyis-brand-bar-inner">
+      <a href="{{ url_for('index') }}" class="eyis-brand-pill" title="Department of IT">
+        <span class="eyis-inline-logo-wrap eyis-inline-dept-wrap">
+          <img
+            src="{{ url_for('static', filename='images/it_dept_logo.png') }}"
+            alt="Department of Information Technology Logo"
+            class="eyis-inline-logo"
+          />
+        </span>
+      </a>
       <a href="{{ url_for('index') }}" class="eyis-brand-pill" title="EYIS'2k27 Home">
-        <span class="eyis-inline-logo-wrap">
+        <span class="eyis-inline-logo-wrap eyis-inline-eyis-wrap">
           <img
             src="{{ url_for('static', filename='images/eyis_logo.png') }}"
             alt="EYIS'2k27 Logo"
