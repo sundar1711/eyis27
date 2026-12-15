@@ -82,10 +82,13 @@
   }
 
   // Edit participant name
-  window.openEditParticipantModal = function (regId, currentName, eventName) {
+  window.openEditParticipantModal = function (arg1, currentName, eventName) {
+    const regId = arg1 && arg1.dataset ? arg1.dataset.regId : arg1;
+    const pName = arg1 && arg1.dataset ? arg1.dataset.participantName : currentName;
+    const evName = arg1 && arg1.dataset ? arg1.dataset.eventName : eventName;
     document.getElementById("editRegId").value = regId;
-    document.getElementById("editPartNameInput").value = currentName;
-    document.getElementById("editPartEventLabel").textContent = "Event: " + eventName;
+    document.getElementById("editPartNameInput").value = pName;
+    document.getElementById("editPartEventLabel").textContent = "Event: " + evName;
     document.getElementById("editParticipantModal").classList.add("open");
   };
 
@@ -113,45 +116,86 @@
   };
 
   // Verification Desk actions
-  window.verifyPendingTeam = async function (teamId, collegeName, totalAmount) {
+  window.verifyPendingTeam = async function (arg1, collegeNameArg, totalAmountArg) {
+    const isBtn = arg1 && arg1.dataset;
+    const teamId = isBtn ? arg1.dataset.teamId : arg1;
+    const collegeName = isBtn ? arg1.dataset.college : collegeNameArg;
+    const totalAmount = isBtn ? arg1.dataset.amount : totalAmountArg;
+
     if (!confirm(`Verify and approve "${collegeName}" (Fee: ₹${totalAmount})? This will assign the next Lot Number and add the team to all selected events.`)) {
       return;
     }
-    const resp = await fetch(`/admin/api/teams/${teamId}/verify`, { method: "POST" });
-    const data = await resp.json();
-    if (!resp.ok || !data.success) {
-      showAdminToast(data.error || "Verification failed.", true);
-      return;
+
+    const origText = isBtn ? arg1.textContent : "";
+    if (isBtn) {
+      arg1.disabled = true;
+      arg1.textContent = "Verifying...";
     }
-    alert(`Team Verified & Approved! Assigned Lot Number: ${data.lot_number}`);
-    window.location.reload();
+    try {
+      const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}/verify`, { method: "POST" });
+      let data = {};
+      try {
+        data = await resp.json();
+      } catch (_) {
+        data = { success: false, error: `Server returned status ${resp.status}. Please refresh and try again.` };
+      }
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Verification failed.", true);
+        return;
+      }
+      alert(`Team Verified & Approved! Assigned Lot Number: ${data.lot_number}`);
+      window.location.reload();
+    } catch (err) {
+      showAdminToast("Network error while verifying team. Please try again.", true);
+    } finally {
+      if (isBtn) {
+        arg1.disabled = false;
+        arg1.textContent = origText;
+      }
+    }
   };
 
-  window.rejectPendingTeam = async function (teamId, collegeName) {
+  window.rejectPendingTeam = async function (arg1, collegeNameArg) {
+    const isBtn = arg1 && arg1.dataset;
+    const teamId = isBtn ? arg1.dataset.teamId : arg1;
+    const collegeName = isBtn ? arg1.dataset.college : collegeNameArg;
+
     const reason = prompt(`Enter rejection reason for "${collegeName}" (e.g., Invalid payment receipt):`, "Payment receipt or details could not be verified.");
     if (reason === null) return;
-    const resp = await fetch(`/admin/api/teams/${teamId}/reject`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason: reason.trim() }),
-    });
-    const data = await resp.json();
-    if (!resp.ok || !data.success) {
-      showAdminToast(data.error || "Rejection failed.", true);
-      return;
+    try {
+      const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}/reject`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Rejection failed.", true);
+        return;
+      }
+      window.location.reload();
+    } catch (err) {
+      showAdminToast("Network error while rejecting team.", true);
     }
-    window.location.reload();
   };
 
-  window.deleteUnverifiedTeam = async function (teamId, email) {
+  window.deleteUnverifiedTeam = async function (arg1, emailArg) {
+    const isBtn = arg1 && arg1.dataset;
+    const teamId = isBtn ? arg1.dataset.teamId : arg1;
+    const email = isBtn ? arg1.dataset.email : emailArg;
+
     if (!confirm(`Permanently delete rejected entry for "${email}" so they can register again?`)) return;
-    const resp = await fetch(`/admin/api/teams/${teamId}`, { method: "DELETE" });
-    const data = await resp.json();
-    if (!resp.ok || !data.success) {
-      showAdminToast(data.error || "Delete failed.", true);
-      return;
+    try {
+      const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}`, { method: "DELETE" });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Delete failed.", true);
+        return;
+      }
+      window.location.reload();
+    } catch (err) {
+      showAdminToast("Network error while deleting team.", true);
     }
-    window.location.reload();
   };
 
   // Remove Approved Team (Double Confirmation Modal Flow)
@@ -161,13 +205,20 @@
     return div.innerHTML;
   }
 
-  window.openRemoveApprovedTeamModal = function (teamId, lotNo, collegeName, deptName, email) {
+  window.openRemoveApprovedTeamModal = function (arg1, lotArg, collegeArg, deptArg, emailArg) {
+    const isBtn = arg1 && arg1.dataset;
+    const teamId = isBtn ? arg1.dataset.teamId : arg1;
+    const lotNo = isBtn ? arg1.dataset.lot : lotArg;
+    const collegeName = isBtn ? arg1.dataset.college : collegeArg;
+    const deptName = isBtn ? arg1.dataset.dept : deptArg;
+    const email = isBtn ? arg1.dataset.email : emailArg;
+
     document.getElementById("removeTeamTargetId").value = teamId;
     document.getElementById("removeTeamDetailsBox").innerHTML = `
       <div><strong>Lot Number:</strong> ${escapeHtmlText(lotNo)}</div>
       <div><strong>College:</strong> ${escapeHtmlText(collegeName)}</div>
       <div><strong>Department:</strong> ${escapeHtmlText(deptName)}</div>
-      <div><strong>Team Leader Email:</strong> ${escapeHtmlText(email)}</div>
+      <div><strong>Coordinator / Team Leader Email:</strong> ${escapeHtmlText(email)}</div>
     `;
     document.getElementById("removeTeamStep1Modal").classList.add("open");
   };
@@ -481,11 +532,15 @@
   };
 
   // Delete event
-  window.deleteEvent = async function (eventId, eventName) {
+  window.deleteEvent = async function (arg1, eventNameArg) {
+    const isBtn = arg1 && arg1.dataset;
+    const eventId = isBtn ? arg1.dataset.eventId : arg1;
+    const eventName = isBtn ? arg1.dataset.eventName : eventNameArg;
+
     if (!confirm(`Delete event "${eventName}"? This will remove it from the website, registration page, and reports.`)) {
       return;
     }
-    const resp = await fetch("/admin/api/events/" + eventId, { method: "DELETE" });
+    const resp = await fetch("/admin/api/events/" + encodeURIComponent(eventId), { method: "DELETE" });
     const data = await resp.json();
     if (!resp.ok || !data.success) {
       showAdminToast(data.error || "Could not delete event.", true);
@@ -522,10 +577,13 @@
     window.location.reload();
   };
 
-  window.renameCollege = async function (id, oldName) {
+  window.renameCollege = async function (arg1, oldNameArg) {
+    const isBtn = arg1 && arg1.dataset;
+    const id = isBtn ? arg1.dataset.id : arg1;
+    const oldName = isBtn ? arg1.dataset.name : oldNameArg;
     const name = prompt("Rename college:", oldName);
     if (!name || name.trim() === oldName) return;
-    const resp = await fetch("/admin/api/colleges/" + id, {
+    const resp = await fetch("/admin/api/colleges/" + encodeURIComponent(id), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: name.trim() }),
@@ -538,9 +596,12 @@
     window.location.reload();
   };
 
-  window.deleteCollege = async function (id, name) {
+  window.deleteCollege = async function (arg1, nameArg) {
+    const isBtn = arg1 && arg1.dataset;
+    const id = isBtn ? arg1.dataset.id : arg1;
+    const name = isBtn ? arg1.dataset.name : nameArg;
     if (!confirm(`Delete college "${name}" and all its departments?`)) return;
-    const resp = await fetch("/admin/api/colleges/" + id, { method: "DELETE" });
+    const resp = await fetch("/admin/api/colleges/" + encodeURIComponent(id), { method: "DELETE" });
     const data = await resp.json();
     if (!data.success) {
       showAdminToast(data.error, true);
@@ -566,10 +627,13 @@
     window.location.reload();
   };
 
-  window.renameDepartment = async function (id, oldName) {
+  window.renameDepartment = async function (arg1, oldNameArg) {
+    const isBtn = arg1 && arg1.dataset;
+    const id = isBtn ? arg1.dataset.id : arg1;
+    const oldName = isBtn ? arg1.dataset.name : oldNameArg;
     const name = prompt("Rename department:", oldName);
     if (!name || name.trim() === oldName) return;
-    const resp = await fetch("/admin/api/departments/" + id, {
+    const resp = await fetch("/admin/api/departments/" + encodeURIComponent(id), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: name.trim() }),
@@ -582,9 +646,12 @@
     window.location.reload();
   };
 
-  window.deleteDepartment = async function (id, name) {
+  window.deleteDepartment = async function (arg1, nameArg) {
+    const isBtn = arg1 && arg1.dataset;
+    const id = isBtn ? arg1.dataset.id : arg1;
+    const name = isBtn ? arg1.dataset.name : nameArg;
     if (!confirm(`Delete department "${name}"?`)) return;
-    const resp = await fetch("/admin/api/departments/" + id, { method: "DELETE" });
+    const resp = await fetch("/admin/api/departments/" + encodeURIComponent(id), { method: "DELETE" });
     const data = await resp.json();
     if (!data.success) {
       showAdminToast(data.error, true);

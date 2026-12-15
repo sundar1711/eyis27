@@ -1234,11 +1234,15 @@ def admin_verify_team(team_id):
                 ), 409
 
             cur.execute(
-                "SELECT COALESCE(MAX(lot_number), %s) AS max_lot FROM teams WHERE lot_number IS NOT NULL FOR UPDATE",
-                (Config.STARTING_LOT_NUMBER - 1,),
+                "SELECT lot_number FROM teams WHERE lot_number IS NOT NULL ORDER BY lot_number DESC LIMIT 1 FOR UPDATE"
             )
-            max_lot = cur.fetchone()["max_lot"]
-            lot_number = max(Config.STARTING_LOT_NUMBER, int(max_lot) + 1)
+            top_row = cur.fetchone()
+            max_lot = (
+                int(top_row["lot_number"])
+                if top_row and top_row["lot_number"] is not None
+                else (Config.STARTING_LOT_NUMBER - 1)
+            )
+            lot_number = max(Config.STARTING_LOT_NUMBER, max_lot + 1)
 
             cur.execute(
                 """
