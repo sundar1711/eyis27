@@ -298,11 +298,11 @@
 
     const email = leaderEmailInput.value.trim().toLowerCase();
     if (!email || !EMAIL_REGEX.test(email)) {
-      showError("Please enter a valid Team Leader Email Address.");
+      showError("Please enter a valid Coordinator / Team Leader Email Address.");
       return null;
     }
     if (emailAlreadyRegistered) {
-      showError("This Team Leader email has already been registered. Only one registration per email is permitted.");
+      showError("This Coordinator / Team Leader email has already been registered. Only one registration per email is permitted.");
       return null;
     }
 
@@ -431,7 +431,7 @@
         emailAlreadyRegistered = true;
         emailFeedback.textContent = "This email is already registered. Only one registration per email is permitted.";
         emailFeedback.style.display = "block";
-        showError("This Team Leader email has already been registered. Only one registration per email is permitted.");
+        showError("This Coordinator / Team Leader email has already been registered. Only one registration per email is permitted.");
         return;
       }
       if (payload.isOtherCollege) {
@@ -460,9 +460,9 @@
       <div style="display: grid; gap: 8px; margin-bottom: 14px; background: rgba(15,23,42,0.75); padding: 14px; border-radius: 10px; border: 1px solid rgba(59,130,246,0.25);">
         <div><strong>College:</strong> ${escapeHtml(payload.collegeName)}</div>
         <div><strong>Department:</strong> ${escapeHtml(payload.deptName)}</div>
-        <div><strong>Team Leader Email:</strong> ${escapeHtml(payload.email)}</div>
+        <div><strong>Coordinator / Team Leader Email:</strong> ${escapeHtml(payload.email)}</div>
         <div><strong>Total Participants:</strong> ${payload.feeInfo.count} (${escapeHtml(payload.feeInfo.names.join(", "))})</div>
-        <div><strong>Total Registration Fee:</strong> ₹${payload.feeInfo.total}</div>
+        <div><strong>Total Registration Fee (Incl. of Taxes):</strong> ₹${payload.feeInfo.total}</div>
         <div><strong>Payment Receipt:</strong> ${escapeHtml(payload.receiptFile.name)}</div>
         ${payload.pptFile ? `<div><strong>Paper Presentation File:</strong> ${escapeHtml(payload.pptFile.name)}</div>` : ""}
       </div>

@@ -221,8 +221,10 @@
 
   // Save global settings
   window.saveGlobalSettings = async function () {
+    const waEl = document.getElementById("settingWhatsappGroupLink");
     const payload = {
       event_date: document.getElementById("settingEventDate").value,
+      whatsapp_group_link: waEl ? waEl.value.trim() : "",
       overall_rules: document.getElementById("settingOverallRules").value,
       payment_instructions: document.getElementById("settingPaymentInstructions").value,
     };
@@ -631,6 +633,32 @@
     const ok = await window.saveWinners(true);
     if (!ok) return;
     window.location.href = "/admin/certificates/download-zip?team_id=" + encodeURIComponent(sel.value);
+  };
+
+  window.downloadWinnersListPdf = async function () {
+    const ok = await window.saveWinners(true);
+    if (!ok) return;
+    window.location.href = "/admin/reports/winners-pdf";
+  };
+
+  window.downloadParticipationsListPdf = async function () {
+    const ok = await window.saveWinners(true);
+    if (!ok) return;
+    window.location.href = "/admin/reports/participations-pdf";
+  };
+
+  window.copyFeedbackShareUrl = async function () {
+    const inp = document.getElementById("shareFeedbackUrlInput");
+    if (!inp) return;
+    const url = inp.value;
+    try {
+      await navigator.clipboard.writeText(url);
+      showAdminToast("Feedback URL copied to clipboard: " + url, false);
+    } catch (_) {
+      inp.select();
+      document.execCommand("copy");
+      showAdminToast("Feedback URL copied: " + url, false);
+    }
   };
 
   // Auto-sync SMTP Port <-> Security Mode so 465 always pairs with SSL and 587 with STARTTLS

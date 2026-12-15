@@ -1,5 +1,5 @@
-# EYIS'27 — Inter-Collegiate Symposium Web Application
-**Department of Information Technology | VHNSN College (Autonomous), Virudhunagar – 626001**
+# EYIS'2k27 — State Level Inter-Collegiate Meet Web Application
+**Department of Information Technology | Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar – 626001**
 
 ## Tech Stack
 - **Frontend:** HTML5, CSS3 (Midnight Black `#030407`, Pure Black `#000000`, Electric Cobalt Blue `#1558C9` with GPU-composited fluid animation), Vanilla JavaScript

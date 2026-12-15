@@ -247,10 +247,169 @@ main {
   letter-spacing: 0.02em;
 }
 
-/* Landing Hero */
+/* Landing Hero 3-column stage (IT Dept Logo left, Welcome center, EYIS Logo right) */
 .hero-section {
-  padding: 48px 0 32px;
+  padding: 40px 0 28px;
   text-align: center;
+}
+
+.hero-stage {
+  display: grid;
+  grid-template-columns: minmax(150px, 210px) 1fr minmax(170px, 230px);
+  align-items: center;
+  justify-items: center;
+  gap: 24px;
+}
+
+.hero-center-col {
+  text-align: center;
+  min-width: 0;
+}
+
+.hero-logo-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.hero-emblem-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, #ffffff 0%, #f1f6ff 100%);
+  border: 2px solid rgba(59, 130, 246, 0.5);
+  box-shadow: 0 12px 34px rgba(21, 88, 201, 0.35), 0 0 24px rgba(255, 255, 255, 0.08);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.hero-emblem-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 40px rgba(21, 88, 201, 0.5), 0 0 28px rgba(147, 197, 253, 0.2);
+}
+
+.hero-emblem-it {
+  width: 176px;
+  height: 176px;
+  border-radius: 50%;
+  padding: 10px;
+}
+
+.hero-emblem-it img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 50%;
+  display: block;
+}
+
+.hero-emblem-eyis {
+  width: 210px;
+  height: 138px;
+  border-radius: 22px;
+  padding: 10px 14px;
+}
+
+.hero-emblem-eyis img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.hero-emblem-caption {
+  margin-top: 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #9ec2ff;
+}
+
+/* EYIS Sub-brand strip shown across inner pages */
+.eyis-brand-bar {
+  background: rgba(8, 13, 28, 0.88);
+  border-bottom: 1px solid rgba(59, 130, 246, 0.22);
+  padding: 8px 20px;
+}
+
+.eyis-brand-bar-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.eyis-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+  color: #f4f7ff;
+}
+
+.eyis-inline-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 4px 8px;
+  border: 1px solid rgba(59, 130, 246, 0.45);
+  box-shadow: 0 2px 10px rgba(21, 88, 201, 0.25);
+}
+
+.eyis-inline-logo {
+  height: 34px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+
+/* WhatsApp Action Button */
+.btn-whatsapp {
+  background: linear-gradient(135deg, #16a34a 0%, #22c55e 100%);
+  color: #ffffff;
+  border-color: rgba(134, 239, 172, 0.45);
+  box-shadow: 0 8px 22px rgba(22, 163, 74, 0.4);
+}
+
+.btn-whatsapp:hover {
+  background: linear-gradient(135deg, #15803d 0%, #16a34a 100%);
+  box-shadow: 0 10px 28px rgba(22, 163, 74, 0.58);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 900px) {
+  .hero-stage {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .hero-center-col {
+    order: 2;
+  }
+
+  .hero-logo-left {
+    order: 1;
+  }
+
+  .hero-logo-right {
+    order: 3;
+  }
+
+  .hero-emblem-it {
+    width: 136px;
+    height: 136px;
+  }
+
+  .hero-emblem-eyis {
+    width: 186px;
+    height: 120px;
+  }
 }
 
 .hero-badge {

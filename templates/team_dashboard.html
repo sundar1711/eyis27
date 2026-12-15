@@ -2,9 +2,9 @@
 
 {% block title %}
   {% if team.verification_status == 'APPROVED' %}
-    Lot #{{ team.lot_number }} Team Dashboard — EYIS'27
+    Lot #{{ team.lot_number }} Team Dashboard — EYIS'2k27
   {% else %}
-    Verification Status — EYIS'27
+    Verification Status — EYIS'2k27
   {% endif %}
 {% endblock %}
 
@@ -61,8 +61,8 @@
       <div style="display: grid; gap: 6px; font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 12px;">
         <div><strong>College:</strong> {{ team.college_name }}</div>
         <div><strong>Department:</strong> {{ team.department_name }}</div>
-        <div><strong>Team Leader Email:</strong> {{ team.leader_email }}</div>
-        <div><strong>Total Participants:</strong> {{ team.unique_participant_count }} &middot; <strong>Declared Fee:</strong> ₹{{ team.total_amount }}</div>
+        <div><strong>Coordinator / Team Leader Email:</strong> {{ team.leader_email }}</div>
+        <div><strong>Total Participants:</strong> {{ team.unique_participant_count }} &middot; <strong>Declared Fee (Incl. of Taxes):</strong> ₹{{ team.total_amount }}</div>
         <div>
           <strong>Payment Receipt:</strong> {{ team.payment_receipt_original_name }}
           {% if team.ppt_original_name %}
@@ -89,7 +89,7 @@
       Reason: <strong>{{ team.rejection_reason or 'Submitted details or payment receipt could not be verified.' }}</strong>
     </p>
     <p style="margin: 0; color: var(--text-secondary); font-size: 0.92rem;">
-      Please contact the symposium Verification Desk / Admin with your Team Leader Email (<strong>{{ team.leader_email }}</strong>) to resolve this issue.
+      Please contact the symposium Verification Desk / Admin with your Coordinator / Team Leader Email (<strong>{{ team.leader_email }}</strong>) to resolve this issue.
     </p>
   </div>
 
@@ -103,6 +103,50 @@
     <div style="font-size: 0.92rem;">
       Please note your Lot Number (<strong>{{ team.lot_number }}</strong>) for event check-in. You can log in anytime using <strong>{{ team.leader_email }}</strong> to review updated rules, venues, and timings.
     </div>
+  </div>
+  {% endif %}
+
+  {% if whatsapp_group_link %}
+  <!-- EVENT WHATSAPP GROUP CARD -->
+  <div class="card" style="margin-bottom: 20px; border-color: rgba(34, 197, 94, 0.45); background: linear-gradient(135deg, rgba(22, 163, 74, 0.14) 0%, rgba(10, 14, 24, 0.94) 100%);">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;">
+      <div style="flex: 1 1 300px;">
+        <div style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #86efac; margin-bottom: 4px;">
+          Lot #{{ team.lot_number }} Allotted &middot; Official Event Communication
+        </div>
+        <div style="color: #e2ecff; font-size: 0.94rem;">
+          The Team Leader / Team Coordinator is kindly requested to join the official EYIS'2k27 Event WhatsApp Group for important updates, schedule announcements, and information sharing.
+        </div>
+      </div>
+      <a
+        href="{{ whatsapp_group_link }}"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn btn-whatsapp"
+      >
+        <svg width="20" height="20" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+          <path d="M16.01 3.2c-7.07 0-12.8 5.73-12.8 12.8 0 2.26.59 4.47 1.71 6.41L3.1 29l6.77-1.78a12.76 12.76 0 0 0 6.14 1.56h.01c7.07 0 12.8-5.73 12.8-12.8 0-3.42-1.33-6.64-3.75-9.05A12.71 12.71 0 0 0 16.01 3.2zm7.46 18.18c-.31.88-1.82 1.68-2.53 1.78-.65.1-1.47.14-2.37-.15-.55-.17-1.26-.41-2.16-.8-3.8-1.64-6.28-5.46-6.47-5.72-.19-.25-1.54-2.05-1.54-3.91 0-1.86.97-2.77 1.32-3.15.35-.38.76-.48 1.01-.48.25 0 .51.01.73.01.23 0 .55-.09.86.66.31.76 1.07 2.62 1.16 2.81.1.19.16.41.03.66-.13.25-.19.41-.38.63-.19.22-.4.49-.57.66-.19.19-.39.39-.17.77.22.38.98 1.62 2.11 2.62 1.45 1.29 2.67 1.69 3.05 1.88.38.19.6.16.82-.1.22-.25.95-1.11 1.2-1.49.25-.38.5-.31.85-.19.35.13 2.21 1.04 2.59 1.23.38.19.63.28.72.44.1.16.1.92-.21 1.8z"/>
+        </svg>
+        Join WhatsApp Group
+      </a>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- FEEDBACK STATUS NOTIFICATION -->
+  {% if not feedback_enabled %}
+  <div class="alert alert-info" style="margin-bottom: 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+    <div>
+      <strong>Event Feedback Notice:</strong> The feedback option will be enabled after the completion of all events. Teams are requested to submit their feedback once all events conclude.
+    </div>
+    <span class="event-badge">Opens After Events</span>
+  </div>
+  {% else %}
+  <div class="alert alert-success" style="margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+    <div>
+      <strong>Event Feedback Now Open!</strong> All events have concluded &mdash; you are requested to fill out your event feedback below or via the dedicated feedback page.
+    </div>
+    <a href="{{ url_for('public_feedback_page') }}" class="btn btn-primary btn-sm">Open Dedicated Feedback Page</a>
   </div>
   {% endif %}
 
@@ -202,7 +246,7 @@
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px;">
       <h3 class="card-title" style="margin: 0;">Confirmed Events &amp; Participants</h3>
       <span class="event-badge">
-        Total Participants: {{ team.unique_participant_count }} &middot; Fee Paid: ₹{{ team.total_amount }}
+        Total Participants: {{ team.unique_participant_count }} &middot; Fee Paid (Incl. of Taxes): ₹{{ team.total_amount }}
       </span>
     </div>
 
@@ -283,9 +327,81 @@
   </div>
   {% endif %}
 </div>
+
+{% if team.verification_status == 'APPROVED' and whatsapp_group_link %}
+<!-- WhatsApp Group Join Popup after Lot Allotment -->
+<div class="modal-backdrop" id="whatsappGroupModal" role="dialog" aria-modal="true" aria-labelledby="waModalTitle">
+  <div class="modal-dialog" style="max-width: 520px; text-align: center; border-color: rgba(34, 197, 94, 0.55);">
+    <div class="modal-header" style="justify-content: center; position: relative;">
+      <h3 class="modal-title" id="waModalTitle" style="color: #86efac;">Lot #{{ team.lot_number }} Allotted &mdash; Join WhatsApp Group</h3>
+      <button type="button" class="modal-close" id="closeWaModalBtn" aria-label="Close" style="position: absolute; right: 0;">&times;</button>
+    </div>
+    <div style="margin: 6px 0 14px; display: inline-flex; align-items: center; justify-content: center; width: 60px; height: 60px; border-radius: 50%; background: rgba(34, 197, 94, 0.16); border: 1px solid rgba(34, 197, 94, 0.45); color: #22c55e;">
+      <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+        <path d="M16.01 3.2c-7.07 0-12.8 5.73-12.8 12.8 0 2.26.59 4.47 1.71 6.41L3.1 29l6.77-1.78a12.76 12.76 0 0 0 6.14 1.56h.01c7.07 0 12.8-5.73 12.8-12.8 0-3.42-1.33-6.64-3.75-9.05A12.71 12.71 0 0 0 16.01 3.2zm7.46 18.18c-.31.88-1.82 1.68-2.53 1.78-.65.1-1.47.14-2.37-.15-.55-.17-1.26-.41-2.16-.8-3.8-1.64-6.28-5.46-6.47-5.72-.19-.25-1.54-2.05-1.54-3.91 0-1.86.97-2.77 1.32-3.15.35-.38.76-.48 1.01-.48.25 0 .51.01.73.01.23 0 .55-.09.86.66.31.76 1.07 2.62 1.16 2.81.1.19.16.41.03.66-.13.25-.19.41-.38.63-.19.22-.4.49-.57.66-.19.19-.39.39-.17.77.22.38.98 1.62 2.11 2.62 1.45 1.29 2.67 1.69 3.05 1.88.38.19.6.16.82-.1.22-.25.95-1.11 1.2-1.49.25-.38.5-.31.85-.19.35.13 2.21 1.04 2.59 1.23.38.19.63.28.72.44.1.16.1.92-.21 1.8z"/>
+      </svg>
+    </div>
+    <p style="margin: 0 0 12px; color: #e2ecff; font-size: 0.98rem; line-height: 1.6;">
+      Congratulations! Your team has been allotted <strong>Lot Number {{ team.lot_number }}</strong>.
+    </p>
+    <p style="margin: 0 0 18px; color: var(--text-secondary); font-size: 0.93rem; line-height: 1.6;">
+      The <strong>Team Leader / Team Coordinator</strong> is kindly requested to join the official <strong>EYIS'2k27 Event WhatsApp Group</strong> for important updates, schedule announcements, and information sharing.
+    </p>
+    <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;">
+      <a
+        href="{{ whatsapp_group_link }}"
+        target="_blank"
+        rel="noopener noreferrer"
+        id="waJoinBtn"
+        class="btn btn-whatsapp btn-lg"
+        style="padding: 12px 26px; font-size: 1rem;"
+      >
+        <svg width="20" height="20" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+          <path d="M16.01 3.2c-7.07 0-12.8 5.73-12.8 12.8 0 2.26.59 4.47 1.71 6.41L3.1 29l6.77-1.78a12.76 12.76 0 0 0 6.14 1.56h.01c7.07 0 12.8-5.73 12.8-12.8 0-3.42-1.33-6.64-3.75-9.05A12.71 12.71 0 0 0 16.01 3.2zm7.46 18.18c-.31.88-1.82 1.68-2.53 1.78-.65.1-1.47.14-2.37-.15-.55-.17-1.26-.41-2.16-.8-3.8-1.64-6.28-5.46-6.47-5.72-.19-.25-1.54-2.05-1.54-3.91 0-1.86.97-2.77 1.32-3.15.35-.38.76-.48 1.01-.48.25 0 .51.01.73.01.23 0 .55-.09.86.66.31.76 1.07 2.62 1.16 2.81.1.19.16.41.03.66-.13.25-.19.41-.38.63-.19.22-.4.49-.57.66-.19.19-.39.39-.17.77.22.38.98 1.62 2.11 2.62 1.45 1.29 2.67 1.69 3.05 1.88.38.19.6.16.82-.1.22-.25.95-1.11 1.2-1.49.25-.38.5-.31.85-.19.35.13 2.21 1.04 2.59 1.23.38.19.63.28.72.44.1.16.1.92-.21 1.8z"/>
+        </svg>
+        Join WhatsApp Group
+      </a>
+      <button type="button" class="btn btn-secondary" id="dismissWaModalBtn">Later</button>
+    </div>
+  </div>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
+{% if team.verification_status == 'APPROVED' and whatsapp_group_link %}
+<script>
+  (function () {
+    const waModal = document.getElementById("whatsappGroupModal");
+    if (!waModal) return;
+    const storageKey = "eyis2k27_wa_prompted_{{ team.id }}_{{ team.lot_number }}";
+    const closeBtn = document.getElementById("closeWaModalBtn");
+    const dismissBtn = document.getElementById("dismissWaModalBtn");
+    const joinBtn = document.getElementById("waJoinBtn");
+
+    function closeWaModal() {
+      waModal.classList.remove("open");
+      try { localStorage.setItem(storageKey, "1"); } catch (_) {}
+    }
+
+    let alreadyPrompted = false;
+    try { alreadyPrompted = localStorage.getItem(storageKey) === "1"; } catch (_) {}
+    if (!alreadyPrompted) {
+      waModal.classList.add("open");
+    }
+
+    if (closeBtn) closeBtn.addEventListener("click", closeWaModal);
+    if (dismissBtn) dismissBtn.addEventListener("click", closeWaModal);
+    if (joinBtn) joinBtn.addEventListener("click", function () {
+      try { localStorage.setItem(storageKey, "1"); } catch (_) {}
+      setTimeout(closeWaModal, 300);
+    });
+    waModal.addEventListener("click", function (e) {
+      if (e.target === waModal) closeWaModal();
+    });
+  })();
+</script>
+{% endif %}
 {% if team.verification_status == 'PENDING' %}
 <script>
   (function () {

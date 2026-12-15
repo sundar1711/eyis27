@@ -1,24 +1,24 @@
 {% extends "base.html" %}
 
-{% block title %}Team Login — EYIS'27 | VHNSN College{% endblock %}
+{% block title %}Team Login — EYIS'2k27 | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
 
 {% block content %}
 <div style="max-width: 480px; margin: 42px auto 56px;">
   <div class="card">
     <h2 class="card-title" style="font-size: 1.45rem;">Team Login</h2>
     <p style="margin: -6px 0 18px; color: var(--text-secondary); font-size: 0.92rem;">
-      Enter the registered <strong>Team Leader Email Address</strong> to view your Lot Number, registered participants, updated event rules, venues, timings, and coordinator details.
+      Enter the registered <strong>Coordinator / Team Leader Email Address</strong> to view your Lot Number, registered participants, updated event rules, venues, timings, and coordinator details.
     </p>
 
     <form method="POST" action="{{ url_for('team_login') }}">
       <div class="form-group">
-        <label class="form-label" for="email">Team Leader Email</label>
+        <label class="form-label" for="email">Coordinator / Team Leader Email</label>
         <input
           type="email"
           id="email"
           name="email"
           class="form-control"
-          placeholder="teamleader@example.com"
+          placeholder="coordinator@example.com"
           required
           autofocus
         />

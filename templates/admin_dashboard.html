@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}Admin Panel — EYIS'27 | VHNSN College{% endblock %}
+{% block title %}Admin Panel — EYIS'2k27 | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
 
 {% block sub_topbar %}
 <div class="team-topbar">
   <div class="team-topbar-inner">
     <div class="team-identity">
       <span class="lot-pill">Admin Panel</span>
-      <span style="font-size: 0.92rem; color: #dbeafe;">EYIS'27 — Department Of Information Technology</span>
+      <span style="font-size: 0.92rem; color: #dbeafe;">EYIS'2k27 — Department Of Information Technology</span>
     </div>
     <div style="display: flex; gap: 10px;">
       <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">Public Home</a>
@@ -437,6 +437,17 @@
           <label class="form-label" for="settingEventDate">Symposium Date (Shown on Certificates)</label>
           <input type="text" id="settingEventDate" class="form-control" value="{{ settings.get('event_date', '') }}" />
         </div>
+        <div class="form-group">
+          <label class="form-label" for="settingWhatsappGroupLink">Event WhatsApp Group Invite Link (Shown After Lot Allotment)</label>
+          <input
+            type="url"
+            id="settingWhatsappGroupLink"
+            class="form-control"
+            value="{{ settings.get('whatsapp_group_link', '') }}"
+            placeholder="https://chat.whatsapp.com/..."
+          />
+          <span class="form-hint">Approved teams see a popup with a WhatsApp Join button to join this group for information sharing.</span>
+        </div>
       </div>
       <div class="form-group">
         <label class="form-label" for="settingOverallRules">Overall Rules (Displayed on Front Landing Page)</label>
@@ -666,7 +677,7 @@
           </select>
         </div>
         <div style="display: flex; gap: 8px; margin-bottom: 16px;">
-          <input type="text" id="newDeptName" class="form-control" placeholder="Add department for selected college" />
+          <input type="text" id="newDeptName" class="form-control" placeholder="Add department (e.g., B.Sc. Information Technology, BCA, B.Sc. Computer Science)" />
           <button type="button" class="btn btn-primary btn-sm" onclick="addDepartment()">Add</button>
         </div>
         <div id="departmentsList" style="display: grid; gap: 8px;">
@@ -700,6 +711,12 @@
             Download All PPTs (ZIP)
           </a>
           {% endif %}
+          <a href="{{ url_for('admin_export_winners_pdf') }}" class="btn btn-secondary">
+            Winners List (Event-Wise PDF)
+          </a>
+          <a href="{{ url_for('admin_export_participations_pdf') }}" class="btn btn-secondary">
+            Participations List (Team-Wise PDF)
+          </a>
           <a href="{{ url_for('admin_export_event_pdf', event_id='all') }}" class="btn btn-primary">
             Download All Events B&amp;W PDF
           </a>
@@ -797,6 +814,12 @@
           {% endif %}
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+          <button type="button" class="btn btn-secondary" onclick="downloadWinnersListPdf()">
+            Download Winners List (Event-Wise PDF)
+          </button>
+          <button type="button" class="btn btn-secondary" onclick="downloadParticipationsListPdf()">
+            Download Participations List (Team-Wise PDF)
+          </button>
           <button type="button" class="btn btn-secondary" onclick="saveWinners()">Save Winners Selection</button>
           <button type="button" class="btn btn-primary" onclick="openPublishStep1()">Publish &amp; Email Certificates + Receipts</button>
         </div>
@@ -847,7 +870,7 @@
         </div>
         <div class="form-group">
           <label class="form-label">Sender Display Name</label>
-          <input type="text" id="smtpFromName" class="form-control" value="{{ settings.get('smtp_from_name', '') }}" placeholder="EYIS'27 - Department Of Information Technology, VHNSN College" />
+          <input type="text" id="smtpFromName" class="form-control" value="{{ settings.get('smtp_from_name', '') }}" placeholder="EYIS'2k27 - Department Of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College" />
         </div>
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
@@ -927,6 +950,28 @@
           >
             {{ 'Disable Team Feedback' if feedback_enabled else 'Allow Team Feedback' }}
           </button>
+        </div>
+      </div>
+      <div style="margin-top: 16px; padding: 12px 14px; border-radius: 10px; background: rgba(6,10,20,0.85); border: 1px solid var(--border-subtle); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+        <div style="flex: 1 1 280px;">
+          <div style="font-size: 0.78rem; font-weight: 700; color: #9ec2ff; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px;">
+            Shareable Feedback URL (Standalone Endpoint)
+          </div>
+          <input
+            type="text"
+            id="shareFeedbackUrlInput"
+            class="form-control"
+            style="padding: 7px 10px; font-size: 0.86rem;"
+            value="{{ url_for('public_feedback_page', _external=True) }}"
+            readonly
+          />
+          <span class="form-hint" style="margin-top: 4px;">
+            Non-logged-in devices opening this link will be asked for their Lot Number; logged-in devices go directly to the feedback form.
+          </span>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="copyFeedbackShareUrl()">Copy Feedback URL</button>
+          <a href="{{ url_for('public_feedback_page') }}" target="_blank" class="btn btn-primary btn-sm">Open Feedback Page</a>
         </div>
       </div>
     </div>

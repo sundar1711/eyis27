@@ -1,24 +1,50 @@
 {% extends "base.html" %}
 
+{% block eyis_brand_bar %}{% endblock %}
+
 {% block content %}
 <section class="hero-section">
-  <span class="hero-badge">Inter-Collegiate Technical Symposium</span>
-  <h2 class="event-hero-title">EYIS'27</h2>
-  <p class="event-hero-sub">An Inter-Collegiate Meet</p>
+  <div class="hero-stage">
+    <div class="hero-logo-slot hero-logo-left">
+      <div class="hero-emblem-card hero-emblem-it">
+        <img
+          src="{{ url_for('static', filename='images/it_dept_logo.png') }}"
+          alt="Department of Information Technology Logo"
+        />
+      </div>
+      <span class="hero-emblem-caption">Dept. of IT</span>
+    </div>
 
-  <div class="hero-actions">
-    <button type="button" id="openRegisterNoticeBtn" class="btn btn-primary btn-lg">
-      Register Your Team
-    </button>
-    {% if logged_in_team %}
-      <a href="{{ url_for('team_dashboard') }}" class="btn btn-secondary btn-lg">
-        My Team Dashboard
-      </a>
-    {% else %}
-      <a href="{{ url_for('team_login') }}" class="btn btn-secondary btn-lg">
-        Team Login
-      </a>
-    {% endif %}
+    <div class="hero-center-col">
+      <span class="hero-badge">State Level Technical Symposium</span>
+      <h2 class="event-hero-title">EYIS'2k27</h2>
+      <p class="event-hero-sub">State Level Inter-Collegiate Meet</p>
+
+      <div class="hero-actions">
+        <button type="button" id="openRegisterNoticeBtn" class="btn btn-primary btn-lg">
+          Register Your Team
+        </button>
+        {% if logged_in_team %}
+          <a href="{{ url_for('team_dashboard') }}" class="btn btn-secondary btn-lg">
+            My Team Dashboard
+          </a>
+        {% else %}
+          <a href="{{ url_for('team_login') }}" class="btn btn-secondary btn-lg">
+            Team Login
+          </a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="hero-logo-slot hero-logo-right">
+      <div class="hero-emblem-card hero-emblem-eyis">
+        <img
+          src="{{ url_for('static', filename='images/eyis_logo.png') }}"
+          alt="EYIS'2k27 Logo"
+        />
+      </div>
+      <span class="hero-emblem-caption">EYIS'2k27</span>
+    </div>
   </div>
 </section>
 
@@ -54,7 +80,7 @@
       <strong>Please read carefully before proceeding:</strong>
     </div>
     <p style="margin: 0 0 10px; color: #dbe7ff;">
-      Only <strong>one-time registration</strong> is permitted for each team, and each Team Leader email address can be registered only once.
+      Only <strong>one-time registration</strong> is permitted for each team, and each Coordinator / Team Leader email address can be registered only once.
     </p>
     <p style="margin: 0 0 10px; color: #b7c8e8;">
       Each participant is allowed to participate in <strong>only ONE event</strong> (the same name cannot be entered across multiple events). Please ensure that all participant names (letters only), college/department selections, payment receipt, and the Paper Presentation file (<code>.ppt</code> / <code>.pptx</code> / <code>.pdf</code>, if participating) are ready before proceeding.

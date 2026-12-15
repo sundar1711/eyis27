@@ -119,7 +119,7 @@ def generate_staff_event_report_pdf(events_with_rows):
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS'27 Event Attendance Report",
+        title="EYIS'2k27 Event Attendance Report",
     )
     st = _bw_styles()
     story = []
@@ -131,9 +131,9 @@ def generate_staff_event_report_pdf(events_with_rows):
         ev = item["event"]
         rows = item["rows"]
 
-        story.append(Paragraph("VHNSN COLLEGE (AUTONOMOUS), VIRUDHUNAGAR – 626001", st["college"]))
+        story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
         story.append(Paragraph("Department Of Information Technology", st["dept"]))
-        story.append(Paragraph("EYIS'27 — AN INTER-COLLEGIATE MEET | EVENT PARTICIPANTS &amp; SIGNATURE SHEET", st["sub"]))
+        story.append(Paragraph("EYIS'2k27 — STATE LEVEL INTER-COLLEGIATE MEET | EVENT PARTICIPANTS &amp; SIGNATURE SHEET", st["sub"]))
         story.append(Spacer(1, 10))
 
         coord_display = (ev.get("coordinator_name") or "").strip()
@@ -300,7 +300,7 @@ def generate_team_verification_pdf(teams_data):
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS'27 Team Verification Sheet",
+        title="EYIS'2k27 Team Verification Sheet",
     )
     st = _bw_styles()
     story = []
@@ -309,15 +309,15 @@ def generate_team_verification_pdf(teams_data):
         if idx > 0:
             story.append(PageBreak())
 
-        story.append(Paragraph("VHNSN COLLEGE (AUTONOMOUS), VIRUDHUNAGAR – 626001", st["college"]))
+        story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
         story.append(Paragraph("Department Of Information Technology", st["dept"]))
-        story.append(Paragraph("EYIS'27 — TEAM REGISTRATION VERIFICATION SHEET", st["sub"]))
+        story.append(Paragraph("EYIS'2k27 — STATE LEVEL INTER-COLLEGIATE MEET | TEAM VERIFICATION SHEET", st["sub"]))
         story.append(Spacer(1, 10))
 
         info_rows = [
             [
                 Paragraph(f"<b>Lot Number:</b> {team.get('lot_number') or 'PENDING'}", st["meta"]),
-                Paragraph(f"<b>Team Leader Email:</b> {_esc(team['leader_email'])}", st["meta"]),
+                Paragraph(f"<b>Coordinator / Leader Email:</b> {_esc(team['leader_email'])}", st["meta"]),
             ],
             [
                 Paragraph(f"<b>College:</b> {_esc(team['college_name'])}", st["meta"]),
@@ -325,7 +325,7 @@ def generate_team_verification_pdf(teams_data):
             ],
             [
                 Paragraph(f"<b>Total Participants:</b> {team['unique_participant_count']}", st["meta"]),
-                Paragraph(f"<b>Total Fee Paid:</b> Rs. {team['total_amount']}/-", st["meta"]),
+                Paragraph(f"<b>Total Fee Paid (Incl. Taxes):</b> Rs. {team['total_amount']}/-", st["meta"]),
             ],
         ]
         info_table = Table(info_rows, colWidths=[261.6, 261.6])
@@ -440,6 +440,207 @@ def generate_team_verification_pdf(teams_data):
     return buffer
 
 
+def generate_winners_list_pdf(events_with_winners):
+    """
+    Generates an event-wise Winners List PDF containing Place, Lot No., Participant Name(s),
+    College Name, and Department Name.
+    """
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=32,
+        bottomMargin=32,
+        title="EYIS'2k27 Event-Wise Winners List",
+    )
+    st = _bw_styles()
+    story = []
+
+    story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
+    story.append(Paragraph("Department Of Information Technology", st["dept"]))
+    story.append(Paragraph("EYIS'2k27 — STATE LEVEL INTER-COLLEGIATE MEET | EVENT-WISE WINNERS LIST", st["sub"]))
+    story.append(Spacer(1, 12))
+
+    rank_labels = {1: "1st Place", 2: "2nd Place", 3: "3rd Place"}
+
+    for idx, item in enumerate(events_with_winners):
+        ev = item["event"]
+        winners = item["winners"]
+        if idx > 0:
+            story.append(Spacer(1, 12))
+
+        story.append(Paragraph(f"<b>Event: {_esc(ev.get('name'))}</b>", st["meta"]))
+        story.append(Spacer(1, 4))
+
+        table_data = [
+            [
+                Paragraph("<b>Place</b>", st["cell_bold_center"]),
+                Paragraph("<b>Lot No.</b>", st["cell_bold_center"]),
+                Paragraph("<b>Participant Name(s)</b>", st["cell_bold_center"]),
+                Paragraph("<b>College Name</b>", st["cell_bold_center"]),
+                Paragraph("<b>Department</b>", st["cell_bold_center"]),
+            ]
+        ]
+
+        if not winners:
+            table_data.append(
+                [
+                    Paragraph("—", st["cell_center"]),
+                    Paragraph("—", st["cell_center"]),
+                    Paragraph("No winners selected for this event yet.", st["cell"]),
+                    Paragraph("", st["cell"]),
+                    Paragraph("", st["cell"]),
+                ]
+            )
+        else:
+            for w in winners:
+                names_html = "<br/>".join(_esc(n) for n in w["participants"])
+                table_data.append(
+                    [
+                        Paragraph(f"<b>{rank_labels.get(w['winner_rank'], str(w['winner_rank']))}</b>", st["cell_center"]),
+                        Paragraph(str(w["lot_number"]), st["cell_bold_center"]),
+                        Paragraph(names_html, st["cell"]),
+                        Paragraph(_esc(w["college_name"]), st["cell"]),
+                        Paragraph(_esc(w["department_name"]), st["cell"]),
+                    ]
+                )
+
+        # Total available width: 523.2 pt
+        t = Table(table_data, colWidths=[62, 52, 148, 155, 106.2], repeatRows=1)
+        t.setStyle(
+            TableStyle(
+                [
+                    ("BOX", (0, 0), (-1, -1), 1.0, colors.black),
+                    ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ]
+            )
+        )
+        story.append(t)
+
+    doc.build(story)
+    buffer.seek(0)
+    return buffer
+
+
+def generate_team_participations_pdf(teams_with_participations):
+    """
+    Generates a separate Team-Wise Participations List PDF (non-winning participants eligible for
+    Participation Certificates), grouped by Team / Lot Number.
+    """
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=32,
+        bottomMargin=32,
+        title="EYIS'2k27 Team-Wise Participations List",
+    )
+    st = _bw_styles()
+    story = []
+
+    story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
+    story.append(Paragraph("Department Of Information Technology", st["dept"]))
+    story.append(Paragraph("EYIS'2k27 — STATE LEVEL INTER-COLLEGIATE MEET | TEAM-WISE PARTICIPATIONS LIST", st["sub"]))
+    story.append(Spacer(1, 12))
+
+    if not teams_with_participations:
+        story.append(Paragraph("No approved teams available.", st["meta"]))
+    else:
+        for idx, team in enumerate(teams_with_participations):
+            if idx > 0:
+                story.append(Spacer(1, 12))
+
+            rows = team.get("participations", [])
+            header_table = Table(
+                [
+                    [
+                        Paragraph(f"<b>Lot No.:</b> {team.get('lot_number') or '—'}", st["meta"]),
+                        Paragraph(f"<b>College:</b> {_esc(team.get('college_name'))}", st["meta"]),
+                    ],
+                    [
+                        Paragraph(f"<b>Department:</b> {_esc(team.get('department_name'))}", st["meta"]),
+                        Paragraph(f"<b>Participation Count:</b> {len(rows)}", st["meta"]),
+                    ],
+                ],
+                colWidths=[210, 313.2],
+            )
+            header_table.setStyle(
+                TableStyle(
+                    [
+                        ("BOX", (0, 0), (-1, -1), 0.9, colors.black),
+                        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.black),
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.Color(0.95, 0.95, 0.95)),
+                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                        ("TOPPADDING", (0, 0), (-1, -1), 4),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                    ]
+                )
+            )
+            story.append(header_table)
+
+            table_data = [
+                [
+                    Paragraph("<b>S.No</b>", st["cell_bold_center"]),
+                    Paragraph("<b>Participant Name</b>", st["cell_bold_center"]),
+                    Paragraph("<b>Event Name</b>", st["cell_bold_center"]),
+                    Paragraph("<b>Category</b>", st["cell_bold_center"]),
+                ]
+            ]
+
+            if not rows:
+                table_data.append(
+                    [
+                        Paragraph("—", st["cell_center"]),
+                        Paragraph("All participants in this team are prize winners (listed in Winners List).", st["cell"]),
+                        Paragraph("—", st["cell_center"]),
+                        Paragraph("—", st["cell_center"]),
+                    ]
+                )
+            else:
+                for p_idx, r in enumerate(rows, start=1):
+                    table_data.append(
+                        [
+                            Paragraph(str(p_idx), st["cell_center"]),
+                            Paragraph(_esc(r["participant_name"]), st["cell"]),
+                            Paragraph(_esc(r["event_name"]), st["cell"]),
+                            Paragraph("Participation", st["cell_center"]),
+                        ]
+                    )
+
+            t = Table(table_data, colWidths=[42, 200, 181.2, 100], repeatRows=1)
+            t.setStyle(
+                TableStyle(
+                    [
+                        ("BOX", (0, 0), (-1, -1), 0.9, colors.black),
+                        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.black),
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
+                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                        ("TOPPADDING", (0, 0), (-1, -1), 4),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                    ]
+                )
+            )
+            story.append(t)
+
+    doc.build(story)
+    buffer.seek(0)
+    return buffer
+
+
 def filter_certificate_registrations(registrations):
     """
     Filters registrations for certificate generation:
@@ -472,13 +673,14 @@ def generate_certificate_pdf(
     logo_path=None,
 ):
     """
-    Generates a clean, professional, college-themed certificate PDF (Landscape A4).
-    Signature lines for HOD, Principal, and President are left blank as requested.
+    Generates a clean, professional, college-themed certificate PDF (Landscape A4)
+    with IT Department watermark in the center, EYIS logo on the right, and
+    signature lines for HOD and Principal.
     """
     buffer = io.BytesIO()
     width, height = landscape(A4)  # 841.89 x 595.27 pt
     c = canvas.Canvas(buffer, pagesize=landscape(A4))
-    c.setTitle(f"EYIS'27 Certificate - {participant_name}")
+    c.setTitle(f"EYIS'2k27 Certificate - {participant_name}")
 
     # Clean off-white / ivory card surface
     c.setFillColor(colors.HexColor("#FCFDFF"))
@@ -497,12 +699,32 @@ def generate_certificate_pdf(
     c.setLineWidth(0.9)
     c.rect(34, 34, width - 68, height - 68, fill=0, stroke=1)
 
+    # Low-opacity IT Department logo watermark at the center of the certificate body
+    if logo_path:
+        img_dir = os.path.dirname(logo_path)
+        wm_path = os.path.join(img_dir, "it_dept_watermark.png")
+        if os.path.exists(wm_path):
+            try:
+                wm_size = 240
+                c.drawImage(
+                    wm_path,
+                    (width - wm_size) / 2,
+                    148,
+                    width=wm_size,
+                    height=wm_size,
+                    preserveAspectRatio=True,
+                    mask="auto",
+                )
+            except Exception:
+                pass
+
     # Subtle top cobalt accent band
     c.setFillColor(colors.HexColor("#0A1633"))
     c.rect(34, height - 138, width - 68, 104, fill=1, stroke=0)
 
-    # College Logo inside top band left (+ Estd: 1947 below it) + 80th logo on right if available
+    # College Logo inside top band left (+ Estd: 1947 below it) + EYIS logo on right
     if logo_path and os.path.exists(logo_path):
+        img_dir = os.path.dirname(logo_path)
         try:
             c.drawImage(
                 logo_path,
@@ -518,15 +740,21 @@ def generate_certificate_pdf(
             c.drawCentredString(89, height - 127, "Estd: 1947")
         except Exception:
             pass
-        logo_80_path = os.path.join(os.path.dirname(logo_path), "logo_80.png")
-        if os.path.exists(logo_80_path):
+
+        eyis_logo_path = os.path.join(img_dir, "eyis_logo.png")
+        if os.path.exists(eyis_logo_path):
             try:
+                # Subtle white pill backdrop so ribbons and dark EYIS icon pop clearly
+                c.setFillColor(colors.HexColor("#FCFDFF"))
+                c.setStrokeColor(colors.HexColor("#8DB8FF"))
+                c.setLineWidth(0.8)
+                c.roundRect(width - 144, height - 122, 92, 68, 10, fill=1, stroke=1)
                 c.drawImage(
-                    logo_80_path,
-                    width - 128,
-                    height - 122,
-                    width=74,
-                    height=74,
+                    eyis_logo_path,
+                    width - 140,
+                    height - 118,
+                    width=84,
+                    height=60,
                     preserveAspectRatio=True,
                     mask="auto",
                 )
@@ -535,8 +763,8 @@ def generate_certificate_pdf(
 
     # Institution Header in top band
     c.setFillColor(colors.white)
-    c.setFont("Helvetica-Bold", 16.5)
-    c.drawCentredString(width / 2, height - 56, "VHNSN COLLEGE (AUTONOMOUS)")
+    c.setFont("Helvetica-Bold", 13.5)
+    c.drawCentredString(width / 2, height - 56, "VIRUDHUNAGAR HINDU NADARS\u2019 SENTHIKUMARA NADAR COLLEGE")
     c.setFont("Helvetica", 8.8)
     c.setFillColor(colors.HexColor("#DCE8FF"))
     c.drawCentredString(
@@ -557,7 +785,7 @@ def generate_certificate_pdf(
     # Symposium Title
     c.setFillColor(colors.HexColor("#1558C9"))
     c.setFont("Helvetica-Bold", 15)
-    c.drawCentredString(width / 2, height - 166, "EYIS'27 — AN INTER-COLLEGIATE MEET")
+    c.drawCentredString(width / 2, height - 166, "EYIS'2k27 \u2014 STATE LEVEL INTER-COLLEGIATE MEET")
 
     # Certificate Title
     rank_labels = {1: "First Place", 2: "Second Place", 3: "Third Place"}
@@ -592,7 +820,7 @@ def generate_certificate_pdf(
             f"This is to certify that <b><font color='#1558C9'>{_esc(participant_name)}</font></b> "
             f"of <b>{_esc(department_name)}</b>, <b>{_esc(college_name)}</b> "
             f"has secured <b><font color='#0A1633'>{rank_text}</font></b> in "
-            f"<b>{_esc(event_name)}</b> at <b>EYIS'27 — An Inter-Collegiate Meet</b>, "
+            f"<b>{_esc(event_name)}</b> at <b>EYIS'2k27 \u2014 State Level Inter-Collegiate Meet</b>, "
             f"organized by the Department Of Information Technology{date_clause}."
         )
     else:
@@ -600,7 +828,7 @@ def generate_certificate_pdf(
             f"This is to certify that <b><font color='#1558C9'>{_esc(participant_name)}</font></b> "
             f"of <b>{_esc(department_name)}</b>, <b>{_esc(college_name)}</b> "
             f"has actively participated in <b>{_esc(event_name)}</b> at "
-            f"<b>EYIS'27 — An Inter-Collegiate Meet</b>, "
+            f"<b>EYIS'2k27 \u2014 State Level Inter-Collegiate Meet</b>, "
             f"organized by the Department Of Information Technology{date_clause}."
         )
 
@@ -609,23 +837,22 @@ def generate_certificate_pdf(
     _, p_height = para.wrap(max_w, 200)
     para.drawOn(c, 75, height - 246 - p_height)
 
-    # Three blank signature lines at bottom: HOD, Principal, President
+    # Two blank signature lines at bottom: HOD and Principal (President signature removed)
     sig_y = 82
-    col_xs = [175, width / 2, width - 175]
+    col_xs = [width * 0.28, width * 0.72]
     sig_titles = [
         ("Head of the Department", "Department Of Information Technology"),
-        ("Principal", "VHNSN College (Autonomous)"),
-        ("President", "VHNSN College (Autonomous)"),
+        ("Principal", "Virudhunagar Hindu Nadars\u2019 Senthikumara Nadar College"),
     ]
     c.setStrokeColor(colors.HexColor("#1F2937"))
     c.setLineWidth(1.0)
     for x, (role, sub_role) in zip(col_xs, sig_titles):
-        c.line(x - 85, sig_y + 24, x + 85, sig_y + 24)
+        c.line(x - 105, sig_y + 24, x + 105, sig_y + 24)
         c.setFillColor(colors.HexColor("#030407"))
         c.setFont("Helvetica-Bold", 10.5)
         c.drawCentredString(x, sig_y + 8, role)
         c.setFillColor(colors.HexColor("#4B5563"))
-        c.setFont("Helvetica", 9)
+        c.setFont("Helvetica", 8.2)
         c.drawCentredString(x, sig_y - 6, sub_role)
 
     c.showPage()

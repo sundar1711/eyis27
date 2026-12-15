@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}Team Registration — EYIS'27 | VHNSN College{% endblock %}
+{% block title %}Team Registration — EYIS'2k27 | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
 
 {% block content %}
 <div style="padding: 28px 0 48px;">
   <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px;">
     <div>
-      <h2 style="margin: 0; font-size: 1.65rem; font-weight: 800;">EYIS'27 Team Registration</h2>
+      <h2 style="margin: 0; font-size: 1.65rem; font-weight: 800;">EYIS'2k27 Team Registration</h2>
       <p style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.92rem;">
         Register your college team for one or more symposium events.
       </p>
@@ -19,7 +19,7 @@
   <form id="registrationForm" novalidate enctype="multipart/form-data">
     <!-- Section 1: Team Details -->
     <div class="card" style="margin-bottom: 20px;">
-      <h3 class="card-title">1. College &amp; Team Leader Details</h3>
+      <h3 class="card-title">1. College &amp; Coordinator / Team Leader Details</h3>
       <div class="form-grid">
         <div class="form-group">
           <label class="form-label" for="collegeSelect">College Name *</label>
@@ -60,24 +60,24 @@
             id="otherDepartmentName"
             name="other_department_name"
             class="form-control"
-            placeholder="e.g., B.Sc. Computer Science"
+            placeholder="e.g., B.Sc. Information Technology / BCA / B.Sc. Computer Science"
             maxlength="255"
           />
         </div>
       </div>
 
       <div class="form-group" style="margin-bottom: 0;">
-        <label class="form-label" for="leaderEmail">Team Leader Email Address *</label>
+        <label class="form-label" for="leaderEmail">Coordinator / Team Leader Email Address *</label>
         <input
           type="email"
           id="leaderEmail"
           name="leader_email"
           class="form-control"
-          placeholder="teamleader@example.com"
+          placeholder="coordinator@example.com"
           required
         />
         <span class="form-hint">
-          Important: Official certificates and payment receipt will be sent to this email address. Only one registration per email is permitted.
+          Important: Certificates and payment receipt will be sent to this email address. Only one registration per email is permitted.
         </span>
         <div id="emailCheckFeedback" class="field-error"></div>
       </div>
@@ -188,7 +188,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
             <div style="font-weight: 700; margin-bottom: 6px;">Payment Screenshot Validation Rules (Important):</div>
             <ul style="margin: 0; padding-left: 18px; font-size: 0.88rem; line-height: 1.55;">
               <li>Your uploaded screenshot / PDF <strong>must clearly show</strong> the <strong>UPI Reference Number (UTR)</strong> and <strong>Transaction ID</strong> (e.g., UPI / Google / App Transaction ID).</li>
-              <li>Ensure the <strong>Paid Amount (₹{{ fee_per_participant }} &times; participants)</strong>, <strong>Payment Status (Paid / Success)</strong>, <strong>Date &amp; Time</strong>, and <strong>College UPI ID</strong> are clearly visible.</li>
+              <li>Ensure the <strong>Paid Amount (₹{{ fee_per_participant }} incl. of taxes &times; participants)</strong>, <strong>Payment Status (Paid / Success)</strong>, <strong>Date &amp; Time</strong>, and <strong>College UPI ID</strong> are clearly visible.</li>
               <li>Sensitive personal details (like your bank account number or sender UPI ID) may be hidden, but screenshots missing the <strong>UPI Ref. No. / Transaction ID</strong> will not be approved.</li>
             </ul>
           </div>
@@ -211,7 +211,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
             />
           </button>
           <div style="margin-top: 6px; font-size: 0.76rem; color: #9ec2ff;">
-            Click image to enlarge<br />(Sample ₹{{ fee_per_participant }} receipt)
+            Click image to enlarge<br />(Sample ₹{{ fee_per_participant }} incl. tax receipt)
           </div>
         </div>
       </div>
@@ -219,7 +219,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
       <div class="fee-summary-box">
         <div>
           <div style="font-size: 0.85rem; color: #b7d2ff; text-transform: uppercase; letter-spacing: 0.05em;">
-            Calculated Registration Fee (₹{{ fee_per_participant }} per participant)
+            Calculated Registration Fee (₹{{ fee_per_participant }} per participant, inclusive of all taxes)
           </div>
           <div style="margin-top: 4px; font-size: 0.95rem; color: #dbeafe;">
             Total Participants: <strong id="uniqueCountDisplay">0</strong>
@@ -239,7 +239,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
           accept=".png,.jpg,.jpeg,.pdf"
           required
         />
-        <span class="form-hint">Attach a screenshot or PDF of your ₹<span id="receiptHintAmount">0</span> payment receipt.</span>
+        <span class="form-hint">Attach a screenshot or PDF of your ₹<span id="receiptHintAmount">0</span> payment receipt (inclusive of all taxes).</span>
       </div>
 
       <div style="margin-top: 24px; display: flex; justify-content: flex-end;">

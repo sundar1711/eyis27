@@ -1,4 +1,4 @@
--- EYIS'27 Inter-Collegiate Symposium Database Schema (MySQL 8 / MariaDB 10.4+)
+-- EYIS'2k27 State Level Inter-Collegiate Meet Database Schema (MySQL 8 / MariaDB 10.4+)
 CREATE DATABASE IF NOT EXISTS `eyis27`
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;

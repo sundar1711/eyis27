@@ -36,7 +36,9 @@ from pdf_generator import (
     filter_certificate_registrations,
     generate_certificate_pdf,
     generate_staff_event_report_pdf,
+    generate_team_participations_pdf,
     generate_team_verification_pdf,
+    generate_winners_list_pdf,
 )
 from qr_cropper import crop_qr_image, detect_qr_crop_box
 
@@ -108,6 +110,18 @@ def team_required(fn):
         return fn(*args, **kwargs)
 
     return wrapper
+
+
+def _department_sort_key(dept_name):
+    """Prioritize B.Sc. Information Technology, BCA, then B.Sc. Computer Science."""
+    s = re.sub(r"[^a-z0-9]+", " ", (dept_name or "").lower()).strip()
+    if "information technology" in s or "bsc it" in s or "b sc it" in s:
+        return (0, s)
+    if "bca" in s or "computer applications" in s:
+        return (1, s)
+    if "computer science" in s or "bsc cs" in s or "b sc cs" in s:
+        return (2, s)
+    return (3, s)
 
 
 def _fetch_all_events(conn):
@@ -277,6 +291,7 @@ def api_departments_by_college(college_id):
                 (college_id,),
             )
             depts = cur.fetchall()
+            depts.sort(key=lambda d: _department_sort_key(d["name"]))
         return jsonify({"success": True, "departments": depts})
     finally:
         conn.close()
@@ -344,7 +359,7 @@ def api_register_team():
         department_id = int(department_id_raw)
 
     if not leader_email or not EMAIL_REGEX.match(leader_email):
-        return jsonify({"success": False, "error": "Please enter a valid Team Leader email address."}), 400
+        return jsonify({"success": False, "error": "Please enter a valid Coordinator / Team Leader email address."}), 400
 
     try:
         events_payload = json.loads(events_raw)
@@ -435,7 +450,7 @@ def api_register_team():
                 return jsonify(
                     {
                         "success": False,
-                        "error": "This Team Leader email has already been registered. Only one registration per email is permitted.",
+                        "error": "This Coordinator / Team Leader email has already been registered. Only one registration per email is permitted.",
                     }
                 ), 409
 
@@ -610,7 +625,7 @@ def api_register_team():
             return jsonify(
                 {
                     "success": False,
-                    "error": "This Team Leader email has already been registered. Only one registration per email is permitted.",
+                    "error": "This Coordinator / Team Leader email has already been registered. Only one registration per email is permitted.",
                 }
             ), 409
         return jsonify({"success": False, "error": f"Registration conflict: {exc}"}), 409
@@ -632,7 +647,7 @@ def team_login():
     if request.method == "POST":
         email = (request.form.get("email") or "").strip().lower()
         if not email or not EMAIL_REGEX.match(email):
-            flash("Please enter a valid Team Leader email address.", "error")
+            flash("Please enter a valid Coordinator / Team Leader email address.", "error")
             return render_template("login.html")
 
         conn = get_connection(autocommit=True)
@@ -731,6 +746,7 @@ def team_dashboard():
     registered_events = _group_registrations_by_event(regs)
     registered_event_ids = {ev["event_id"] for ev in registered_events}
     just_registered = request.args.get("registered") == "1"
+    whatsapp_group_link = (settings.get("whatsapp_group_link") or "").strip()
     return render_template(
         "team_dashboard.html",
         team=team,
@@ -740,14 +756,112 @@ def team_dashboard():
         feedback_enabled=feedback_enabled,
         feedback_by_event=feedback_by_event,
         just_registered=just_registered,
+        whatsapp_group_link=whatsapp_group_link,
+    )
+
+
+@app.route("/feedback/reset")
+def feedback_reset_lot():
+    session.pop("feedback_team_id", None)
+    return redirect(url_for("public_feedback_page"))
+
+
+@app.route("/feedback", methods=["GET", "POST"])
+def public_feedback_page():
+    """
+    Standalone shareable feedback endpoint:
+    - If already logged in as an approved team, goes directly to the feedback form.
+    - If not logged in, asks for the team's Lot Number first, then opens the feedback form.
+    """
+    conn = get_connection(autocommit=True)
+    lot_error = ""
+    lot_input = ""
+    try:
+        settings = get_settings_dict(conn)
+        feedback_enabled = _is_feedback_enabled(settings)
+
+        logged_team_id = session.get("team_id")
+        is_logged_in_team = False
+        team = None
+        regs = []
+
+        if logged_team_id:
+            t, r = _fetch_team_full(conn, logged_team_id)
+            if t and t["verification_status"] == "APPROVED":
+                team = t
+                regs = r
+                is_logged_in_team = True
+
+        if feedback_enabled and not team:
+            if request.method == "POST":
+                lot_input = (request.form.get("lot_number") or "").strip()
+                if not lot_input.isdigit():
+                    lot_error = "Please enter a valid numeric Lot Number."
+                else:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT id FROM teams WHERE lot_number = %s AND verification_status = 'APPROVED' LIMIT 1",
+                            (int(lot_input),),
+                        )
+                        found = cur.fetchone()
+                    if not found:
+                        lot_error = f"No approved team found with Lot Number {lot_input}. Please check and try again."
+                    else:
+                        session["feedback_team_id"] = found["id"]
+                        return redirect(url_for("public_feedback_page"))
+            elif session.get("feedback_team_id"):
+                t, r = _fetch_team_full(conn, session["feedback_team_id"])
+                if t and t["verification_status"] == "APPROVED":
+                    team = t
+                    regs = r
+                else:
+                    session.pop("feedback_team_id", None)
+
+        all_events = _fetch_all_events(conn)
+        feedback_by_event = {}
+        if team and feedback_enabled:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT event_id, rating, feedback_text, updated_at
+                    FROM event_feedback
+                    WHERE team_id = %s
+                    """,
+                    (team["id"],),
+                )
+                for row in cur.fetchall():
+                    feedback_by_event[row["event_id"]] = row
+    finally:
+        conn.close()
+
+    registered_events = _group_registrations_by_event(regs) if team else []
+    registered_event_ids = {ev["event_id"] for ev in registered_events}
+
+    return render_template(
+        "feedback.html",
+        feedback_enabled=feedback_enabled,
+        team=team,
+        is_logged_in_team=is_logged_in_team,
+        lot_error=lot_error,
+        lot_input=lot_input,
+        registered_event_ids=registered_event_ids,
+        all_events=all_events,
+        feedback_by_event=feedback_by_event,
     )
 
 
 @app.route("/api/team/feedback", methods=["POST"])
 def api_team_submit_feedback():
-    team_id = session.get("team_id")
+    team_id = None
+    logged_team_id = session.get("team_id")
+    fb_team_id = session.get("feedback_team_id")
+    if logged_team_id:
+        team_id = logged_team_id
+    elif fb_team_id:
+        team_id = fb_team_id
+
     if not team_id:
-        return jsonify({"success": False, "error": "Please log in as a team first."}), 401
+        return jsonify({"success": False, "error": "Please log in or verify your Lot Number first."}), 401
 
     data = request.get_json(silent=True) or {}
     items = data.get("feedbacks")
@@ -922,6 +1036,7 @@ def admin_dashboard():
                 """
             )
             departments = cur.fetchall()
+            departments.sort(key=lambda d: (d["college_name"].lower(), _department_sort_key(d["name"])))
 
             events = _fetch_all_events(conn)
 
@@ -1706,6 +1821,7 @@ def admin_update_settings():
         "overall_rules",
         "payment_instructions",
         "event_date",
+        "whatsapp_group_link",
         "smtp_host",
         "smtp_port",
         "smtp_username",
@@ -1942,7 +2058,7 @@ def admin_download_all_ppts():
         zip_buf,
         mimetype="application/zip",
         as_attachment=True,
-        download_name="EYIS27_All_Paper_Presentations.zip",
+        download_name="EYIS2k27_All_Paper_Presentations.zip",
     )
 
 
@@ -1981,11 +2097,100 @@ def admin_export_event_pdf():
 
     pdf_buf = generate_staff_event_report_pdf(events_with_rows)
     fname = (
-        f"EYIS27_Event_Report_{events_with_rows[0]['event']['slug']}.pdf"
+        f"EYIS2k27_Event_Report_{events_with_rows[0]['event']['slug']}.pdf"
         if len(events_with_rows) == 1
-        else "EYIS27_All_Events_Staff_Report.pdf"
+        else "EYIS2k27_All_Events_Staff_Report.pdf"
     )
     return send_file(pdf_buf, mimetype="application/pdf", as_attachment=True, download_name=fname)
+
+
+@app.route("/admin/reports/winners-pdf")
+@admin_required
+def admin_export_winners_pdf():
+    conn = get_connection(autocommit=True)
+    try:
+        events = _fetch_all_events(conn)
+        events_with_winners = []
+        with conn.cursor() as cur:
+            for ev in events:
+                cur.execute(
+                    """
+                    SELECT er.winner_rank, er.participant_name, er.team_id,
+                           t.lot_number, t.college_name, t.department_name
+                    FROM event_registrations er
+                    JOIN teams t ON t.id = er.team_id
+                    WHERE er.event_id = %s
+                      AND t.verification_status = 'APPROVED'
+                      AND er.winner_rank IN (1, 2, 3)
+                    ORDER BY er.winner_rank ASC, t.lot_number ASC, er.slot_index ASC
+                    """,
+                    (ev["id"],),
+                )
+                rows = cur.fetchall()
+                grouped = {}
+                ordered = []
+                for r in rows:
+                    key = (r["winner_rank"], r["team_id"])
+                    if key not in grouped:
+                        entry = {
+                            "winner_rank": r["winner_rank"],
+                            "lot_number": r["lot_number"],
+                            "college_name": r["college_name"],
+                            "department_name": r["department_name"],
+                            "participants": [],
+                        }
+                        grouped[key] = entry
+                        ordered.append(entry)
+                    grouped[key]["participants"].append(r["participant_name"])
+                events_with_winners.append({"event": ev, "winners": ordered})
+    finally:
+        conn.close()
+
+    pdf_buf = generate_winners_list_pdf(events_with_winners)
+    return send_file(
+        pdf_buf,
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name="EYIS2k27_Event_Wise_Winners_List.pdf",
+    )
+
+
+@app.route("/admin/reports/participations-pdf")
+@admin_required
+def admin_export_participations_pdf():
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC")
+            teams = cur.fetchall()
+            teams_with_participations = []
+            for team in teams:
+                cur.execute(
+                    """
+                    SELECT er.*, e.name AS event_name
+                    FROM event_registrations er
+                    JOIN events e ON e.id = er.event_id
+                    WHERE er.team_id = %s
+                    ORDER BY e.display_order ASC, er.slot_index ASC
+                    """,
+                    (team["id"],),
+                )
+                regs = cur.fetchall()
+                eligible = filter_certificate_registrations(regs)
+                participations = [r for r in eligible if r.get("winner_rank") not in (1, 2, 3)]
+                team_copy = dict(team)
+                team_copy["participations"] = participations
+                teams_with_participations.append(team_copy)
+    finally:
+        conn.close()
+
+    pdf_buf = generate_team_participations_pdf(teams_with_participations)
+    return send_file(
+        pdf_buf,
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name="EYIS2k27_Team_Wise_Participations_List.pdf",
+    )
 
 
 @app.route("/admin/reports/team-verification-pdf")
@@ -2026,9 +2231,9 @@ def admin_export_team_verification_pdf():
 
     pdf_buf = generate_team_verification_pdf(teams_data)
     fname = (
-        f"EYIS27_Verification_Lot_{teams_data[0]['lot_number']}.pdf"
+        f"EYIS2k27_Verification_Lot_{teams_data[0]['lot_number']}.pdf"
         if len(teams_data) == 1
-        else "EYIS27_All_Teams_Verification_Sheets.pdf"
+        else "EYIS2k27_All_Teams_Verification_Sheets.pdf"
     )
     return send_file(pdf_buf, mimetype="application/pdf", as_attachment=True, download_name=fname)
 
@@ -2141,7 +2346,7 @@ def admin_preview_certificate():
         buf,
         mimetype="application/pdf",
         as_attachment=False,
-        download_name="EYIS27_Certificate_Preview.pdf",
+        download_name="EYIS2k27_Certificate_Preview.pdf",
     )
 
 
@@ -2215,7 +2420,7 @@ def admin_download_certificates_zip():
                             else "Participation"
                         )
                         pdf_name = (
-                            f"EYIS27_Lot{lot_no}_{_safe_zip_part(reg['event_name'])}"
+                            f"EYIS2k27_Lot{lot_no}_{_safe_zip_part(reg['event_name'])}"
                             f"_{_safe_zip_part(reg['participant_name'])}_{rank_tag}.pdf"
                         )
                         arcname = (
@@ -2228,9 +2433,9 @@ def admin_download_certificates_zip():
             zip_buf.seek(0)
             if len(teams) == 1 and team_id_raw != "all":
                 t0 = teams[0]
-                dl_name = f"EYIS27_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_Certificates.zip"
+                dl_name = f"EYIS2k27_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_Certificates.zip"
             else:
-                dl_name = "EYIS27_All_Colleges_Certificates.zip"
+                dl_name = "EYIS2k27_All_Colleges_Certificates.zip"
 
             return send_file(
                 zip_buf,
@@ -2326,7 +2531,7 @@ def admin_send_certificates():
                 err_msg = None
                 sent_count += 1
             except Exception as exc:
-                subject = f"EYIS'27 Official Certificates & Payment Receipt | Lot #{team['lot_number']}"
+                subject = f"EYIS'2k27 Certificates & Payment Receipt | Lot #{team['lot_number']}"
                 status = "FAILED"
                 err_msg = str(exc)
                 failed_count += 1

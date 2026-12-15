@@ -59,7 +59,10 @@ class Config:
     SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
     SMTP_USERNAME = os.getenv("SMTP_USERNAME", "")
     SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
-    SMTP_FROM_NAME = os.getenv("SMTP_FROM_NAME", "EYIS'27 - Department Of Information Technology, VHNSN College")
+    SMTP_FROM_NAME = os.getenv(
+        "SMTP_FROM_NAME",
+        "EYIS'2k27 - Department Of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College",
+    )
 
     FEE_PER_PARTICIPANT = 236
     STARTING_LOT_NUMBER = 20

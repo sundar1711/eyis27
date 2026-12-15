@@ -13,8 +13,8 @@ DEFAULT_COLLEGES = [
 
 DEFAULT_DEPARTMENTS = [
     "B.Sc. Information Technology",
-    "B.Sc. Computer Science",
     "BCA (Computer Applications)",
+    "B.Sc. Computer Science",
 ]
 
 DEFAULT_EVENTS = [
@@ -73,13 +73,13 @@ DEFAULT_EVENTS = [
         "display_order": 3,
     },
     {
-        "slug": "connections",
-        "name": "Connections",
+        "slug": "word-hunt",
+        "name": "Word Hunt",
         "max_participants": 2,
         "requires_ppt": 0,
         "rules": (
             "1. Maximum of 2 participants per team.\n"
-            "2. Visual and clue-based rounds connecting technical and general concepts.\n"
+            "2. Mixed word-puzzle, clue-based, and vocabulary rounds covering technical and general concepts.\n"
             "3. Preliminary round followed by buzzer/stage finals.\n"
             "4. Prompting from the audience will lead to disqualification.\n"
             "5. Judges' decision will be final."
@@ -148,8 +148,8 @@ DEFAULT_EVENTS = [
 
 DEFAULT_SETTINGS = {
     "overall_rules": (
-        "1. Only one-time online registration is permitted per college team using a valid Team Leader email address.\n"
-        "2. Each participant is permitted to participate in only ONE event, with a registration fee of ₹236 per participant.\n"
+        "1. Only one-time online registration is permitted per college team using a valid Coordinator / Team Leader email address.\n"
+        "2. Each participant is permitted to participate in only ONE event, with a registration fee of ₹236 per participant (inclusive of all taxes).\n"
         "3. All participants must carry their valid college ID card and the assigned Lot Number on the day of the symposium.\n"
         "4. Teams are not required to participate in all events; you may register for one or more events of your choice.\n"
         "5. For Paper Presentation, uploading the presentation file (.ppt, .pptx, or .pdf) during registration is mandatory.\n"
@@ -158,12 +158,13 @@ DEFAULT_SETTINGS = {
         "8. The decision of the judges and event coordinators will be final and binding."
     ),
     "payment_instructions": (
-        "Registration Fee: ₹236 per participant (each participant is allowed in only one event).\n"
+        "Registration Fee: ₹236 per participant (inclusive of all taxes; each participant is allowed in only one event).\n"
         "UPI ID: vhnsnit.eyis27@okaxis (Update in Admin Panel)\n"
-        "Account Name: Head, Dept. of IT, VHNSN College\n"
+        "Account Name: Head, Dept. of IT, Virudhunagar Hindu Nadars' Senthikumara Nadar College\n"
         "Please complete the UPI/Bank transfer for the calculated total amount and upload a clear screenshot or PDF receipt that clearly shows the UPI Reference Number, Transaction ID, Paid Amount, and Payment Status."
     ),
     "event_date": "March 2027",
+    "whatsapp_group_link": "",
     "smtp_host": "",
     "smtp_port": "",
     "smtp_username": "",
@@ -496,12 +497,69 @@ def ensure_database_and_tables():
                 SET setting_value = REPLACE(
                     setting_value,
                     'Registration Fee: ₹236 per unique participant.',
-                    'Registration Fee: ₹236 per participant (each participant is allowed in only one event).'
+                    'Registration Fee: ₹236 per participant (inclusive of all taxes; each participant is allowed in only one event).'
                 )
                 WHERE setting_key = 'payment_instructions'
                   AND setting_value LIKE '%Registration Fee: ₹236 per unique participant.%'
                 """
             )
+            cur.execute(
+                """
+                UPDATE settings
+                SET setting_value = REPLACE(
+                    setting_value,
+                    'Registration Fee: ₹236 per participant (each participant is allowed in only one event).',
+                    'Registration Fee: ₹236 per participant (inclusive of all taxes; each participant is allowed in only one event).'
+                )
+                WHERE setting_key = 'payment_instructions'
+                  AND setting_value LIKE '%Registration Fee: ₹236 per participant (each participant is allowed in only one event).%'
+                """
+            )
+            cur.execute(
+                """
+                UPDATE settings
+                SET setting_value = REPLACE(
+                    setting_value,
+                    'a registration fee of ₹236 per participant.',
+                    'a registration fee of ₹236 per participant (inclusive of all taxes).'
+                )
+                WHERE setting_key = 'overall_rules'
+                  AND setting_value LIKE '%a registration fee of ₹236 per participant.%'
+                  AND setting_value NOT LIKE '%inclusive of all taxes%'
+                """
+            )
+            cur.execute(
+                """
+                UPDATE settings
+                SET setting_value = REPLACE(setting_value, 'using a valid Team Leader email address.', 'using a valid Coordinator / Team Leader email address.')
+                WHERE setting_key = 'overall_rules'
+                  AND setting_value LIKE '%using a valid Team Leader email address.%'
+                """
+            )
+            cur.execute(
+                """
+                UPDATE settings
+                SET setting_value = REPLACE(setting_value, 'Head, Dept. of IT, VHNSN College', 'Head, Dept. of IT, Virudhunagar Hindu Nadars'' Senthikumara Nadar College')
+                WHERE setting_key = 'payment_instructions'
+                  AND setting_value LIKE '%Head, Dept. of IT, VHNSN College%'
+                """
+            )
+            # Rename Connections -> Word Hunt cleanly
+            cur.execute("SELECT id FROM events WHERE LOWER(name) = 'word hunt' LIMIT 1")
+            if not cur.fetchone():
+                cur.execute(
+                    """
+                    UPDATE events
+                    SET name = 'Word Hunt',
+                        slug = 'word-hunt',
+                        rules = REPLACE(
+                            rules,
+                            'Visual and clue-based rounds connecting technical and general concepts.',
+                            'Mixed word-puzzle, clue-based, and vocabulary rounds covering technical and general concepts.'
+                        )
+                    WHERE slug = 'connections' OR LOWER(name) = 'connections'
+                    """
+                )
 
         conn.commit()
     except Exception:

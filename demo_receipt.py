@@ -101,10 +101,10 @@ def generate_demo_payment_screenshot(upi_id="vhnsnit.eyis27@okaxis", amount=236)
     _draw_centered_text(draw, cx, 260, "Head, Dept. of IT, VHNSN College", f_title, text_dark)
 
     # Category pill
-    pill_w, pill_h = 200, 36
+    pill_w, pill_h = 220, 36
     pill_rect = (cx - pill_w // 2, 298, cx + pill_w // 2, 298 + pill_h)
     draw.rounded_rectangle(pill_rect, radius=18, fill=card_bg, outline=border_gray, width=1)
-    _draw_centered_text(draw, cx, 305, "EYIS'27 Registration", f_sub, text_dark)
+    _draw_centered_text(draw, cx, 305, "EYIS'2k27 Registration", f_sub, text_dark)
 
     # Main White Receipt Card
     card_rect = (26, 356, W - 26, 744)
@@ -156,7 +156,7 @@ def generate_demo_payment_screenshot(upi_id="vhnsnit.eyis27@okaxis", amount=236)
     )
     _draw_centered_text(
         draw, cx, 783,
-        "UPI Ref No., Transaction ID, Amount (₹236 x pax) & College UPI ID.",
+        "UPI Ref No., Transaction ID, Amount (₹236 incl. tax x pax) & College UPI ID.",
         f_small, text_muted
     )
 
