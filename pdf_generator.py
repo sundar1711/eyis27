@@ -1127,13 +1127,14 @@ def generate_certificate_pdf(
         )
 
     para = Paragraph(body_html, body_style)
-    max_w = width - 136.0
+    side_margin = 96.0
+    max_w = width - 2 * side_margin
     _, p_height = para.wrap(max_w, 240)
     # Center the body paragraph vertically in the open space between Certificate heading and signatures
     body_area_top = pill_y - 44.0
     body_area_bottom = 116.0
     body_y = body_area_bottom + (body_area_top - body_area_bottom - p_height) / 2.0
-    para.drawOn(c, 68.0, body_y)
+    para.drawOn(c, side_margin, body_y)
 
     # Two Signatures Only: Head of the Department (left) and Principal (right) — SF Coordinator removed
     sig_y = 66.0
