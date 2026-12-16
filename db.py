@@ -161,7 +161,7 @@ DEFAULT_SETTINGS = {
         "Account Name: Head, Department of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College\n"
         "Please complete the UPI/Bank transfer for the calculated total amount and upload a clear screenshot or PDF receipt that clearly shows the UPI Reference Number, Transaction ID, Paid Amount, and Payment Status."
     ),
-    "event_date": "March 2027",
+    "event_date": "7th January, 2027",
     "whatsapp_group_link": "",
     "smtp_host": "",
     "smtp_port": "",
@@ -595,6 +595,28 @@ def ensure_database_and_tables():
                     """
                     INSERT INTO settings (setting_key, setting_value)
                     VALUES ('rules_schema_version', 'eyis-2k27-v2')
+                    ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                    """
+                )
+
+            # One-time migration to set the official competition date on certificates
+            cur.execute(
+                "SELECT setting_value FROM settings WHERE setting_key = 'cert_date_version'"
+            )
+            date_ver_row = cur.fetchone()
+            if not date_ver_row or date_ver_row["setting_value"] != "eyis-2k27-jan7":
+                cur.execute(
+                    """
+                    INSERT INTO settings (setting_key, setting_value)
+                    VALUES ('event_date', %s)
+                    ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                    """,
+                    (DEFAULT_SETTINGS["event_date"],),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO settings (setting_key, setting_value)
+                    VALUES ('cert_date_version', 'eyis-2k27-jan7')
                     ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
                     """
                 )

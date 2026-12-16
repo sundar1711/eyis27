@@ -2308,7 +2308,7 @@ def admin_preview_certificate():
     conn = get_connection(autocommit=True)
     try:
         settings = get_settings_dict(conn)
-        event_date = settings.get("event_date", "2027")
+        event_date = settings.get("event_date", "7th January, 2027")
         if reg_id_raw.isdigit():
             with conn.cursor() as cur:
                 cur.execute(
@@ -2376,7 +2376,7 @@ def admin_download_certificates_zip():
     conn = get_connection(autocommit=True)
     try:
         settings = get_settings_dict(conn)
-        event_date = settings.get("event_date", "2027")
+        event_date = settings.get("event_date", "7th January, 2027")
         with conn.cursor() as cur:
             if team_id_raw != "all" and team_id_raw.isdigit():
                 cur.execute(

@@ -120,7 +120,7 @@ def _safe_filename(text):
 
 
 def build_team_certificates_message(team, registrations, settings, logo_path, smtp_cfg):
-    event_date = settings.get("event_date", "2027")
+    event_date = settings.get("event_date", "7th January, 2027")
     lot_no = team["lot_number"]
     college_name = team["college_name"]
     department_name = team["department_name"]

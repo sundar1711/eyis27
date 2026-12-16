@@ -813,197 +813,339 @@ def filter_certificate_registrations(registrations):
     return list(registrations)
 
 
+def _draw_condensed_centered_text(c, cx, y, text, font_name, font_size, horiz_scale=88, fill_color=colors.black):
+    """Draw horizontally condensed centered text using a PDFTextObject (OS-independent)."""
+    text_width = c.stringWidth(text, font_name, font_size) * (horiz_scale / 100.0)
+    tx = c.beginText(cx - text_width / 2.0, y)
+    tx.setFont(font_name, font_size)
+    tx.setHorizScale(horiz_scale)
+    tx.setFillColor(fill_color)
+    tx.textOut(text)
+    c.drawText(tx)
+
+
+def _draw_arched_certificate_title(c, cx, cy, text, font_name, font_size, radius=360.0, fill_color=colors.HexColor("#1E2B58")):
+    """Draw a gently concave-upward arched 'Certificate' title matching the template."""
+    import math
+
+    char_widths = [c.stringWidth(ch, font_name, font_size) for ch in text]
+    extra_gap = 0.0
+    total_arc_len = sum(char_widths) + extra_gap * max(0, len(text) - 1)
+    total_angle = total_arc_len / radius
+
+    c.saveState()
+    c.setFillColor(fill_color)
+    c.setFont(font_name, font_size)
+
+    # Center of the arc sits above (cx, cy) so ends curve slightly upward
+    arc_center_y = cy + radius
+    angle_cursor = -total_angle / 2.0
+
+    for idx, ch in enumerate(text):
+        cw = char_widths[idx]
+        step_len = cw + (extra_gap if idx < len(text) - 1 else 0.0)
+        mid_angle = angle_cursor + (cw / 2.0) / radius
+
+        px = cx + radius * math.sin(mid_angle)
+        py = arc_center_y - radius * math.cos(mid_angle)
+
+        c.saveState()
+        c.translate(px, py)
+        c.rotate(math.degrees(mid_angle))
+        c.drawCentredString(0, 0, ch)
+        c.restoreState()
+
+        angle_cursor += step_len / radius
+
+    c.restoreState()
+
+
+def _draw_certificate_border(c, width, height):
+    """Draw the red, cobalt-blue, and light-grey geometric certificate border with double inner frame."""
+    band = 20.0
+    corner_span = 72.0
+    side_red_outer = 96.0
+    side_red_inner = 128.0
+
+    blue_col = colors.HexColor("#10558E")
+    red_col = colors.HexColor("#E02424")
+    grey_col = colors.HexColor("#CACCCF")
+    inner_red = colors.HexColor("#B9252B")
+
+    # Top and bottom center blue bands
+    c.setFillColor(blue_col)
+    c.rect(corner_span, height - band, width - 2 * corner_span, band, fill=1, stroke=0)
+    c.rect(corner_span, 0, width - 2 * corner_span, band, fill=1, stroke=0)
+
+    # Left and right middle grey bands (underneath angled red corner caps)
+    c.setFillColor(grey_col)
+    c.rect(0, band, band, height - 2 * band, fill=1, stroke=0)
+    c.rect(width - band, band, band, height - 2 * band, fill=1, stroke=0)
+
+    # Four red corner brackets with diagonal bevel into the grey side strips
+    c.setFillColor(red_col)
+    corners = [
+        # Top-left
+        [(0, height), (corner_span, height), (corner_span, height - band), (band, height - band), (band, height - side_red_inner), (0, height - side_red_outer)],
+        # Top-right
+        [(width, height), (width - corner_span, height), (width - corner_span, height - band), (width - band, height - band), (width - band, height - side_red_inner), (width, height - side_red_outer)],
+        # Bottom-left
+        [(0, 0), (corner_span, 0), (corner_span, band), (band, band), (band, side_red_inner), (0, side_red_outer)],
+        # Bottom-right
+        [(width, 0), (width - corner_span, 0), (width - corner_span, band), (width - band, band), (width - band, side_red_inner), (width, side_red_outer)],
+    ]
+    for pts in corners:
+        p = c.beginPath()
+        p.moveTo(pts[0][0], pts[0][1])
+        for px, py in pts[1:]:
+            p.lineTo(px, py)
+        p.close()
+        c.drawPath(p, fill=1, stroke=0)
+
+    # White inner surface
+    c.setFillColor(colors.white)
+    c.rect(band, band, width - 2 * band, height - 2 * band, fill=1, stroke=0)
+
+    # Outer thin red line + inner thick cobalt-blue frame
+    c.setStrokeColor(inner_red)
+    c.setLineWidth(1.2)
+    c.rect(band + 1.5, band + 1.5, width - 2 * (band + 1.5), height - 2 * (band + 1.5), fill=0, stroke=1)
+
+    c.setStrokeColor(blue_col)
+    c.setLineWidth(2.6)
+    c.rect(band + 8.5, band + 8.5, width - 2 * (band + 8.5), height - 2 * (band + 8.5), fill=0, stroke=1)
+
+
 def generate_certificate_pdf(
     participant_name,
     college_name,
     department_name,
     event_name,
     winner_rank=None,
-    event_date="2027",
+    event_date="7th January, 2027",
     logo_path=None,
 ):
     """
-    Generates a clean, professional, college-themed certificate PDF (Landscape A4)
-    with IT Department watermark in the center, EYIS logo on the right, and
-    signature lines for HOD and Principal.
+    Generates a high-resolution Landscape A4 certificate PDF matching the official
+    EYIS-2k'27 Winner / Participation certificate template:
+    - Geometric blue/red/grey frame with double inner border
+    - Latest VHNSNC webpage header details, College crest, IT Dept globe logo, and 80-Year (1947-2027) logo
+    - Crimson EYIS-2k'27 pill & arched 'Certificate' heading
+    - Subtle centered EYIS ribbon watermark
+    - Clean aligned serif-italic certificate body with competition date
+    - HOD (Mr. Z. Ramya Sushil) and Principal (Dr. A. Sarathi) signatures only
     """
     buffer = io.BytesIO()
     width, height = landscape(A4)  # 841.89 x 595.27 pt
     c = canvas.Canvas(buffer, pagesize=landscape(A4))
     c.setTitle(f"EYIS-2k'27 Certificate - {participant_name}")
 
-    # Clean off-white / ivory card surface
-    c.setFillColor(colors.HexColor("#FCFDFF"))
-    c.rect(0, 0, width, height, fill=1, stroke=0)
+    _draw_certificate_border(c, width, height)
 
-    # Outer Midnight Black border & inner Electric Cobalt Blue + Gold accent frame
-    c.setStrokeColor(colors.HexColor("#030407"))
-    c.setLineWidth(4.5)
-    c.rect(20, 20, width - 40, height - 40, fill=0, stroke=1)
+    # Resolve image directory
+    img_dir = os.path.dirname(logo_path) if logo_path else os.path.join(os.path.dirname(__file__), "static", "images")
+    college_logo_file = logo_path if (logo_path and os.path.exists(logo_path)) else os.path.join(img_dir, "college_logo.png")
+    it_logo_file = os.path.join(img_dir, "it_dept_logo.png")
+    logo_80_file = os.path.join(img_dir, "cert_logo_80.png")
+    if not os.path.exists(logo_80_file):
+        logo_80_file = os.path.join(img_dir, "logo_80.png")
+    wm_file = os.path.join(img_dir, "cert_eyis_watermark.png")
 
-    c.setStrokeColor(colors.HexColor("#1558C9"))
-    c.setLineWidth(2.0)
-    c.rect(28, 28, width - 56, height - 56, fill=0, stroke=1)
-
-    c.setStrokeColor(colors.HexColor("#C8A24A"))
-    c.setLineWidth(0.9)
-    c.rect(34, 34, width - 68, height - 68, fill=0, stroke=1)
-
-    # Low-opacity IT Department logo watermark at the center of the certificate body
-    if logo_path:
-        img_dir = os.path.dirname(logo_path)
-        wm_path = os.path.join(img_dir, "it_dept_watermark.png")
-        if os.path.exists(wm_path):
-            try:
-                wm_size = 240
-                c.drawImage(
-                    wm_path,
-                    (width - wm_size) / 2,
-                    148,
-                    width=wm_size,
-                    height=wm_size,
-                    preserveAspectRatio=True,
-                    mask="auto",
-                )
-            except Exception:
-                pass
-
-    # Subtle top cobalt accent band
-    c.setFillColor(colors.HexColor("#0A1633"))
-    c.rect(34, height - 138, width - 68, 104, fill=1, stroke=0)
-
-    # College Logo inside top band left (+ Estd: 1947 below it) + EYIS logo on right
-    if logo_path and os.path.exists(logo_path):
-        img_dir = os.path.dirname(logo_path)
+    # Left College Logo & Right IT Department Globe Logo
+    if os.path.exists(college_logo_file):
         try:
             c.drawImage(
-                logo_path,
-                56,
-                height - 114,
-                width=66,
-                height=66,
+                college_logo_file,
+                52,
+                height - 138,
+                width=86,
+                height=86,
                 preserveAspectRatio=True,
                 mask="auto",
             )
-            c.setFillColor(colors.HexColor("#C9DDFF"))
-            c.setFont("Helvetica-Bold", 8.5)
-            c.drawCentredString(89, height - 127, "Estd: 1947")
         except Exception:
             pass
 
-        eyis_logo_path = os.path.join(img_dir, "eyis_logo.png")
-        if os.path.exists(eyis_logo_path):
-            try:
-                # Subtle white pill backdrop so ribbons and dark EYIS icon pop clearly
-                c.setFillColor(colors.HexColor("#FCFDFF"))
-                c.setStrokeColor(colors.HexColor("#8DB8FF"))
-                c.setLineWidth(0.8)
-                c.roundRect(width - 144, height - 122, 92, 68, 10, fill=1, stroke=1)
-                c.drawImage(
-                    eyis_logo_path,
-                    width - 140,
-                    height - 118,
-                    width=84,
-                    height=60,
-                    preserveAspectRatio=True,
-                    mask="auto",
-                )
-            except Exception:
-                pass
+    if os.path.exists(it_logo_file):
+        try:
+            c.drawImage(
+                it_logo_file,
+                width - 138,
+                height - 138,
+                width=86,
+                height=86,
+                preserveAspectRatio=True,
+                mask="auto",
+            )
+        except Exception:
+            pass
 
-    # Institution Header in top band
-    c.setFillColor(colors.white)
-    c.setFont("Helvetica-Bold", 13.5)
-    c.drawCentredString(width / 2, height - 56, "VIRUDHUNAGAR HINDU NADARS\u2019 SENTHIKUMARA NADAR COLLEGE")
-    c.setFont("Helvetica", 8.8)
-    c.setFillColor(colors.HexColor("#DCE8FF"))
-    c.drawCentredString(
-        width / 2,
-        height - 72,
-        "A Govt. Aided Autonomous Institution, Affiliated to Madurai Kamaraj University",
-    )
-    c.drawCentredString(
-        width / 2,
-        height - 85,
-        "Accredited with \u2018A+\u2019 Grade (5th Cycle) by NAAC",
-    )
-    c.drawCentredString(width / 2, height - 98, "VIRUDHUNAGAR - 626 001, Tamil Nadu, India.")
-    c.setFont("Helvetica-Bold", 11.5)
-    c.setFillColor(colors.HexColor("#8DB8FF"))
-    c.drawCentredString(width / 2, height - 120, "Department Of Information Technology")
-
-    # Symposium Title
-    c.setFillColor(colors.HexColor("#1558C9"))
-    c.setFont("Helvetica-Bold", 15)
-    c.drawCentredString(width / 2, height - 166, "EYIS-2k'27 \u2014 STATE LEVEL INTER-COLLEGIATE MEET")
-
-    # Certificate Title
-    rank_labels = {1: "First Place", 2: "Second Place", 3: "Third Place"}
-    is_winner = winner_rank in rank_labels
-    cert_heading = "CERTIFICATE OF MERIT" if is_winner else "CERTIFICATE OF PARTICIPATION"
-
-    c.setFillColor(colors.HexColor("#030407"))
-    c.setFont("Times-Bold", 27)
-    c.drawCentredString(width / 2, height - 205, cert_heading)
-
-    # Thin gold divider
-    c.setStrokeColor(colors.HexColor("#C8A24A"))
-    c.setLineWidth(1.5)
-    c.line(width / 2 - 140, height - 216, width / 2 + 140, height - 216)
-
-    # Body paragraph using Platypus Paragraph for crisp centered wrapping
+    # Latest Webpage Header Details (centered cleanly between the two side logos)
+    cx = width / 2.0
     styles = getSampleStyleSheet()
-    body_style = ParagraphStyle(
-        "CertBody",
+
+    _draw_condensed_centered_text(
+        c,
+        cx,
+        height - 70,
+        "Virudhunagar Hindu Nadars\u2019 Senthikumara Nadar College",
+        "Helvetica-Bold",
+        21.5,
+        horiz_scale=87,
+        fill_color=colors.HexColor("#0A69A8"),
+    )
+
+    c.setFillColor(colors.HexColor("#1F2937"))
+    c.setFont("Times-Roman", 11.8)
+    c.drawCentredString(
+        cx,
+        height - 89,
+        "(A Govt. Aided Autonomous Institution, Affiliated to Madurai Kamaraj University)",
+    )
+
+    # Accredited line rendered with Platypus Paragraph for exact superscript spacing
+    naac_style = ParagraphStyle(
+        "CertNaacLine",
         parent=styles["Normal"],
         fontName="Times-Roman",
-        fontSize=15.5,
-        leading=25,
+        fontSize=11.8,
+        leading=14,
         alignment=TA_CENTER,
-        textColor=colors.HexColor("#141923"),
+        textColor=colors.HexColor("#1F2937"),
+    )
+    naac_para = Paragraph(
+        "(Accredited with \u2018A+\u2019 Grade (5<sup>th</sup> Cycle) by NAAC)",
+        naac_style,
+    )
+    _, naac_h = naac_para.wrap(500, 30)
+    naac_para.drawOn(c, cx - 250, height - 107 - (naac_h - 11.8))
+
+    c.setFillColor(colors.HexColor("#162447"))
+    c.setFont("Times-Roman", 12.6)
+    c.drawCentredString(cx, height - 125, "VIRUDHUNAGAR - 626 001, Tamil Nadu, India.")
+
+    c.setFillColor(colors.HexColor("#C42026"))
+    c.setFont("Helvetica-Bold", 16.5)
+    c.drawCentredString(cx, height - 149, "Department Of Information Technology")
+
+    # 80 Years Logo (1947-2027) beside the EYIS-2k'27 pill (replaces 25th year badge)
+    pill_w = 224.0
+    pill_h = 37.0
+    pill_x = cx - pill_w / 2.0
+    pill_y = height - 208.0
+
+    if os.path.exists(logo_80_file):
+        try:
+            c.drawImage(
+                logo_80_file,
+                pill_x - 84,
+                pill_y - 20,
+                width=68,
+                height=70,
+                preserveAspectRatio=True,
+                mask="auto",
+            )
+        except Exception:
+            pass
+
+    # Crimson pill with crisp white EYIS-2k'27 title
+    c.setFillColor(colors.HexColor("#DD1E45"))
+    c.roundRect(pill_x, pill_y, pill_w, pill_h, 16, fill=1, stroke=0)
+
+    c.setFillColor(colors.white)
+    c.setFont("Times-BoldItalic", 26.5)
+    c.drawCentredString(cx, pill_y + 9.0, "EYIS-2k\u201927")
+
+    # Arched navy 'Certificate' heading below the pill
+    _draw_arched_certificate_title(
+        c,
+        cx,
+        pill_y - 28.0,
+        "Certificate",
+        "Times-Roman",
+        27.5,
+        radius=360.0,
+        fill_color=colors.HexColor("#1E2B58"),
     )
 
-    date_clause = f" held during <b>{_esc(event_date)}</b>" if (event_date or "").strip() else ""
+    # Low-opacity EYIS ribbon watermark centered behind body text
+    if os.path.exists(wm_file):
+        try:
+            wm_w = 285.0
+            wm_h = 156.0
+            c.drawImage(
+                wm_file,
+                cx - wm_w / 2.0,
+                148,
+                width=wm_w,
+                height=wm_h,
+                preserveAspectRatio=True,
+                mask="auto",
+            )
+        except Exception:
+            pass
+
+    # Certificate Body Paragraph (Times-Italic, aligned & crisp, no broken underline spans)
+    rank_labels = {1: "First", 2: "Second", 3: "Third"}
+    is_winner = winner_rank in rank_labels
+    display_date = (event_date or "").strip() or "7th January, 2027"
+    display_date_nbsp = _esc(display_date).replace(" ", "&nbsp;")
+
+    body_style = ParagraphStyle(
+        "CertTemplateBody",
+        parent=styles["Normal"],
+        fontName="Times-Italic",
+        fontSize=15.4,
+        leading=28.0,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#162447"),
+    )
+
+    name_html = f"<b><font color='#0B4C8C'>{_esc(participant_name)}</font></b>"
+    dept_college_html = f"<b><font color='#162447'>{_esc(department_name)}, {_esc(college_name)}</font></b>"
+    event_html = f"<b><font color='#0B4C8C'>{_esc(event_name)}</font></b>"
+    date_html = f"<b><font color='#162447'>{display_date_nbsp}</font></b>"
+
     if is_winner:
-        rank_text = rank_labels[winner_rank]
+        prize_word = rank_labels[winner_rank]
+        prize_html = f"<b><font color='#B91C1C'>{prize_word}&nbsp;prize</font></b>"
         body_html = (
-            f"This is to certify that <b><font color='#1558C9'>{_esc(participant_name)}</font></b> "
-            f"of <b>{_esc(department_name)}</b>, <b>{_esc(college_name)}</b> "
-            f"has secured <b><font color='#0A1633'>{rank_text}</font></b> in "
-            f"<b>{_esc(event_name)}</b> at <b>EYIS-2k'27 \u2014 State Level Inter-Collegiate Meet</b>, "
-            f"organized by the Department Of Information Technology{date_clause}."
+            f"This is to certify that Mr./Ms.&nbsp;{name_html} of {dept_college_html} "
+            f"has participated and won {prize_html} in {event_html} "
+            f"competition conducted by the Department Of Information Technology, "
+            f"V.H.N.S.N&nbsp;College&nbsp;(Autonomous), Virudhunagar on {date_html}."
         )
     else:
         body_html = (
-            f"This is to certify that <b><font color='#1558C9'>{_esc(participant_name)}</font></b> "
-            f"of <b>{_esc(department_name)}</b>, <b>{_esc(college_name)}</b> "
-            f"has actively participated in <b>{_esc(event_name)}</b> at "
-            f"<b>EYIS-2k'27 \u2014 State Level Inter-Collegiate Meet</b>, "
-            f"organized by the Department Of Information Technology{date_clause}."
+            f"This is to certify that Mr./Ms.&nbsp;{name_html} of {dept_college_html} "
+            f"has participated in {event_html} "
+            f"competition conducted by the Department Of Information Technology, "
+            f"V.H.N.S.N&nbsp;College&nbsp;(Autonomous), Virudhunagar on {date_html}."
         )
 
     para = Paragraph(body_html, body_style)
-    max_w = width - 150
-    _, p_height = para.wrap(max_w, 200)
-    para.drawOn(c, 75, height - 246 - p_height)
+    max_w = width - 144.0
+    _, p_height = para.wrap(max_w, 220)
+    # Center the body paragraph vertically in the open space between Certificate heading and signatures
+    body_area_top = pill_y - 44.0
+    body_area_bottom = 122.0
+    body_y = body_area_bottom + (body_area_top - body_area_bottom - p_height) / 2.0
+    para.drawOn(c, 72.0, body_y)
 
-    # Two blank signature lines at bottom: HOD and Principal (President signature removed)
-    sig_y = 82
-    col_xs = [width * 0.28, width * 0.72]
-    sig_titles = [
-        ("Head of the Department", "Department Of Information Technology"),
-        ("Principal", "Virudhunagar Hindu Nadars\u2019 Senthikumara Nadar College"),
+    # Two Signatures Only: Head of the Department (left) and Principal (right) — SF Coordinator removed
+    sig_y = 66.0
+    col_xs = [width * 0.27, width * 0.73]
+    sig_entries = [
+        ("Mr. Z. Ramya Sushil", "Head of the Department"),
+        ("Dr. A. Sarathi", "Principal"),
     ]
-    c.setStrokeColor(colors.HexColor("#1F2937"))
-    c.setLineWidth(1.0)
-    for x, (role, sub_role) in zip(col_xs, sig_titles):
-        c.line(x - 105, sig_y + 24, x + 105, sig_y + 24)
-        c.setFillColor(colors.HexColor("#030407"))
-        c.setFont("Helvetica-Bold", 10.5)
-        c.drawCentredString(x, sig_y + 8, role)
-        c.setFillColor(colors.HexColor("#4B5563"))
-        c.setFont("Helvetica", 8.2)
-        c.drawCentredString(x, sig_y - 6, sub_role)
+    for x, (person_name, role_title) in zip(col_xs, sig_entries):
+        c.setFillColor(colors.HexColor("#C2185B"))
+        c.setFont("Helvetica-Bold", 13.0)
+        c.drawCentredString(x, sig_y + 15.0, person_name)
+        c.setFillColor(colors.HexColor("#162447"))
+        c.setFont("Helvetica", 12.0)
+        c.drawCentredString(x, sig_y - 2.0, role_title)
 
     c.showPage()
     c.save()
