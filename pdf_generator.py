@@ -951,43 +951,46 @@ def generate_certificate_pdf(
         logo_80_file = os.path.join(img_dir, "logo_80.png")
     wm_file = os.path.join(img_dir, "cert_eyis_watermark.png")
 
-    # Left College Logo & Right IT Department Globe Logo
+    # Top-Left College Logo + Estd: 1947 below it, Top-Right 80 Years Logo (1947-2027)
     if os.path.exists(college_logo_file):
         try:
             c.drawImage(
                 college_logo_file,
                 52,
-                height - 138,
-                width=86,
-                height=86,
+                height - 130,
+                width=82,
+                height=82,
                 preserveAspectRatio=True,
                 mask="auto",
             )
+            c.setFillColor(colors.HexColor("#162447"))
+            c.setFont("Helvetica-Bold", 9.5)
+            c.drawCentredString(93, height - 143, "Estd: 1947")
         except Exception:
             pass
 
-    if os.path.exists(it_logo_file):
+    if os.path.exists(logo_80_file):
         try:
             c.drawImage(
-                it_logo_file,
-                width - 138,
-                height - 138,
-                width=86,
-                height=86,
+                logo_80_file,
+                width - 144,
+                height - 142,
+                width=94,
+                height=96,
                 preserveAspectRatio=True,
                 mask="auto",
             )
         except Exception:
             pass
 
-    # Latest Webpage Header Details (centered cleanly between the two side logos)
+    # Latest Webpage Header Details (centered cleanly between the two top corner logos)
     cx = width / 2.0
     styles = getSampleStyleSheet()
 
     _draw_condensed_centered_text(
         c,
         cx,
-        height - 70,
+        height - 68,
         "Virudhunagar Hindu Nadars\u2019 Senthikumara Nadar College",
         "Helvetica-Bold",
         21.5,
@@ -999,7 +1002,7 @@ def generate_certificate_pdf(
     c.setFont("Times-Roman", 11.8)
     c.drawCentredString(
         cx,
-        height - 89,
+        height - 87,
         "(A Govt. Aided Autonomous Institution, Affiliated to Madurai Kamaraj University)",
     )
 
@@ -1018,30 +1021,30 @@ def generate_certificate_pdf(
         naac_style,
     )
     _, naac_h = naac_para.wrap(500, 30)
-    naac_para.drawOn(c, cx - 250, height - 107 - (naac_h - 11.8))
+    naac_para.drawOn(c, cx - 250, height - 105 - (naac_h - 11.8))
 
     c.setFillColor(colors.HexColor("#162447"))
     c.setFont("Times-Roman", 12.6)
-    c.drawCentredString(cx, height - 125, "VIRUDHUNAGAR - 626 001, Tamil Nadu, India.")
+    c.drawCentredString(cx, height - 123, "VIRUDHUNAGAR - 626 001, Tamil Nadu, India.")
 
     c.setFillColor(colors.HexColor("#C42026"))
-    c.setFont("Helvetica-Bold", 16.5)
-    c.drawCentredString(cx, height - 149, "Department Of Information Technology")
+    c.setFont("Helvetica-Bold", 20.0)
+    c.drawCentredString(cx, height - 150, "Department Of Information Technology")
 
-    # 80 Years Logo (1947-2027) beside the EYIS-2k'27 pill (replaces 25th year badge)
+    # Centered EYIS-2k'27 pill with IT Department Globe Logo on the left-center side (generous spacing)
     pill_w = 224.0
-    pill_h = 37.0
+    pill_h = 38.0
     pill_x = cx - pill_w / 2.0
-    pill_y = height - 208.0
+    pill_y = height - 210.0
 
-    if os.path.exists(logo_80_file):
+    if os.path.exists(it_logo_file):
         try:
             c.drawImage(
-                logo_80_file,
-                pill_x - 84,
-                pill_y - 20,
-                width=68,
-                height=70,
+                it_logo_file,
+                pill_x - 118,
+                pill_y - 22,
+                width=76,
+                height=72,
                 preserveAspectRatio=True,
                 mask="auto",
             )
@@ -1054,13 +1057,13 @@ def generate_certificate_pdf(
 
     c.setFillColor(colors.white)
     c.setFont("Times-BoldItalic", 26.5)
-    c.drawCentredString(cx, pill_y + 9.0, "EYIS-2k\u201927")
+    c.drawCentredString(cx, pill_y + 9.5, "EYIS-2k\u201927")
 
     # Arched navy 'Certificate' heading below the pill
     _draw_arched_certificate_title(
         c,
         cx,
-        pill_y - 28.0,
+        pill_y - 29.0,
         "Certificate",
         "Times-Roman",
         27.5,
@@ -1071,8 +1074,8 @@ def generate_certificate_pdf(
     # Low-opacity EYIS ribbon watermark centered behind body text
     if os.path.exists(wm_file):
         try:
-            wm_w = 285.0
-            wm_h = 156.0
+            wm_w = 300.0
+            wm_h = 164.0
             c.drawImage(
                 wm_file,
                 cx - wm_w / 2.0,
@@ -1085,7 +1088,7 @@ def generate_certificate_pdf(
         except Exception:
             pass
 
-    # Certificate Body Paragraph (Times-Italic, aligned & crisp, no broken underline spans)
+    # Certificate Body Paragraph (Times-Italic, larger font, centered cleanly)
     rank_labels = {1: "First", 2: "Second", 3: "Third"}
     is_winner = winner_rank in rank_labels
     display_date = (event_date or "").strip() or "7th January, 2027"
@@ -1095,8 +1098,8 @@ def generate_certificate_pdf(
         "CertTemplateBody",
         parent=styles["Normal"],
         fontName="Times-Italic",
-        fontSize=15.4,
-        leading=28.0,
+        fontSize=17.5,
+        leading=30.0,
         alignment=TA_CENTER,
         textColor=colors.HexColor("#162447"),
     )
@@ -1124,13 +1127,13 @@ def generate_certificate_pdf(
         )
 
     para = Paragraph(body_html, body_style)
-    max_w = width - 144.0
-    _, p_height = para.wrap(max_w, 220)
+    max_w = width - 136.0
+    _, p_height = para.wrap(max_w, 240)
     # Center the body paragraph vertically in the open space between Certificate heading and signatures
     body_area_top = pill_y - 44.0
-    body_area_bottom = 122.0
+    body_area_bottom = 116.0
     body_y = body_area_bottom + (body_area_top - body_area_bottom - p_height) / 2.0
-    para.drawOn(c, 72.0, body_y)
+    para.drawOn(c, 68.0, body_y)
 
     # Two Signatures Only: Head of the Department (left) and Principal (right) — SF Coordinator removed
     sig_y = 66.0
