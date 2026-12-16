@@ -26,7 +26,7 @@ def _resolve_smtp_config(settings):
     from_name = (
         settings.get("smtp_from_name")
         or Config.SMTP_FROM_NAME
-        or "EYIS'2k27 - Department Of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College"
+        or "EYIS-2k'27 - Department Of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College"
     ).strip()
 
     security = (settings.get("smtp_security") or "").strip().lower()
@@ -126,7 +126,7 @@ def build_team_certificates_message(team, registrations, settings, logo_path, sm
     department_name = team["department_name"]
     recipient = team["leader_email"]
 
-    subject = f"EYIS'2k27 Certificates & Payment Receipt | Lot #{lot_no} – {college_name}"
+    subject = f"EYIS-2k'27 Certificates & Payment Receipt | Lot #{lot_no} – {college_name}"
 
     cert_regs = filter_certificate_registrations(registrations)
 
@@ -139,14 +139,14 @@ def build_team_certificates_message(team, registrations, settings, logo_path, sm
     body = (
         f"Dear Coordinator / Team Leader ({college_name} – {department_name}),\n\n"
         f"Greetings from the Department Of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar!\n\n"
-        f"Thank you for participating in EYIS'2k27 — State Level Inter-Collegiate Meet (Lot Number: {lot_no}).\n"
+        f"Thank you for participating in EYIS-2k'27 — State Level Inter-Collegiate Meet (Lot Number: {lot_no}).\n"
         f"Please find attached the digital certificates for your team along with your submitted payment receipt:\n\n"
         + "\n".join(summary_lines)
         + "\n\nAttached Files:\n"
         "  1. Merit Certificate(s) (1st / 2nd / 3rd Place) & Participation Certificate(s) (non-winning participants) (PDF)\n"
         "  2. Submitted Registration Payment Receipt\n\n"
         "Warm regards,\n"
-        "Organizing Committee — EYIS'2k27\n"
+        "Organizing Committee — EYIS-2k'27\n"
         "Department Of Information Technology\n"
         "Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar – 626001\n"
     )
@@ -169,7 +169,7 @@ def build_team_certificates_message(team, registrations, settings, logo_path, sm
         )
         rank_tag = f"Winner_{reg['winner_rank']}" if reg.get("winner_rank") in (1, 2, 3) else "Participation"
         cert_name = (
-            f"EYIS2k27_Lot{lot_no}_{_safe_filename(reg['event_name'])}_{_safe_filename(reg['participant_name'])}_{rank_tag}.pdf"
+            f"EYIS-2k27_Lot{lot_no}_{_safe_filename(reg['event_name'])}_{_safe_filename(reg['participant_name'])}_{rank_tag}.pdf"
         )
         msg.add_attachment(
             pdf_buf.read(),

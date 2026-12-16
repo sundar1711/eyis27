@@ -104,7 +104,7 @@ def generate_demo_payment_screenshot(upi_id="vhnsnit.eyis27@okaxis", amount=236)
     pill_w, pill_h = 220, 36
     pill_rect = (cx - pill_w // 2, 298, cx + pill_w // 2, 298 + pill_h)
     draw.rounded_rectangle(pill_rect, radius=18, fill=card_bg, outline=border_gray, width=1)
-    _draw_centered_text(draw, cx, 305, "EYIS'2k27 Registration", f_sub, text_dark)
+    _draw_centered_text(draw, cx, 305, "EYIS-2k'27 Registration", f_sub, text_dark)
 
     # Main White Receipt Card
     card_rect = (26, 356, W - 26, 744)

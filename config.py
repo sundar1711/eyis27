@@ -61,7 +61,7 @@ class Config:
     SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
     SMTP_FROM_NAME = os.getenv(
         "SMTP_FROM_NAME",
-        "EYIS'2k27 - Department Of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College",
+        "EYIS-2k'27 - Department Of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College",
     )
 
     FEE_PER_PARTICIPANT = 236

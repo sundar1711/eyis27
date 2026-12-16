@@ -1,4 +1,4 @@
-# EYIS'2k27 — State Level Inter-Collegiate Meet Web Application
+# EYIS-2k'27 — State Level Inter-Collegiate Meet Web Application
 **Department of Information Technology | Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar – 626001**
 
 ## Tech Stack

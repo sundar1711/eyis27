@@ -2027,7 +2027,7 @@ def admin_download_all_ppts():
         zip_buf,
         mimetype="application/zip",
         as_attachment=True,
-        download_name="EYIS2k27_All_Paper_Presentations.zip",
+        download_name="EYIS-2k27_All_Paper_Presentations.zip",
     )
 
 
@@ -2066,9 +2066,9 @@ def admin_export_event_pdf():
 
     pdf_buf = generate_staff_event_report_pdf(events_with_rows)
     fname = (
-        f"EYIS2k27_Event_Report_{events_with_rows[0]['event']['slug']}.pdf"
+        f"EYIS-2k27_Event_Report_{events_with_rows[0]['event']['slug']}.pdf"
         if len(events_with_rows) == 1
-        else "EYIS2k27_All_Events_Staff_Report.pdf"
+        else "EYIS-2k27_All_Events_Staff_Report.pdf"
     )
     return send_file(pdf_buf, mimetype="application/pdf", as_attachment=True, download_name=fname)
 
@@ -2120,7 +2120,7 @@ def admin_export_winners_pdf():
         pdf_buf,
         mimetype="application/pdf",
         as_attachment=True,
-        download_name="EYIS2k27_Event_Wise_Winners_List.pdf",
+        download_name="EYIS-2k27_Event_Wise_Winners_List.pdf",
     )
 
 
@@ -2158,7 +2158,7 @@ def admin_export_participations_pdf():
         pdf_buf,
         mimetype="application/pdf",
         as_attachment=True,
-        download_name="EYIS2k27_Team_Wise_Participations_List.pdf",
+        download_name="EYIS-2k27_Team_Wise_Participations_List.pdf",
     )
 
 
@@ -2198,7 +2198,7 @@ def admin_export_feedback_pdf():
         pdf_buf,
         mimetype="application/pdf",
         as_attachment=True,
-        download_name="EYIS2k27_Detailed_Feedback_Report.pdf",
+        download_name="EYIS-2k27_Detailed_Feedback_Report.pdf",
     )
 
 
@@ -2240,9 +2240,9 @@ def admin_export_team_verification_pdf():
 
     pdf_buf = generate_team_verification_pdf(teams_data)
     fname = (
-        f"EYIS2k27_Verification_Lot_{teams_data[0]['lot_number']}.pdf"
+        f"EYIS-2k27_Verification_Lot_{teams_data[0]['lot_number']}.pdf"
         if len(teams_data) == 1
-        else "EYIS2k27_All_Teams_Verification_Sheets.pdf"
+        else "EYIS-2k27_All_Teams_Verification_Sheets.pdf"
     )
     return send_file(pdf_buf, mimetype="application/pdf", as_attachment=True, download_name=fname)
 
@@ -2355,7 +2355,7 @@ def admin_preview_certificate():
         buf,
         mimetype="application/pdf",
         as_attachment=False,
-        download_name="EYIS2k27_Certificate_Preview.pdf",
+        download_name="EYIS-2k27_Certificate_Preview.pdf",
     )
 
 
@@ -2429,7 +2429,7 @@ def admin_download_certificates_zip():
                             else "Participation"
                         )
                         pdf_name = (
-                            f"EYIS2k27_Lot{lot_no}_{_safe_zip_part(reg['event_name'])}"
+                            f"EYIS-2k27_Lot{lot_no}_{_safe_zip_part(reg['event_name'])}"
                             f"_{_safe_zip_part(reg['participant_name'])}_{rank_tag}.pdf"
                         )
                         arcname = (
@@ -2442,9 +2442,9 @@ def admin_download_certificates_zip():
             zip_buf.seek(0)
             if len(teams) == 1 and team_id_raw != "all":
                 t0 = teams[0]
-                dl_name = f"EYIS2k27_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_Certificates.zip"
+                dl_name = f"EYIS-2k27_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_Certificates.zip"
             else:
-                dl_name = "EYIS2k27_All_Colleges_Certificates.zip"
+                dl_name = "EYIS-2k27_All_Colleges_Certificates.zip"
 
             return send_file(
                 zip_buf,
@@ -2540,7 +2540,7 @@ def admin_send_certificates():
                 err_msg = None
                 sent_count += 1
             except Exception as exc:
-                subject = f"EYIS'2k27 Certificates & Payment Receipt | Lot #{team['lot_number']}"
+                subject = f"EYIS-2k'27 Certificates & Payment Receipt | Lot #{team['lot_number']}"
                 status = "FAILED"
                 err_msg = str(exc)
                 failed_count += 1

@@ -119,7 +119,7 @@ def generate_staff_event_report_pdf(events_with_rows):
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS'2k27 Event Attendance Report",
+        title="EYIS-2k'27 Event Attendance Report",
     )
     st = _bw_styles()
     story = []
@@ -133,7 +133,7 @@ def generate_staff_event_report_pdf(events_with_rows):
 
         story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
         story.append(Paragraph("Department Of Information Technology", st["dept"]))
-        story.append(Paragraph("EYIS'2k27 — STATE LEVEL INTER-COLLEGIATE MEET | EVENT PARTICIPANTS &amp; SIGNATURE SHEET", st["sub"]))
+        story.append(Paragraph("EYIS-2k'27 — STATE LEVEL INTER-COLLEGIATE MEET | EVENT PARTICIPANTS &amp; SIGNATURE SHEET", st["sub"]))
         story.append(Spacer(1, 10))
 
         coord_display = (ev.get("coordinator_name") or "").strip()
@@ -300,7 +300,7 @@ def generate_team_verification_pdf(teams_data):
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS'2k27 Team Verification Sheet",
+        title="EYIS-2k'27 Team Verification Sheet",
     )
     st = _bw_styles()
     story = []
@@ -311,7 +311,7 @@ def generate_team_verification_pdf(teams_data):
 
         story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
         story.append(Paragraph("Department Of Information Technology", st["dept"]))
-        story.append(Paragraph("EYIS'2k27 — STATE LEVEL INTER-COLLEGIATE MEET | TEAM VERIFICATION SHEET", st["sub"]))
+        story.append(Paragraph("EYIS-2k'27 — STATE LEVEL INTER-COLLEGIATE MEET | TEAM VERIFICATION SHEET", st["sub"]))
         story.append(Spacer(1, 10))
 
         info_rows = [
@@ -453,14 +453,14 @@ def generate_winners_list_pdf(events_with_winners):
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS'2k27 Event-Wise Winners List",
+        title="EYIS-2k'27 Event-Wise Winners List",
     )
     st = _bw_styles()
     story = []
 
     story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
     story.append(Paragraph("Department Of Information Technology", st["dept"]))
-    story.append(Paragraph("EYIS'2k27 — STATE LEVEL INTER-COLLEGIATE MEET | EVENT-WISE WINNERS LIST", st["sub"]))
+    story.append(Paragraph("EYIS-2k'27 — STATE LEVEL INTER-COLLEGIATE MEET | EVENT-WISE WINNERS LIST", st["sub"]))
     story.append(Spacer(1, 12))
 
     rank_labels = {1: "1st Place", 2: "2nd Place", 3: "3rd Place"}
@@ -543,14 +543,14 @@ def generate_team_participations_pdf(teams_with_participations):
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS'2k27 Team-Wise Participations List",
+        title="EYIS-2k'27 Team-Wise Participations List",
     )
     st = _bw_styles()
     story = []
 
     story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
     story.append(Paragraph("Department Of Information Technology", st["dept"]))
-    story.append(Paragraph("EYIS'2k27 — STATE LEVEL INTER-COLLEGIATE MEET | TEAM-WISE PARTICIPATIONS LIST", st["sub"]))
+    story.append(Paragraph("EYIS-2k'27 — STATE LEVEL INTER-COLLEGIATE MEET | TEAM-WISE PARTICIPATIONS LIST", st["sub"]))
     story.append(Spacer(1, 12))
 
     if not teams_with_participations:
@@ -655,14 +655,14 @@ def generate_detailed_feedback_pdf(feedback_list, missing_feedback_teams=None, f
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS'2k27 Detailed Team Feedback Report",
+        title="EYIS-2k'27 Detailed Team Feedback Report",
     )
     st = _bw_styles()
     story = []
 
     story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
     story.append(Paragraph("Department Of Information Technology", st["dept"]))
-    story.append(Paragraph("EYIS'2k27 — STATE LEVEL INTER-COLLEGIATE MEET | DETAILED TEAM FEEDBACK REPORT", st["sub"]))
+    story.append(Paragraph("EYIS-2k'27 — STATE LEVEL INTER-COLLEGIATE MEET | DETAILED TEAM FEEDBACK REPORT", st["sub"]))
     story.append(Spacer(1, 10))
 
     missing_list = missing_feedback_teams or []
@@ -830,7 +830,7 @@ def generate_certificate_pdf(
     buffer = io.BytesIO()
     width, height = landscape(A4)  # 841.89 x 595.27 pt
     c = canvas.Canvas(buffer, pagesize=landscape(A4))
-    c.setTitle(f"EYIS'2k27 Certificate - {participant_name}")
+    c.setTitle(f"EYIS-2k'27 Certificate - {participant_name}")
 
     # Clean off-white / ivory card surface
     c.setFillColor(colors.HexColor("#FCFDFF"))
@@ -935,7 +935,7 @@ def generate_certificate_pdf(
     # Symposium Title
     c.setFillColor(colors.HexColor("#1558C9"))
     c.setFont("Helvetica-Bold", 15)
-    c.drawCentredString(width / 2, height - 166, "EYIS'2k27 \u2014 STATE LEVEL INTER-COLLEGIATE MEET")
+    c.drawCentredString(width / 2, height - 166, "EYIS-2k'27 \u2014 STATE LEVEL INTER-COLLEGIATE MEET")
 
     # Certificate Title
     rank_labels = {1: "First Place", 2: "Second Place", 3: "Third Place"}
@@ -970,7 +970,7 @@ def generate_certificate_pdf(
             f"This is to certify that <b><font color='#1558C9'>{_esc(participant_name)}</font></b> "
             f"of <b>{_esc(department_name)}</b>, <b>{_esc(college_name)}</b> "
             f"has secured <b><font color='#0A1633'>{rank_text}</font></b> in "
-            f"<b>{_esc(event_name)}</b> at <b>EYIS'2k27 \u2014 State Level Inter-Collegiate Meet</b>, "
+            f"<b>{_esc(event_name)}</b> at <b>EYIS-2k'27 \u2014 State Level Inter-Collegiate Meet</b>, "
             f"organized by the Department Of Information Technology{date_clause}."
         )
     else:
@@ -978,7 +978,7 @@ def generate_certificate_pdf(
             f"This is to certify that <b><font color='#1558C9'>{_esc(participant_name)}</font></b> "
             f"of <b>{_esc(department_name)}</b>, <b>{_esc(college_name)}</b> "
             f"has actively participated in <b>{_esc(event_name)}</b> at "
-            f"<b>EYIS'2k27 \u2014 State Level Inter-Collegiate Meet</b>, "
+            f"<b>EYIS-2k'27 \u2014 State Level Inter-Collegiate Meet</b>, "
             f"organized by the Department Of Information Technology{date_clause}."
         )
 

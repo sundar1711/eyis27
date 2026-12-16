@@ -24,11 +24,10 @@ DEFAULT_EVENTS = [
         "max_participants": 1,
         "requires_ppt": 0,
         "rules": (
-            "1. Individual event (1 participant per team).\n"
-            "2. Languages permitted: C, C++, Python, or Java.\n"
-            "3. Problem statements will be provided on the spot.\n"
-            "4. Internet access and external devices are strictly prohibited.\n"
-            "5. Judges' decision will be final."
+            "1. Only one participant per department.\n"
+            "2. Problem will be given on the spot.\n"
+            "3. Participants can use either C or Java for solving the problem.\n"
+            "4. Time duration is one hour."
         ),
         "venue": "IT Programming Lab I",
         "timing": "10:15 AM – 11:30 AM",
@@ -42,11 +41,10 @@ DEFAULT_EVENTS = [
         "max_participants": 1,
         "requires_ppt": 0,
         "rules": (
-            "1. Individual event (1 participant per team).\n"
-            "2. Participants must identify and fix syntax, logical, and runtime errors.\n"
-            "3. Preliminary written round followed by a practical debugging round.\n"
-            "4. Time limit will be strictly enforced.\n"
-            "5. Judges' decision will be final."
+            "1. One participant per Department.\n"
+            "2. C and Java Language program will be given to the participant with bugs.\n"
+            "3. The participant should correct the errors without removing any lines.\n"
+            "4. Time duration is one hour."
         ),
         "venue": "IT Programming Lab II",
         "timing": "10:15 AM – 11:30 AM",
@@ -60,11 +58,9 @@ DEFAULT_EVENTS = [
         "max_participants": 2,
         "requires_ppt": 0,
         "rules": (
-            "1. Maximum of 2 participants per team.\n"
-            "2. Questions will cover Computer Science, IT trends, and General Tech.\n"
-            "3. Preliminary written round; top 6 teams qualify for the stage finals.\n"
-            "4. Electronic gadgets are not permitted inside the hall.\n"
-            "5. Quizmaster's decision will be final."
+            "1. Two Participants per Department.\n"
+            "2. Online preliminary test will be conducted.\n"
+            "3. The top five teams of the preliminary test will be selected for the finals on stage."
         ),
         "venue": "IT Seminar Hall",
         "timing": "11:30 AM – 12:45 PM",
@@ -78,11 +74,9 @@ DEFAULT_EVENTS = [
         "max_participants": 2,
         "requires_ppt": 0,
         "rules": (
-            "1. Maximum of 2 participants per team.\n"
-            "2. Mixed word-puzzle, clue-based, and vocabulary rounds covering technical and general concepts.\n"
-            "3. Preliminary round followed by buzzer/stage finals.\n"
-            "4. Prompting from the audience will lead to disqualification.\n"
-            "5. Judges' decision will be final."
+            "1. Two Participants per Department.\n"
+            "2. Preliminary test will be conducted.\n"
+            "3. The top five teams of the preliminary test will be selected for the finals on stage."
         ),
         "venue": "Conference Room – IT Block",
         "timing": "01:30 PM – 02:30 PM",
@@ -93,14 +87,17 @@ DEFAULT_EVENTS = [
     {
         "slug": "treasure-hunt",
         "name": "Treasure Hunt",
-        "max_participants": 3,
+        "max_participants": 2,
         "requires_ppt": 0,
         "rules": (
-            "1. Maximum of 3 participants per team.\n"
-            "2. Teams must decode sequential clues across the campus.\n"
-            "3. Damaging campus property or interfering with other teams is prohibited.\n"
-            "4. All team members must remain together during clue verification.\n"
-            "5. First team to reach the final treasure wins."
+            "1. Two Participants per Department.\n"
+            "2. Participants are advised to prepare topics in C, C++, Java, Python, Operating Systems, Machine Learning, Data Structures, and Cryptography.\n"
+            "3. This is an on-system treasure hunt conducted in the computer lab, not an outdoor physical hunt.\n"
+            "4. Evaluation will be based on both time and accuracy.\n"
+            "5. If your answer to the first question does not match the stored result, you cannot move on to the next question.\n"
+            "6. Time Limit is 60 Minutes.\n"
+            "7. Tools Allowed: pen and paper only (No Compilers, calculators or phones).\n"
+            "8. Chain Rule: Each Stage uses the exact number (N1 to N6) produced by the previous stage."
         ),
         "venue": "College Main Quadrangle",
         "timing": "02:30 PM – 03:30 PM",
@@ -114,11 +111,9 @@ DEFAULT_EVENTS = [
         "max_participants": 2,
         "requires_ppt": 1,
         "rules": (
-            "1. Maximum of 2 participants per team.\n"
-            "2. Teams must upload their presentation (.ppt, .pptx, or .pdf) during registration.\n"
-            "3. Topics may cover AI, Cybersecurity, Cloud Computing, IoT, or Emerging IT.\n"
-            "4. Presentation duration: 7 minutes + 3 minutes Q&A.\n"
-            "5. Judges' decision will be final."
+            "1. Two Participants per Department.\n"
+            "2. Full paper should reach us on or before 5th January 2027.\n"
+            "3. Duration for presentation is 8 minutes and for question answering 2 minutes."
         ),
         "venue": "Main Auditorium",
         "timing": "10:30 AM – 12:30 PM",
@@ -129,14 +124,13 @@ DEFAULT_EVENTS = [
     {
         "slug": "as-you-like-it",
         "name": "As You Like It",
-        "max_participants": 4,
+        "max_participants": 5,
         "requires_ppt": 0,
         "rules": (
-            "1. Maximum of 4 participants per team.\n"
-            "2. Creative tech-themed performance (skit, mime, ad-zap, or variety act).\n"
-            "3. Maximum stage time: 5 minutes.\n"
-            "4. Content must remain respectful and college-appropriate.\n"
-            "5. Judges' decision will be final."
+            "1. Five Participants per Department.\n"
+            "2. Time limit is 5 minutes for each team.\n"
+            "3. It must not contain anything that is offensive, or disrespectful to any group.\n"
+            "4. Participants are not allowed to use fire or any kind of breakable things and sharp material on the stage."
         ),
         "venue": "Main Auditorium",
         "timing": "02:30 PM – 03:45 PM",
@@ -148,14 +142,18 @@ DEFAULT_EVENTS = [
 
 DEFAULT_SETTINGS = {
     "overall_rules": (
-        "1. Only one-time online registration is permitted per college team using a valid Coordinator / Team Leader email address.\n"
-        "2. Each participant is permitted to participate in only ONE event, with a registration fee of ₹236 per participant (inclusive of all taxes).\n"
-        "3. All participants must carry their valid college ID card and the assigned Lot Number on the day of the symposium.\n"
-        "4. Teams are not required to participate in all events; you may register for one or more events of your choice.\n"
-        "5. For Paper Presentation, uploading the presentation file (.ppt, .pptx, or .pdf) during registration is mandatory.\n"
-        "6. Participants must report at their respective event venues at least 15 minutes before the scheduled timing.\n"
-        "7. Formal dress code and strict discipline must be maintained inside the campus.\n"
-        "8. The decision of the judges and event coordinators will be final and binding."
+        "1. Students from B.Sc(CS), B.C.A, and B.Sc(IT) disciplines are eligible to participate in these events.\n"
+        "2. One team per department and a team of Maximum 15 participants are allowed.\n"
+        "3. A College may allow more than one team from different departments.\n"
+        "4. Registration fee per student is Rs. 236/-.\n"
+        "5. Participants must bring their bonafide certificate duly signed by the HOD.\n"
+        "6. Students are expected to wear their ID card at all times.\n"
+        "7. Lunch will be provided.\n"
+        "8. Only one-time online registration is permitted per team through this portal using a valid Coordinator / Team Leader email address on or before 4th Jan 2027.\n"
+        "9. Vulgarities in any form will lead to disqualification of the entire team.\n"
+        "10. In all the competitions, the Judge's decision will be final.\n"
+        "11. Spot registration is not permitted.\n"
+        "12. The Overall championship will be determined strictly on the basis of technical events only. (Excluding 'As You Like It')"
     ),
     "payment_instructions": (
         "Registration Fee: ₹236 per participant (inclusive of all taxes; each participant is allowed in only one event).\n"
@@ -566,6 +564,38 @@ def ensure_database_and_tables():
                             'Mixed word-puzzle, clue-based, and vocabulary rounds covering technical and general concepts.'
                         )
                     WHERE slug = 'connections' OR LOWER(name) = 'connections'
+                    """
+                )
+
+            # One-time migration to apply updated EYIS-2k'27 general & event-wise rules
+            cur.execute(
+                "SELECT setting_value FROM settings WHERE setting_key = 'rules_schema_version'"
+            )
+            ver_row = cur.fetchone()
+            if not ver_row or ver_row["setting_value"] != "eyis-2k27-v2":
+                for ev in DEFAULT_EVENTS:
+                    cur.execute(
+                        """
+                        UPDATE events
+                        SET max_participants = %s,
+                            rules = %s
+                        WHERE slug = %s
+                        """,
+                        (ev["max_participants"], ev["rules"], ev["slug"]),
+                    )
+                cur.execute(
+                    """
+                    INSERT INTO settings (setting_key, setting_value)
+                    VALUES ('overall_rules', %s)
+                    ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                    """,
+                    (DEFAULT_SETTINGS["overall_rules"],),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO settings (setting_key, setting_value)
+                    VALUES ('rules_schema_version', 'eyis-2k27-v2')
+                    ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
                     """
                 )
 
