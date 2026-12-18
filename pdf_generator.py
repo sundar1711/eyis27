@@ -1,5 +1,6 @@
 import io
 import os
+import re
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
@@ -928,7 +929,7 @@ def _draw_centered_rich_body(
     runs,
     font_size=17.5,
     leading=30.0,
-    word_space_extra=1.8,
+    word_space_extra=0.7,
 ):
     """
     Tokenizes styled runs [(text, font_name, hex_color), ...], wraps cleanly into max_w,
@@ -948,24 +949,30 @@ def _draw_centered_rich_body(
             tokens.append(cur_token)
             cur_token = []
 
-    for text, font_name, hex_col in runs:
+    for run in runs:
+        text, font_name, hex_col = run[0], run[1], run[2]
+        is_sup = bool(run[3]) if len(run) > 3 else False
         col_obj = colors.HexColor(hex_col)
         parts = text.split(" ")
         for p_idx, part in enumerate(parts):
             if part:
                 # Replace non-breaking space marker \u00a0 with visual slightly-wider space
                 display_part = part.replace("\u00a0", " ")
-                cur_token.append((display_part, font_name, col_obj))
+                cur_token.append((display_part, font_name, col_obj, is_sup))
             if p_idx < len(parts) - 1:
                 flush_token()
     flush_token()
 
+    sup_size = font_size * 0.60
+    sup_raise = font_size * 0.36
+
     def token_width(tok):
         total = 0.0
-        for txt, fn, _ in tok:
+        for txt, fn, _, is_sup in tok:
+            fs = sup_size if is_sup else font_size
             # Slightly widen internal nbsp inside a token too
             nbsp_cnt = txt.count(" ")
-            total += c.stringWidth(txt, fn, font_size) + nbsp_cnt * (word_space_extra * 0.75)
+            total += c.stringWidth(txt, fn, fs) + nbsp_cnt * (word_space_extra * 0.75)
         return total
 
     lines = []
@@ -995,21 +1002,23 @@ def _draw_centered_rich_body(
         for t_idx, tok in enumerate(line_tokens):
             if t_idx > 0:
                 x += base_space_w
-            for txt, fn, col_obj in tok:
+            for txt, fn, col_obj, is_sup in tok:
+                fs = sup_size if is_sup else font_size
+                y_pos = baseline_y + (sup_raise if is_sup else 0.0)
                 c.setFillColor(col_obj)
-                c.setFont(fn, font_size)
+                c.setFont(fn, fs)
                 if " " in txt:
                     sub_words = txt.split(" ")
-                    sub_gap = c.stringWidth(" ", fn, font_size) + word_space_extra * 0.75
+                    sub_gap = c.stringWidth(" ", fn, fs) + word_space_extra * 0.75
                     for sw_idx, sw in enumerate(sub_words):
                         if sw_idx > 0:
                             x += sub_gap
                         if sw:
-                            c.drawString(x, baseline_y, sw)
-                            x += c.stringWidth(sw, fn, font_size)
+                            c.drawString(x, y_pos, sw)
+                            x += c.stringWidth(sw, fn, fs)
                 else:
-                    c.drawString(x, baseline_y, txt)
-                    x += c.stringWidth(txt, fn, font_size)
+                    c.drawString(x, y_pos, txt)
+                    x += c.stringWidth(txt, fn, fs)
 
 
 def _draw_condensed_centered_text(c, cx, y, text, font_name, font_size, horiz_scale=88, fill_color=colors.black):
@@ -1321,6 +1330,17 @@ def generate_certificate_pdf(
             ]
         )
 
+    date_runs = []
+    pos = 0
+    for m in re.finditer(r"(\d+)(st|nd|rd|th)\b", display_date_nbsp, re.IGNORECASE):
+        if m.start() > pos:
+            date_runs.append((display_date_nbsp[pos:m.start()], "Times-Bold", navy_col))
+        date_runs.append((m.group(1), "Times-Bold", navy_col))
+        date_runs.append((m.group(2), "Times-Bold", navy_col, True))
+        pos = m.end()
+    if pos < len(display_date_nbsp):
+        date_runs.append((display_date_nbsp[pos:], "Times-Bold", navy_col))
+
     runs.extend(
         [
             (
@@ -1329,7 +1349,7 @@ def generate_certificate_pdf(
                 "Times-Italic",
                 navy_col,
             ),
-            (display_date_nbsp, "Times-Bold", navy_col),
+            *date_runs,
             (".", "Times-Italic", navy_col),
         ]
     )
@@ -1346,7 +1366,7 @@ def generate_certificate_pdf(
         runs=runs,
         font_size=17.5,
         leading=31.0,
-        word_space_extra=1.8,
+        word_space_extra=0.7,
     )
 
     # Two Signatures Only: Head of the Department (left) and Principal (right) — SF Coordinator removed
