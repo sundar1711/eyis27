@@ -1,8 +1,13 @@
+import base64
+import json
 import mimetypes
 import os
 import re
 import smtplib
+import socket
 import ssl
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
 
 from config import Config
@@ -11,7 +16,52 @@ from pdf_generator import filter_certificate_registrations, generate_certificate
 _APP_PW_GROUPED_RE = re.compile(r"^[A-Za-z0-9]{4}(?: [A-Za-z0-9]{4}){3}$")
 
 
+def _ipv4_create_connection(host, port, timeout=15, source_address=None):
+    """Connects using IPv4 first to avoid Docker/Railway IPv6 egress hangs, falling back to any family."""
+    last_err = None
+    for family in (socket.AF_INET, socket.AF_UNSPEC):
+        try:
+            infos = socket.getaddrinfo(host, port, family, socket.SOCK_STREAM)
+        except OSError as exc:
+            last_err = exc
+            continue
+        for af, socktype, proto, _, sa in infos:
+            sock = None
+            try:
+                sock = socket.socket(af, socktype, proto)
+                sock.settimeout(timeout)
+                if source_address:
+                    sock.bind(source_address)
+                sock.connect(sa)
+                return sock
+            except OSError as exc:
+                last_err = exc
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+    if last_err is not None:
+        raise last_err
+    raise OSError(f"Could not resolve {host}:{port}")
+
+
+class _IPv4SMTP(smtplib.SMTP):
+    def _get_socket(self, host, port, timeout):
+        return _ipv4_create_connection(host, port, timeout, self.source_address)
+
+
+class _IPv4SMTP_SSL(smtplib.SMTP_SSL):
+    def _get_socket(self, host, port, timeout):
+        sock = _ipv4_create_connection(host, port, timeout, self.source_address)
+        return self.context.wrap_socket(sock, server_hostname=self._host)
+
+
 def _resolve_smtp_config(settings):
+    transport = (settings.get("mail_transport") or Config.MAIL_TRANSPORT or "smtp").strip().lower()
+    if transport not in ("smtp", "brevo", "resend", "webhook"):
+        transport = "smtp"
+
     host = (settings.get("smtp_host") or Config.SMTP_HOST or "").strip()
     port_raw = (settings.get("smtp_port") or str(Config.SMTP_PORT) or "587").strip()
     try:
@@ -26,7 +76,7 @@ def _resolve_smtp_config(settings):
     from_name = (
         settings.get("smtp_from_name")
         or Config.SMTP_FROM_NAME
-        or "EYIS-2k'27 - Department Of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College"
+        or "EYIS-2k'27 - Department of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College"
     ).strip()
 
     security = (settings.get("smtp_security") or "").strip().lower()
@@ -53,59 +103,164 @@ def _resolve_smtp_config(settings):
         effective_mode = security
 
     return {
+        "transport": transport,
         "host": host,
         "port": port,
         "username": username,
         "password": password,
         "from_name": from_name,
         "security": effective_mode,
+        "raw_security": security,
+        "api_key": (settings.get("mail_api_key") or Config.MAIL_API_KEY or "").strip(),
+        "webhook_url": (settings.get("mail_webhook_url") or Config.MAIL_WEBHOOK_URL or "").strip(),
+        "webhook_secret": (settings.get("mail_webhook_secret") or Config.MAIL_WEBHOOK_SECRET or "").strip(),
     }
 
 
+def _try_smtp_connect(host, port, mode, username, password, timeout=18):
+    ssl_ctx = ssl.create_default_context()
+    if mode == "ssl":
+        server = _IPv4SMTP_SSL(host, port, timeout=timeout, context=ssl_ctx)
+        server.ehlo()
+    else:
+        server = _IPv4SMTP(host, port, timeout=timeout)
+        server.ehlo()
+        if mode == "starttls":
+            server.starttls(context=ssl_ctx)
+            server.ehlo()
+    server.login(username, password)
+    return server
+
+
 def open_smtp_connection(smtp_cfg):
-    """Opens and authenticates an SMTP/SMTPS connection based on port & security mode."""
+    """
+    Opens an authenticated SMTP/SMTPS connection (IPv4-first with automatic 587<->465 fallback),
+    or returns a sentinel transport descriptor for HTTPS mail transports (Brevo/Resend/Webhook).
+    """
+    transport = smtp_cfg.get("transport", "smtp")
+    if transport in ("brevo", "resend"):
+        if not smtp_cfg.get("api_key"):
+            raise RuntimeError(f"Please enter your {transport.title()} API Key in Email Configuration.")
+        if not smtp_cfg.get("username"):
+            raise RuntimeError("Please enter your Sender Email address (verified in your mail provider).")
+        return {"_https_transport": transport, "cfg": smtp_cfg}
+    if transport == "webhook":
+        if not smtp_cfg.get("webhook_url"):
+            raise RuntimeError("Please enter your Google Apps Script / HTTPS Mail Webhook URL.")
+        return {"_https_transport": "webhook", "cfg": smtp_cfg}
+
     if not smtp_cfg["host"] or not smtp_cfg["username"] or not smtp_cfg["password"]:
         raise RuntimeError(
-            "SMTP credentials are not configured. Please update SMTP settings in the Admin Panel or .env file."
+            "SMTP credentials are not configured. Please update Mail settings in the Admin Panel or .env file."
         )
 
-    ssl_ctx = ssl.create_default_context()
-    mode = smtp_cfg["security"]
     host = smtp_cfg["host"]
     port = smtp_cfg["port"]
+    mode = smtp_cfg["security"]
+    username = smtp_cfg["username"]
+    password = smtp_cfg["password"]
 
+    attempts = [(port, mode)]
+    if port == 587:
+        attempts.append((465, "ssl"))
+    elif port == 465:
+        attempts.append((587, "starttls"))
+
+    last_exc = None
+    for idx, (try_port, try_mode) in enumerate(attempts):
+        try:
+            return _try_smtp_connect(host, try_port, try_mode, username, password, timeout=18)
+        except smtplib.SMTPAuthenticationError as exc:
+            raise RuntimeError(
+                f"SMTP authentication failed for {username}. "
+                "For Gmail, ensure 2-Step Verification is enabled and use a 16-character App Password (without spaces). "
+                f"({exc})"
+            ) from exc
+        except (smtplib.SMTPServerDisconnected, TimeoutError, socket.timeout, OSError) as exc:
+            last_exc = exc
+            if idx < len(attempts) - 1:
+                continue
+            raise RuntimeError(
+                f"SMTP connection failed ({host}:{port} & fallback): {exc}. "
+                "Note: Railway Trial/Free plans often block outbound SMTP ports 465/587. "
+                "If hosted on Railway, switch Email Transport to 'Brevo HTTPS API (Port 443)', "
+                "'Resend HTTPS API (Port 443)', or 'Google Apps Script Webhook (Port 443)'."
+            ) from exc
+
+    raise RuntimeError(f"SMTP connection failed: {last_exc}")
+
+
+def _https_json_request(url, method="GET", payload=None, headers=None, timeout=30):
+    req_headers = {"Accept": "application/json", "User-Agent": "EYIS-2k27-Mailer/1.0"}
+    if headers:
+        req_headers.update(headers)
+    data_bytes = None
+    if payload is not None:
+        data_bytes = json.dumps(payload).encode("utf-8")
+        req_headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data_bytes, headers=req_headers, method=method)
     try:
-        if mode == "ssl":
-            server = smtplib.SMTP_SSL(host, port, timeout=60, context=ssl_ctx)
-            server.ehlo()
-        else:
-            server = smtplib.SMTP(host, port, timeout=60)
-            server.ehlo()
-            if mode == "starttls":
-                server.starttls(context=ssl_ctx)
-                server.ehlo()
-
-        server.login(smtp_cfg["username"], smtp_cfg["password"])
-        return server
-    except smtplib.SMTPAuthenticationError as exc:
-        raise RuntimeError(
-            f"SMTP authentication failed for {smtp_cfg['username']}. "
-            "For Gmail, ensure 2-Step Verification is enabled and use a 16-character App Password. "
-            f"({exc})"
-        ) from exc
-    except smtplib.SMTPServerDisconnected as exc:
-        raise RuntimeError(
-            f"SMTP server disconnected unexpectedly ({host}:{port}, mode={mode}). "
-            "Check that port 587 uses STARTTLS or port 465 uses SSL/TLS, and verify firewall/network allows outbound SMTP."
-        ) from exc
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return resp.status, raw
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {exc.code} from mail API: {err_body[:300]}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"HTTPS mail request failed: {exc.reason}") from exc
 
 
 def test_smtp_connection(settings):
-    """Tests SMTP connectivity and login, raising a clear RuntimeError on failure."""
+    """Tests configured email transport (SMTP or HTTPS Port 443 API), raising RuntimeError on failure."""
     smtp_cfg = _resolve_smtp_config(settings)
+    transport = smtp_cfg["transport"]
+
+    if transport == "brevo":
+        if not smtp_cfg["api_key"] or not smtp_cfg["username"]:
+            raise RuntimeError("Brevo requires both Sender Email and Brevo API Key.")
+        _, raw = _https_json_request(
+            "https://api.brevo.com/v3/account",
+            method="GET",
+            headers={"api-key": smtp_cfg["api_key"]},
+            timeout=20,
+        )
+        info = json.loads(raw) if raw else {}
+        acct_email = info.get("email") or smtp_cfg["username"]
+        smtp_cfg["display_summary"] = f"Brevo HTTPS API connected (Account: {acct_email}, Port 443)"
+        return smtp_cfg
+
+    if transport == "resend":
+        if not smtp_cfg["api_key"] or not smtp_cfg["username"]:
+            raise RuntimeError("Resend requires both Sender Email and Resend API Key.")
+        _https_json_request(
+            "https://api.resend.com/domains",
+            method="GET",
+            headers={"Authorization": f"Bearer {smtp_cfg['api_key']}"},
+            timeout=20,
+        )
+        smtp_cfg["display_summary"] = f"Resend HTTPS API connected (Sender: {smtp_cfg['username']}, Port 443)"
+        return smtp_cfg
+
+    if transport == "webhook":
+        if not smtp_cfg["webhook_url"]:
+            raise RuntimeError("Please provide the Google Apps Script / HTTPS Webhook URL.")
+        _, raw = _https_json_request(
+            smtp_cfg["webhook_url"],
+            method="POST",
+            payload={"action": "ping", "secret": smtp_cfg["webhook_secret"]},
+            timeout=20,
+        )
+        smtp_cfg["display_summary"] = f"HTTPS Mail Webhook reachable ({raw[:80]})"
+        return smtp_cfg
+
     server = open_smtp_connection(smtp_cfg)
     try:
         server.noop()
+        actual_port = getattr(server, "port", smtp_cfg["port"])
+        actual_mode = "SSL" if isinstance(server, smtplib.SMTP_SSL) else smtp_cfg["security"].upper()
+        smtp_cfg["display_summary"] = (
+            f"SMTP connection & login succeeded ({smtp_cfg['host']}:{actual_port} via {actual_mode})."
+        )
     finally:
         try:
             server.quit()
@@ -119,7 +274,7 @@ def _safe_filename(text):
     return "_".join(filter(None, cleaned.split("_"))) or "file"
 
 
-def build_team_certificates_message(team, registrations, settings, logo_path, smtp_cfg):
+def _prepare_team_email_data(team, registrations, settings, logo_path):
     event_date = settings.get("event_date", "7th January, 2027")
     lot_no = team["lot_number"]
     college_name = team["college_name"]
@@ -127,7 +282,6 @@ def build_team_certificates_message(team, registrations, settings, logo_path, sm
     recipient = team["leader_email"]
 
     subject = f"EYIS-2k'27 Certificates & Payment Receipt | Lot #{lot_no} – {college_name}"
-
     cert_regs = filter_certificate_registrations(registrations)
 
     rank_map = {1: "First Place", 2: "Second Place", 3: "Third Place"}
@@ -138,7 +292,7 @@ def build_team_certificates_message(team, registrations, settings, logo_path, sm
 
     body = (
         f"Dear Coordinator / Team Leader ({college_name} – {department_name}),\n\n"
-        f"Greetings from the Department Of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar!\n\n"
+        f"Greetings from the Department of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar!\n\n"
         f"Thank you for participating in EYIS-2k'27 — State Level Inter-Collegiate Meet (Lot Number: {lot_no}).\n"
         f"Please find attached the digital certificates for your team along with your submitted payment receipt:\n\n"
         + "\n".join(summary_lines)
@@ -147,16 +301,11 @@ def build_team_certificates_message(team, registrations, settings, logo_path, sm
         "  2. Submitted Registration Payment Receipt\n\n"
         "Warm regards,\n"
         "Organizing Committee — EYIS-2k'27\n"
-        "Department Of Information Technology\n"
+        "Department of Information Technology\n"
         "Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar – 626001\n"
     )
 
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = f"{smtp_cfg['from_name']} <{smtp_cfg['username']}>"
-    msg["To"] = recipient
-    msg.set_content(body)
-
+    attachments = []
     for reg in cert_regs:
         pdf_buf = generate_certificate_pdf(
             participant_name=reg["participant_name"],
@@ -171,11 +320,14 @@ def build_team_certificates_message(team, registrations, settings, logo_path, sm
         cert_name = (
             f"EYIS-2k27_Lot{lot_no}_{_safe_filename(reg['event_name'])}_{_safe_filename(reg['participant_name'])}_{rank_tag}.pdf"
         )
-        msg.add_attachment(
-            pdf_buf.read(),
-            maintype="application",
-            subtype="pdf",
-            filename=cert_name,
+        attachments.append(
+            {
+                "filename": cert_name,
+                "maintype": "application",
+                "subtype": "pdf",
+                "content_type": "application/pdf",
+                "data": pdf_buf.read(),
+            }
         )
 
     receipt_path = team.get("payment_receipt_path")
@@ -188,24 +340,129 @@ def build_team_certificates_message(team, registrations, settings, logo_path, sm
         orig_name = team.get("payment_receipt_original_name") or os.path.basename(receipt_path)
         attach_name = f"Payment_Receipt_Lot{lot_no}_{orig_name}"
         with open(receipt_path, "rb") as rf:
-            msg.add_attachment(
-                rf.read(),
-                maintype=maintype,
-                subtype=subtype,
-                filename=attach_name,
+            attachments.append(
+                {
+                    "filename": attach_name,
+                    "maintype": maintype,
+                    "subtype": subtype,
+                    "content_type": f"{maintype}/{subtype}",
+                    "data": rf.read(),
+                }
             )
 
+    return recipient, subject, body, attachments
+
+
+def build_team_certificates_message(team, registrations, settings, logo_path, smtp_cfg):
+    recipient, subject, body, attachments = _prepare_team_email_data(team, registrations, settings, logo_path)
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f"{smtp_cfg['from_name']} <{smtp_cfg['username']}>"
+    msg["To"] = recipient
+    msg.set_content(body)
+
+    for att in attachments:
+        msg.add_attachment(
+            att["data"],
+            maintype=att["maintype"],
+            subtype=att["subtype"],
+            filename=att["filename"],
+        )
+
     return msg, subject
+
+
+def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, attachments):
+    if transport == "brevo":
+        payload = {
+            "sender": {"name": smtp_cfg["from_name"], "email": smtp_cfg["username"]},
+            "to": [{"email": recipient}],
+            "subject": subject,
+            "textContent": body,
+            "attachment": [
+                {
+                    "name": att["filename"],
+                    "content": base64.b64encode(att["data"]).decode("ascii"),
+                }
+                for att in attachments
+            ],
+        }
+        _https_json_request(
+            "https://api.brevo.com/v3/smtp/email",
+            method="POST",
+            payload=payload,
+            headers={"api-key": smtp_cfg["api_key"]},
+            timeout=60,
+        )
+        return
+
+    if transport == "resend":
+        from_header = f"{smtp_cfg['from_name']} <{smtp_cfg['username']}>"
+        payload = {
+            "from": from_header,
+            "to": [recipient],
+            "subject": subject,
+            "text": body,
+            "attachments": [
+                {
+                    "filename": att["filename"],
+                    "content": base64.b64encode(att["data"]).decode("ascii"),
+                }
+                for att in attachments
+            ],
+        }
+        _https_json_request(
+            "https://api.resend.com/emails",
+            method="POST",
+            payload=payload,
+            headers={"Authorization": f"Bearer {smtp_cfg['api_key']}"},
+            timeout=60,
+        )
+        return
+
+    if transport == "webhook":
+        payload = {
+            "action": "send",
+            "secret": smtp_cfg["webhook_secret"],
+            "to": recipient,
+            "from_name": smtp_cfg["from_name"],
+            "subject": subject,
+            "body": body,
+            "attachments": [
+                {
+                    "filename": att["filename"],
+                    "content_type": att["content_type"],
+                    "content_base64": base64.b64encode(att["data"]).decode("ascii"),
+                }
+                for att in attachments
+            ],
+        }
+        _, raw = _https_json_request(smtp_cfg["webhook_url"], method="POST", payload=payload, timeout=60)
+        if raw:
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict) and parsed.get("success") is False:
+                    raise RuntimeError(parsed.get("error") or "Webhook returned failure.")
+            except json.JSONDecodeError:
+                pass
+        return
 
 
 def send_team_certificates_email(team, registrations, settings, logo_path, server=None):
     """
     Generates all winner/participation certificates for the team,
     attaches them alongside the team's uploaded payment receipt,
-    and emails them to team['leader_email'].
-    Returns (subject, active_server) when server is managed by caller, or subject if standalone.
+    and emails them to team['leader_email'] via SMTP or HTTPS transport.
     """
     smtp_cfg = _resolve_smtp_config(settings)
+    transport = smtp_cfg["transport"]
+
+    if transport in ("brevo", "resend", "webhook"):
+        recipient, subject, body, attachments = _prepare_team_email_data(team, registrations, settings, logo_path)
+        _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, attachments)
+        active = server if server is not None else {"_https_transport": transport, "cfg": smtp_cfg}
+        return (subject, active) if server is not None else subject
+
     msg, subject = build_team_certificates_message(team, registrations, settings, logo_path, smtp_cfg)
 
     own_server = server is None
@@ -214,7 +471,6 @@ def send_team_certificates_email(team, registrations, settings, logo_path, serve
         try:
             active_server.send_message(msg)
         except (smtplib.SMTPServerDisconnected, OSError):
-            # Reconnect once if the server closed an idle/throttled connection
             try:
                 active_server.close()
             except Exception:

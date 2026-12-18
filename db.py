@@ -163,6 +163,13 @@ DEFAULT_SETTINGS = {
     ),
     "event_date": "7th January, 2027",
     "whatsapp_group_link": "",
+    "payment_upi_id": "",
+    "payment_payee_name": "VHNSN College (IT Dept)",
+    "payment_upi_mc": "",
+    "mail_transport": "smtp",
+    "mail_api_key": "",
+    "mail_webhook_url": "",
+    "mail_webhook_secret": "",
     "smtp_host": "",
     "smtp_port": "",
     "smtp_username": "",
@@ -375,6 +382,20 @@ def ensure_database_and_tables():
                     REFERENCES `teams`(`id`) ON DELETE CASCADE,
                   CONSTRAINT `fk_fb_event` FOREIGN KEY (`event_id`)
                     REFERENCES `events`(`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS `general_feedback` (
+                  `id` INT AUTO_INCREMENT PRIMARY KEY,
+                  `team_id` INT NOT NULL UNIQUE,
+                  `rating` TINYINT NOT NULL,
+                  `feedback_text` TEXT NOT NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  CONSTRAINT `fk_gfb_team` FOREIGN KEY (`team_id`)
+                    REFERENCES `teams`(`id`) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """
             )

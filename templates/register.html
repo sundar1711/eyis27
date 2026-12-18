@@ -87,8 +87,8 @@
     <div class="card" style="margin-bottom: 20px;">
       <h3 class="card-title">2. Select Events &amp; Enter Participant Names</h3>
       <p style="margin: -6px 0 14px; color: var(--text-secondary); font-size: 0.9rem;">
-        Participating in all events is <strong>not mandatory</strong>. Select only the events your team wishes to join.
-        For each selected event, entering <strong>all participant names is mandatory</strong>, and names must contain <strong>letters and spaces only</strong> (no numbers or special characters).
+        Participating in all the events is <strong>not mandatory</strong>.
+        <strong>Entering all the participants' names is mandatory for each selected event</strong> (letters and spaces only, no numbers or special characters).
       </p>
 
       <div class="event-cards-grid">
@@ -139,8 +139,8 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
             {% endfor %}
 
             {% if ev.requires_ppt %}
-            <div class="form-group" style="margin-top: 12px; margin-bottom: 0; padding: 12px; border-radius: 8px; background: rgba(21, 88, 201, 0.14); border: 1px dashed rgba(59, 130, 246, 0.55);">
-              <label class="form-label" for="paperPptInput_{{ ev.id }}" style="color: #9ec2ff;">
+            <div class="form-group ppt-upload-box">
+              <label class="form-label text-accent" for="paperPptInput_{{ ev.id }}">
                 Upload Presentation File (.ppt / .pptx / .pdf) *
               </label>
               <input
@@ -174,9 +174,14 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
               style="width: 176px; height: 176px; display: block; object-fit: contain;"
             />
           </div>
-          <div style="margin-top: 6px; font-size: 0.78rem; color: #9ec2ff; font-weight: 600;">
+          <div style="margin-top: 6px; font-size: 0.78rem; font-weight: 600;" class="text-accent">
             Scan QR Code to Pay
           </div>
+          {% if payment_upi_id %}
+          <div style="margin-top: 3px; font-size: 0.74rem; color: var(--text-secondary); word-break: break-all;">
+            UPI ID: <strong style="color: var(--text-strong);">{{ payment_upi_id }}</strong>
+          </div>
+          {% endif %}
         </div>
         {% endif %}
 
@@ -194,38 +199,62 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
         </div>
 
         <div style="flex: 0 0 auto; text-align: center; max-width: 196px;">
-          <div style="font-size: 0.78rem; color: #fde68a; font-weight: 700; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em;">
+          <div style="font-size: 0.78rem; font-weight: 700; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--warning);">
             Demo Screenshot
           </div>
           <button
             type="button"
             id="openDemoScreenshotBtn"
-            style="background: #ffffff; padding: 6px; border-radius: 12px; border: 2px solid rgba(59, 130, 246, 0.55); cursor: pointer; display: inline-block; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);"
+            style="background: #ffffff; padding: 6px; border-radius: 12px; border: 2px solid var(--border-strong); cursor: pointer; display: inline-block; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);"
             title="Click to enlarge demo payment screenshot"
           >
             <img
-              src="{{ url_for('serve_demo_payment_screenshot') }}"
+              src="{{ url_for('serve_demo_payment_screenshot', v=qr_version) }}"
               alt="Demo Payment Screenshot Reference"
               style="width: 168px; height: auto; display: block; border-radius: 8px;"
             />
           </button>
-          <div style="margin-top: 6px; font-size: 0.76rem; color: #9ec2ff;">
+          <div style="margin-top: 6px; font-size: 0.76rem;" class="text-accent">
             Click image to enlarge<br />(Sample ₹{{ fee_per_participant }} incl. tax receipt)
           </div>
         </div>
       </div>
 
       <div class="fee-summary-box">
-        <div>
-          <div style="font-size: 0.85rem; color: #b7d2ff; text-transform: uppercase; letter-spacing: 0.05em;">
+        <div style="flex: 1 1 260px;">
+          <div style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em;" class="text-accent">
             Calculated Registration Fee (₹{{ fee_per_participant }} per participant, inclusive of all taxes)
           </div>
-          <div style="margin-top: 4px; font-size: 0.95rem; color: #dbeafe;">
+          <div style="margin-top: 4px; font-size: 0.95rem; color: var(--text-primary);">
             Total Participants: <strong id="uniqueCountDisplay">0</strong>
-            <span id="uniqueNamesPreview" style="color: #93b4f5; font-size: 0.85rem; display: block; margin-top: 2px;"></span>
+            <span id="uniqueNamesPreview" class="text-accent-soft" style="font-size: 0.85rem; display: block; margin-top: 2px;"></span>
           </div>
         </div>
-        <div class="fee-amount" id="totalFeeDisplay">₹0</div>
+        <div class="upi-pay-actions">
+          <div class="fee-amount" id="totalFeeDisplay">₹0</div>
+          {% if payment_upi_id %}
+          <a
+            href="#upi-disabled"
+            id="upiPayBtn"
+            class="btn btn-upi btn-sm"
+            aria-disabled="true"
+            style="opacity: 0.5; pointer-events: none;"
+            title="Enter participant names first to pay exact calculated amount via your UPI app"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+            </svg>
+            <span id="upiPayBtnText">Enter Participants to Pay via UPI</span>
+          </a>
+          <div style="font-size: 0.74rem; color: var(--text-muted); text-align: right;">
+            Direct UPI App Link &middot; To: <strong>{{ payment_upi_id }}</strong>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+      <div id="upiDesktopHint" class="alert alert-info" style="display: none; margin-top: -8px; margin-bottom: 14px; font-size: 0.85rem;">
+        Opening your installed UPI payment app for <strong>₹<span id="upiHintAmt">0</span></strong> to <strong>{{ payment_upi_id }}</strong>.
+        If you are on a desktop/laptop without a UPI app, please scan the QR code above using GPay, PhonePe, Paytm, or BHIM on your mobile phone.
       </div>
 
       <div class="form-group" style="margin-bottom: 0;">
@@ -263,7 +292,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
       <strong>Details cannot be modified after final registration is submitted.</strong>
     </div>
 
-    <div id="confirmSummaryBody" style="font-size: 0.93rem; color: #e2ecff;"></div>
+    <div id="confirmSummaryBody" style="font-size: 0.93rem; color: var(--text-primary);"></div>
 
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" id="editDetailsBtn">Edit Details</button>
@@ -284,7 +313,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
     </p>
     <div style="background: #ffffff; padding: 8px; border-radius: 12px; display: inline-block;">
       <img
-        src="{{ url_for('serve_demo_payment_screenshot') }}"
+        src="{{ url_for('serve_demo_payment_screenshot', v=qr_version) }}"
         alt="Demo Payment Screenshot Full Preview"
         style="max-width: 100%; max-height: 68vh; display: block; border-radius: 8px;"
       />
@@ -299,6 +328,11 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
 {% block scripts %}
 <script>
   window.FEE_PER_PARTICIPANT = {{ fee_per_participant }};
+  window.PAYMENT_UPI_CONFIG = {
+    upiId: {{ payment_upi_id | tojson }},
+    payeeName: {{ payment_payee_name | tojson }},
+    mc: {{ payment_upi_mc | tojson }}
+  };
 </script>
 <script src="{{ url_for('static', filename='js/register.js') }}"></script>
 {% endblock %}

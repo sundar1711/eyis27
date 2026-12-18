@@ -61,8 +61,18 @@ class Config:
     SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
     SMTP_FROM_NAME = os.getenv(
         "SMTP_FROM_NAME",
-        "EYIS-2k'27 - Department Of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College",
+        "EYIS-2k'27 - Department of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College",
     )
+
+    MAIL_TRANSPORT = os.getenv("MAIL_TRANSPORT", "smtp").strip().lower()
+    MAIL_API_KEY = (
+        os.getenv("MAIL_API_KEY")
+        or os.getenv("BREVO_API_KEY")
+        or os.getenv("RESEND_API_KEY")
+        or ""
+    ).strip()
+    MAIL_WEBHOOK_URL = os.getenv("MAIL_WEBHOOK_URL", "").strip()
+    MAIL_WEBHOOK_SECRET = os.getenv("MAIL_WEBHOOK_SECRET", "").strip()
 
     FEE_PER_PARTICIPANT = 236
     STARTING_LOT_NUMBER = 20

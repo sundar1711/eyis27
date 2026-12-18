@@ -26,8 +26,8 @@
         <span class="lot-pill" style="background: linear-gradient(135deg, #b45309 0%, #d97706 100%);">Pending Verification</span>
       {% endif %}
       <div>
-        <div style="font-weight: 700; color: #ffffff; font-size: 0.98rem;">{{ team.college_name }}</div>
-        <div style="font-size: 0.84rem; color: #9ec2ff;">{{ team.department_name }} &middot; {{ team.leader_email }}</div>
+        <div style="font-weight: 700; font-size: 0.98rem;" class="text-strong">{{ team.college_name }}</div>
+        <div style="font-size: 0.84rem;" class="text-accent">{{ team.department_name }} &middot; {{ team.leader_email }}</div>
       </div>
     </div>
     <a href="{{ url_for('team_logout') }}" class="btn btn-danger btn-sm">Logout</a>
@@ -41,10 +41,10 @@
   {% if team.verification_status == 'PENDING' %}
   <!-- WAITING FOR VERIFICATION DESK APPROVAL -->
   <div class="card" style="max-width: 760px; margin: 16px auto; text-align: center; border-color: rgba(245, 158, 11, 0.5);">
-    <div class="hero-badge" style="background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.5); color: #fde68a;">
+    <div class="hero-badge badge-warning">
       Verification In Progress
     </div>
-    <h2 style="margin: 4px 0 10px; font-size: clamp(1.4rem, 3vw, 1.9rem); color: #ffffff;">
+    <h2 style="margin: 4px 0 10px; font-size: clamp(1.4rem, 3vw, 1.9rem);" class="text-strong">
       Waiting for Verification Desk Approval
     </h2>
     <p style="margin: 0 auto 18px; max-width: 580px; color: var(--text-secondary); font-size: 0.96rem;">
@@ -56,8 +56,8 @@
       <button type="button" class="btn btn-primary btn-sm" onclick="checkStatusNow()">Refresh Now</button>
     </div>
 
-    <div style="text-align: left; margin-top: 8px; padding: 16px; border-radius: 12px; background: rgba(6, 10, 20, 0.88); border: 1px solid var(--border-subtle);">
-      <div style="font-weight: 700; color: #dbeafe; margin-bottom: 10px;">Submitted Details (Under Review)</div>
+    <div class="sub-panel-box" style="text-align: left; margin-top: 8px; padding: 16px;">
+      <div style="font-weight: 700; margin-bottom: 10px;" class="text-strong">Submitted Details (Under Review)</div>
       <div style="display: grid; gap: 6px; font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 12px;">
         <div><strong>College:</strong> {{ team.college_name }}</div>
         <div><strong>Department:</strong> {{ team.department_name }}</div>
@@ -70,7 +70,7 @@
           {% endif %}
         </div>
       </div>
-      <div style="font-weight: 700; color: #dbeafe; margin-bottom: 6px;">Requested Event Entries:</div>
+      <div style="font-weight: 700; margin-bottom: 6px;" class="text-strong">Requested Event Entries:</div>
       <ul style="margin: 0; padding-left: 20px; color: var(--text-secondary); font-size: 0.9rem;">
         {% for ev in registered_events %}
         <li><strong>{{ ev.event_name }}:</strong> {{ ev.participants | join(", ") }}</li>
@@ -85,7 +85,7 @@
     <div class="alert alert-error" style="margin-bottom: 12px;">
       <strong>Registration Not Approved by Verification Desk</strong>
     </div>
-    <p style="margin: 0 0 10px; color: #e2ecff;">
+    <p style="margin: 0 0 10px; color: var(--text-primary);">
       Reason: <strong>{{ team.rejection_reason or 'Submitted details or payment receipt could not be verified.' }}</strong>
     </p>
     <p style="margin: 0; color: var(--text-secondary); font-size: 0.92rem;">
@@ -107,13 +107,13 @@
   {% endif %}
 
   <!-- EVENT WHATSAPP GROUP CARD -->
-  <div class="card" style="margin-bottom: 20px; border-color: rgba(34, 197, 94, 0.45); background: linear-gradient(135deg, rgba(22, 163, 74, 0.14) 0%, rgba(10, 14, 24, 0.94) 100%);">
+  <div class="card wa-hero-card" style="margin-bottom: 20px;">
     <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;">
       <div style="flex: 1 1 300px;">
-        <div style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #86efac; margin-bottom: 4px;">
+        <div style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--success); margin-bottom: 4px;">
           Lot #{{ team.lot_number }} Allotted &middot; Official Event Communication
         </div>
-        <div style="color: #e2ecff; font-size: 0.94rem;">
+        <div style="color: var(--text-primary); font-size: 0.94rem;">
           The Team Leader / Team Coordinator is kindly requested to join the official EYIS-2k'27 Event WhatsApp Group for important updates, schedule announcements, and information sharing.
         </div>
       </div>
@@ -130,7 +130,7 @@
         Join WhatsApp Group
       </a>
       {% else %}
-      <span class="event-badge" style="background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.45); color: #fde68a;">
+      <span class="event-badge badge-warning">
         WhatsApp Group Link Updating Soon
       </span>
       {% endif %}
@@ -159,16 +159,69 @@
   <div class="card feedback-hero-card" style="margin-bottom: 22px;">
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
       <div>
-        <h3 class="card-title" style="margin: 0;">Event Feedback</h3>
+        <h3 class="card-title" style="margin: 0;">Symposium &amp; Event Feedback</h3>
         <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
-          Rate each event with stars (1–5) and share your feedback below.
+          Share your <strong>General Symposium Feedback</strong> and rate each event with stars (1–5) below.
         </p>
       </div>
-      {% if feedback_by_event %}
-      <span class="event-badge" style="background: rgba(22, 163, 74, 0.22); border-color: rgba(34, 197, 94, 0.45); color: #86efac;">
-        {{ feedback_by_event|length }} {{ 'Event' if feedback_by_event|length == 1 else 'Events' }} Rated
+      {% if feedback_by_event or general_feedback %}
+      <span class="event-badge badge-success">
+        {% if general_feedback %}General{% if feedback_by_event %} + {% endif %}{% endif %}{% if feedback_by_event %}{{ feedback_by_event|length }} {{ 'Event' if feedback_by_event|length == 1 else 'Events' }}{% endif %} Rated
       </span>
       {% endif %}
+    </div>
+
+    <!-- General Symposium Feedback Card -->
+    {% set gen_rating = general_feedback.rating if general_feedback else 0 %}
+    <div
+      class="feedback-event-card general-feedback-card{% if gen_rating > 0 %} has-rating{% endif %}"
+      id="generalFeedbackCard"
+      data-rating="{{ gen_rating }}"
+    >
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;">
+        <div>
+          <strong style="font-size: 1.04rem;" class="text-strong">General Symposium Feedback</strong>
+          <div style="font-size: 0.82rem; color: var(--text-secondary);">
+            Overall arrangements, hospitality, schedule, venue, and symposium experience
+          </div>
+        </div>
+        <div style="display: flex; gap: 6px; align-items: center;">
+          <span class="event-badge">Overall Meet</span>
+          <span
+            class="event-badge badge-success fb-saved-badge"
+            id="generalFbSavedBadge"
+            style="{% if not general_feedback %}display: none;{% endif %}"
+          >
+            Submitted &#10003;
+          </span>
+        </div>
+      </div>
+
+      <div class="star-rating-row">
+        <div class="star-rating-group" role="radiogroup" aria-label="Star rating for General Symposium Feedback">
+          {% for star_val in [1, 2, 3, 4, 5] %}
+          <button
+            type="button"
+            class="star-btn{% if gen_rating >= star_val %} active{% endif %}"
+            data-value="{{ star_val }}"
+            aria-label="{{ star_val }} star{% if star_val > 1 %}s{% endif %} for General Feedback"
+            title="{{ star_val }} / 5"
+          >&#9733;</button>
+          {% endfor %}
+        </div>
+        <span class="star-rating-label">
+          {% if gen_rating > 0 %}{{ gen_rating }} / 5 Stars{% else %}Select stars{% endif %}
+        </span>
+      </div>
+
+      <textarea
+        id="generalFbTextarea"
+        class="form-control fb-textarea"
+        rows="2"
+        maxlength="2000"
+        style="min-height: 72px; font-size: 0.88rem;"
+        placeholder="Write your general feedback or suggestions for EYIS-2k'27..."
+      >{{ general_feedback.feedback_text if general_feedback else '' }}</textarea>
     </div>
 
     <div class="feedback-events-grid" id="teamFeedbackGrid">
@@ -193,14 +246,14 @@
         data-rating="{{ cur_rating }}"
       >
         <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;">
-          <strong style="font-size: 1rem; color: #ffffff;">{{ ev.name }}</strong>
+          <strong style="font-size: 1rem;" class="text-strong">{{ ev.name }}</strong>
           <div style="display: flex; gap: 6px; align-items: center;">
             {% if ev.id in registered_event_ids %}
               <span class="event-badge">Your Event</span>
             {% endif %}
             <span
-              class="event-badge fb-saved-badge"
-              style="background: rgba(22, 163, 74, 0.22); border-color: rgba(34, 197, 94, 0.45); color: #86efac; {% if not existing_fb %}display: none;{% endif %}"
+              class="event-badge badge-success fb-saved-badge"
+              style="{% if not existing_fb %}display: none;{% endif %}"
             >
               Submitted &#10003;
             </span>
@@ -291,9 +344,9 @@
     <h3 class="card-title">Event Rules, Venues &amp; Schedule</h3>
     <div style="display: grid; gap: 16px;">
       {% for ev in all_events %}
-      <div style="padding: 16px; border-radius: 12px; background: rgba(6, 10, 20, 0.9); border: 1px solid var(--border-subtle);">
+      <div class="sub-panel-box" style="padding: 16px;">
         <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
-          <h4 style="margin: 0; font-size: 1.08rem; color: #ffffff;">{{ ev.name }}</h4>
+          <h4 style="margin: 0; font-size: 1.08rem;" class="text-strong">{{ ev.name }}</h4>
           <div style="display: flex; flex-wrap: wrap; gap: 8px;">
             <span class="event-badge">Venue: {{ ev.venue or 'To be announced' }}</span>
             <span class="event-badge">Timing: {{ ev.timing or 'To be announced' }}</span>
@@ -337,7 +390,7 @@
 <div class="modal-backdrop" id="whatsappGroupModal" role="dialog" aria-modal="true" aria-labelledby="waModalTitle">
   <div class="modal-dialog" style="max-width: 520px; text-align: center; border-color: rgba(34, 197, 94, 0.55);">
     <div class="modal-header" style="justify-content: center; position: relative;">
-      <h3 class="modal-title" id="waModalTitle" style="color: #86efac;">Lot #{{ team.lot_number }} Allotted &mdash; Join WhatsApp Group</h3>
+      <h3 class="modal-title" id="waModalTitle" style="color: var(--success);">Lot #{{ team.lot_number }} Allotted &mdash; Join WhatsApp Group</h3>
       <button type="button" class="modal-close" id="closeWaModalBtn" aria-label="Close" style="position: absolute; right: 0;">&times;</button>
     </div>
     <div style="margin: 6px 0 14px; display: inline-flex; align-items: center; justify-content: center; width: 60px; height: 60px; border-radius: 50%; background: rgba(34, 197, 94, 0.16); border: 1px solid rgba(34, 197, 94, 0.45); color: #22c55e;">
@@ -345,7 +398,7 @@
         <path d="M16.01 3.2c-7.07 0-12.8 5.73-12.8 12.8 0 2.26.59 4.47 1.71 6.41L3.1 29l6.77-1.78a12.76 12.76 0 0 0 6.14 1.56h.01c7.07 0 12.8-5.73 12.8-12.8 0-3.42-1.33-6.64-3.75-9.05A12.71 12.71 0 0 0 16.01 3.2zm7.46 18.18c-.31.88-1.82 1.68-2.53 1.78-.65.1-1.47.14-2.37-.15-.55-.17-1.26-.41-2.16-.8-3.8-1.64-6.28-5.46-6.47-5.72-.19-.25-1.54-2.05-1.54-3.91 0-1.86.97-2.77 1.32-3.15.35-.38.76-.48 1.01-.48.25 0 .51.01.73.01.23 0 .55-.09.86.66.31.76 1.07 2.62 1.16 2.81.1.19.16.41.03.66-.13.25-.19.41-.38.63-.19.22-.4.49-.57.66-.19.19-.39.39-.17.77.22.38.98 1.62 2.11 2.62 1.45 1.29 2.67 1.69 3.05 1.88.38.19.6.16.82-.1.22-.25.95-1.11 1.2-1.49.25-.38.5-.31.85-.19.35.13 2.21 1.04 2.59 1.23.38.19.63.28.72.44.1.16.1.92-.21 1.8z"/>
       </svg>
     </div>
-    <p style="margin: 0 0 12px; color: #e2ecff; font-size: 0.98rem; line-height: 1.6;">
+    <p style="margin: 0 0 12px; color: var(--text-primary); font-size: 0.98rem; line-height: 1.6;">
       Congratulations! Your team has been allotted <strong>Lot Number {{ team.lot_number }}</strong>.
     </p>
     <p style="margin: 0 0 18px; color: var(--text-secondary); font-size: 0.93rem; line-height: 1.6;">
@@ -487,7 +540,7 @@
       const btn = document.getElementById("submitTeamFeedbackBtn");
       const feedbacks = [];
 
-      document.querySelectorAll(".feedback-event-card").forEach((card) => {
+      document.querySelectorAll("#teamFeedbackGrid .feedback-event-card").forEach((card) => {
         const eventId = Number(card.dataset.eventId);
         const rating = Number(card.dataset.rating || 0);
         const text = (card.querySelector(".fb-textarea").value || "").trim();
@@ -500,10 +553,20 @@
         }
       });
 
+      const genCard = document.getElementById("generalFeedbackCard");
+      let general_feedback = null;
+      if (genCard) {
+        const gRating = Number(genCard.dataset.rating || 0);
+        const gText = (document.getElementById("generalFbTextarea").value || "").trim();
+        if (gRating > 0 || gText.length > 0) {
+          general_feedback = { rating: gRating, feedback_text: gText };
+        }
+      }
+
       alertBox.style.display = "none";
-      if (!feedbacks.length) {
+      if (!feedbacks.length && !general_feedback) {
         alertBox.className = "alert alert-error";
-        alertBox.textContent = "Please select a star rating for at least one event before submitting.";
+        alertBox.textContent = "Please select a star rating for General Feedback or at least one event before submitting.";
         alertBox.style.display = "block";
         return;
       }
@@ -516,7 +579,7 @@
         const resp = await fetch("/api/team/feedback", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ feedbacks }),
+          body: JSON.stringify({ feedbacks, general_feedback }),
         });
         const data = await resp.json();
         if (!resp.ok || !data.success) {
@@ -526,16 +589,23 @@
           return;
         }
         feedbacks.forEach((item) => {
-          const card = document.querySelector(`.feedback-event-card[data-event-id="${item.event_id}"]`);
+          const card = document.querySelector(`#teamFeedbackGrid .feedback-event-card[data-event-id="${item.event_id}"]`);
           if (card) {
             const badge = card.querySelector(".fb-saved-badge");
             if (badge) badge.style.display = "inline-block";
           }
         });
+        if (data.saved_general) {
+          const gBadge = document.getElementById("generalFbSavedBadge");
+          if (gBadge) gBadge.style.display = "inline-block";
+        }
+        const parts = [];
+        if (data.saved_general) parts.push("General Feedback");
+        if (data.saved_count > 0) parts.push(`${data.saved_count} event(s)`);
         alertBox.className = "alert alert-success";
-        alertBox.textContent = `Thank you! Feedback saved for ${data.saved_count} event(s).`;
+        alertBox.textContent = `Thank you! Feedback saved for ${parts.join(" and ")}.`;
         alertBox.style.display = "block";
-        btn.textContent = "Update Event Feedback";
+        btn.textContent = "Update Feedback";
       } catch (_) {
         alertBox.className = "alert alert-error";
         alertBox.textContent = "Network error while saving feedback.";

@@ -279,9 +279,7 @@
     if (badge) {
       const hasLink = !!val.trim();
       badge.textContent = hasLink ? "Active Link Set" : "Link Not Set";
-      badge.style.background = hasLink ? "rgba(22,163,74,0.22)" : "rgba(245,158,11,0.18)";
-      badge.style.borderColor = hasLink ? "rgba(34,197,94,0.45)" : "rgba(245,158,11,0.45)";
-      badge.style.color = hasLink ? "#86efac" : "#fde68a";
+      badge.className = "event-badge " + (hasLink ? "badge-success" : "badge-warning");
     }
   }
 
@@ -333,11 +331,17 @@
     if (waLink && !/^https?:\/\//i.test(waLink)) {
       waLink = "https://" + waLink;
     }
+    const upiIdEl = document.getElementById("settingPaymentUpiId");
+    const payeeEl = document.getElementById("settingPaymentPayeeName");
+    const upiMcEl = document.getElementById("settingPaymentUpiMc");
     const payload = {
       event_date: document.getElementById("settingEventDate").value,
       whatsapp_group_link: waLink,
       overall_rules: document.getElementById("settingOverallRules").value,
       payment_instructions: document.getElementById("settingPaymentInstructions").value,
+      payment_upi_id: upiIdEl ? upiIdEl.value.trim() : "",
+      payment_payee_name: payeeEl ? payeeEl.value.trim() : "",
+      payment_upi_mc: upiMcEl ? upiMcEl.value.trim() : "",
     };
     const resp = await fetch("/admin/api/settings", {
       method: "PUT",
@@ -511,12 +515,9 @@
       const evRules = card.querySelector(".ev-rules").value;
 
       const wrap = document.createElement("div");
-      wrap.className = "form-group";
+      wrap.className = "form-group sub-panel-box";
       wrap.style.marginBottom = "0";
       wrap.style.padding = "12px";
-      wrap.style.borderRadius = "10px";
-      wrap.style.background = "rgba(6,10,20,0.9)";
-      wrap.style.border = "1px solid var(--border-subtle)";
 
       const label = document.createElement("label");
       label.className = "form-label";
@@ -751,6 +752,17 @@
     return data.success;
   };
 
+  window.downloadAllWinnersCertsZip = async function () {
+    const hasWinner = Array.from(document.querySelectorAll(".winner-select")).some((sel) => !!sel.value);
+    if (!hasWinner) {
+      showAdminToast("Please select at least one event winner (1st, 2nd, or 3rd Place) before downloading winners certificates.", true);
+      return;
+    }
+    const ok = await window.saveWinners(true);
+    if (!ok) return;
+    window.location.href = "/admin/certificates/download-zip?team_id=all&type=winners";
+  };
+
   window.downloadAllCertsZip = async function () {
     const ok = await window.saveWinners(true);
     if (!ok) return;
@@ -809,8 +821,29 @@
     });
   }
 
+  window.toggleMailTransportFields = function () {
+    const sel = document.getElementById("mailTransport");
+    const smtpBox = document.getElementById("smtpOnlyFields");
+    const apiBox = document.getElementById("httpsApiKeyFields");
+    const whBox = document.getElementById("httpsWebhookFields");
+    if (!sel) return;
+    const mode = sel.value;
+    if (smtpBox) smtpBox.style.display = mode === "smtp" ? "" : "none";
+    if (apiBox) apiBox.style.display = (mode === "brevo" || mode === "resend") ? "" : "none";
+    if (whBox) whBox.style.display = mode === "webhook" ? "" : "none";
+  };
+  toggleMailTransportFields();
+
   window.saveSmtpSettings = async function (silent) {
+    const trEl = document.getElementById("mailTransport");
+    const apiEl = document.getElementById("mailApiKey");
+    const whUrlEl = document.getElementById("mailWebhookUrl");
+    const whSecEl = document.getElementById("mailWebhookSecret");
     const payload = {
+      mail_transport: trEl ? trEl.value : "smtp",
+      mail_api_key: apiEl ? apiEl.value.trim() : "",
+      mail_webhook_url: whUrlEl ? whUrlEl.value.trim() : "",
+      mail_webhook_secret: whSecEl ? whSecEl.value.trim() : "",
       smtp_host: document.getElementById("smtpHost").value,
       smtp_port: document.getElementById("smtpPort").value,
       smtp_security: document.getElementById("smtpSecurity").value,
@@ -825,7 +858,7 @@
     });
     const data = await resp.json();
     if (!silent) {
-      showAdminToast(data.success ? "SMTP settings saved." : (data.error || "Failed to save SMTP settings."), !data.success);
+      showAdminToast(data.success ? "Mail settings saved." : (data.error || "Failed to save mail settings."), !data.success);
     }
     return data.success;
   };
@@ -923,6 +956,56 @@
   let qrSelectedFile = null;
   let qrLoadedImage = null;
   let qrBox = { x: 0, y: 0, size: 100 };
+  let qrDecodedUpi = { pa: "", pn: "", mc: "" };
+
+  function parseUpiPayload(rawText) {
+    if (!rawText || !/^upi:\/\/pay/i.test(rawText.trim())) return null;
+    try {
+      const url = new URL(rawText.trim());
+      const pa = (url.searchParams.get("pa") || "").trim();
+      const pn = (url.searchParams.get("pn") || "").trim();
+      const mc = (url.searchParams.get("mc") || "").trim();
+      if (!pa) return null;
+      return { pa, pn, mc };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function tryDecodeUpiFromImage(img, cropRect) {
+    try {
+      const sx = cropRect ? Math.max(0, Math.round(cropRect.x)) : 0;
+      const sy = cropRect ? Math.max(0, Math.round(cropRect.y)) : 0;
+      const sw = cropRect ? Math.max(20, Math.round(cropRect.size)) : img.naturalWidth;
+      const sh = cropRect ? Math.max(20, Math.round(cropRect.size)) : img.naturalHeight;
+
+      const tmp = document.createElement("canvas");
+      const targetDim = Math.min(720, Math.max(sw, sh));
+      const scale = targetDim / Math.max(sw, sh);
+      tmp.width = Math.max(1, Math.round(sw * scale));
+      tmp.height = Math.max(1, Math.round(sh * scale));
+      const ctx = tmp.getContext("2d");
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, tmp.width, tmp.height);
+
+      if (typeof window.jsQR === "function") {
+        const imgData = ctx.getImageData(0, 0, tmp.width, tmp.height);
+        const code = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: "attemptBoth" });
+        if (code && code.data) {
+          const parsed = parseUpiPayload(code.data);
+          if (parsed) return parsed;
+        }
+      }
+      if ("BarcodeDetector" in window) {
+        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+        const found = await detector.detect(tmp);
+        for (const item of found) {
+          const parsed = parseUpiPayload(item.rawValue || "");
+          if (parsed) return parsed;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
 
   function renderQrCropCanvases() {
     if (!qrLoadedImage || !qrSourceCanvas || !qrPreviewCanvas) return;
@@ -1030,6 +1113,19 @@
           syncSlidersFromBox();
           renderQrCropCanvases();
           qrCropWorkspace.style.display = "block";
+
+          qrDecodedUpi = { pa: "", pn: "", mc: "" };
+          const decoded = (await tryDecodeUpiFromImage(img, qrBox)) || (await tryDecodeUpiFromImage(img, null));
+          if (decoded) {
+            qrDecodedUpi = decoded;
+            const upiInp = document.getElementById("settingPaymentUpiId");
+            const pnInp = document.getElementById("settingPaymentPayeeName");
+            const mcInp = document.getElementById("settingPaymentUpiMc");
+            if (upiInp && decoded.pa) upiInp.value = decoded.pa;
+            if (pnInp && decoded.pn) pnInp.value = decoded.pn;
+            if (mcInp) mcInp.value = decoded.mc || "";
+            showAdminToast(`Detected UPI account from QR: ${decoded.pa}`, false);
+          }
         };
         img.src = ev.target.result;
       };
@@ -1095,6 +1191,22 @@
       ])
     );
 
+    if (qrLoadedImage) {
+      const decodedNow = (await tryDecodeUpiFromImage(qrLoadedImage, qrBox)) || qrDecodedUpi;
+      if (decodedNow && decodedNow.pa) {
+        qrDecodedUpi = decodedNow;
+      }
+    }
+    const upiInp = document.getElementById("settingPaymentUpiId");
+    const pnInp = document.getElementById("settingPaymentPayeeName");
+    const mcInp = document.getElementById("settingPaymentUpiMc");
+    const finalPa = (qrDecodedUpi.pa || (upiInp ? upiInp.value.trim() : "")).trim();
+    const finalPn = (qrDecodedUpi.pn || (pnInp ? pnInp.value.trim() : "")).trim();
+    const finalMc = (qrDecodedUpi.mc || (mcInp ? mcInp.value.trim() : "")).trim();
+    if (finalPa) fd.append("upi_id", finalPa);
+    if (finalPn) fd.append("payee_name", finalPn);
+    if (finalMc) fd.append("upi_mc", finalMc);
+
     try {
       const resp = await fetch("/admin/api/qr-upload", { method: "POST", body: fd });
       const data = await resp.json();
@@ -1102,10 +1214,18 @@
         showAdminToast(data.error || "Failed to save QR code.", true);
         return;
       }
+      if (upiInp && data.upi_id) upiInp.value = data.upi_id;
+      if (pnInp && data.payee_name) pnInp.value = data.payee_name;
+      if (mcInp && data.upi_mc) mcInp.value = data.upi_mc;
       document.getElementById("savedQrImg").src = data.qr_url;
       document.getElementById("savedQrPreviewWrap").style.display = "block";
       cancelQrCrop();
-      showAdminToast("Payment QR code cropped and saved successfully.", false);
+      showAdminToast(
+        data.upi_id
+          ? `Payment QR saved & linked to UPI ID: ${data.upi_id}`
+          : "Payment QR code cropped and saved successfully.",
+        false
+      );
     } catch (e) {
       showAdminToast("Network error while uploading QR code.", true);
     } finally {
@@ -1154,15 +1274,13 @@
       const badge = document.getElementById("feedbackPermBadge");
       if (badge) {
         badge.textContent = enabled ? "Permission: ENABLED" : "Permission: DISABLED";
-        badge.style.background = enabled ? "rgba(22,163,74,0.22)" : "rgba(220,38,38,0.2)";
-        badge.style.borderColor = enabled ? "rgba(34,197,94,0.45)" : "rgba(239,68,68,0.45)";
-        badge.style.color = enabled ? "#86efac" : "#fca5a5";
+        badge.className = "event-badge " + (enabled ? "badge-success" : "badge-danger");
       }
 
       const statLabel = document.getElementById("statFeedbackStatus");
       if (statLabel) {
         statLabel.textContent = enabled ? "Team Form: ON" : "Team Form: OFF";
-        statLabel.style.color = enabled ? "#86efac" : "#fca5a5";
+        statLabel.style.color = enabled ? "var(--success)" : "var(--danger)";
       }
 
       showAdminToast(
@@ -1226,6 +1344,26 @@
       showAdminToast("Feedback entry deleted.", false);
     } catch (_) {
       showAdminToast("Network error while deleting feedback.", true);
+      btn.disabled = false;
+    }
+  };
+
+  window.deleteGeneralFeedbackEntry = async function (gfId, btn) {
+    if (!confirm("Delete this general feedback entry permanently?")) return;
+    btn.disabled = true;
+    try {
+      const resp = await fetch("/admin/api/general-feedback/" + gfId, { method: "DELETE" });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to delete general feedback.", true);
+        btn.disabled = false;
+        return;
+      }
+      const row = btn.closest("tr");
+      if (row) row.remove();
+      showAdminToast("General feedback entry deleted.", false);
+    } catch (_) {
+      showAdminToast("Network error while deleting general feedback.", true);
       btn.disabled = false;
     }
   };

@@ -14,7 +14,9 @@ from reportlab.platypus import (
     Table,
     TableStyle,
 )
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
+from PIL import Image as PILImage
 
 
 def _bw_styles():
@@ -641,11 +643,17 @@ def generate_team_participations_pdf(teams_with_participations):
     return buffer
 
 
-def generate_detailed_feedback_pdf(feedback_list, missing_feedback_teams=None, feedback_avg=None):
+def generate_detailed_feedback_pdf(
+    feedback_list,
+    missing_feedback_teams=None,
+    feedback_avg=None,
+    general_feedback_list=None,
+    general_avg=None,
+):
     """
-    Generates a single printable PDF report containing detailed feedback submitted by teams
-    (Lot Number, College Name, Department Name, Event, Rating, Feedback) plus a list of
-    approved teams that have not yet submitted feedback.
+    Generates a single printable PDF report containing General Symposium Feedback,
+    detailed Event-Wise Feedback submitted by teams, and a list of approved teams
+    that have not yet submitted feedback.
     """
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -661,18 +669,20 @@ def generate_detailed_feedback_pdf(feedback_list, missing_feedback_teams=None, f
     story = []
 
     story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
-    story.append(Paragraph("Department Of Information Technology", st["dept"]))
+    story.append(Paragraph("Department of Information Technology", st["dept"]))
     story.append(Paragraph("EYIS-2k'27 — STATE LEVEL INTER-COLLEGIATE MEET | DETAILED TEAM FEEDBACK REPORT", st["sub"]))
     story.append(Spacer(1, 10))
 
     missing_list = missing_feedback_teams or []
+    gen_list = general_feedback_list or []
     avg_text = f"{feedback_avg} / 5" if feedback_avg is not None else "N/A"
+    gen_avg_text = f"{general_avg} / 5" if general_avg is not None else "N/A"
     summary_table = Table(
         [
             [
-                Paragraph(f"<b>Total Feedback Entries:</b> {len(feedback_list)}", st["meta"]),
-                Paragraph(f"<b>Overall Average Rating:</b> {avg_text}", st["meta"]),
-                Paragraph(f"<b>Teams Pending Feedback:</b> {len(missing_list)}", st["meta"]),
+                Paragraph(f"<b>General Feedback:</b> {len(gen_list)} (Avg: {gen_avg_text})", st["meta"]),
+                Paragraph(f"<b>Event Feedback:</b> {len(feedback_list)} (Avg: {avg_text})", st["meta"]),
+                Paragraph(f"<b>Teams Pending:</b> {len(missing_list)}", st["meta"]),
             ]
         ],
         colWidths=[174.4, 174.4, 174.4],
@@ -694,7 +704,62 @@ def generate_detailed_feedback_pdf(feedback_list, missing_feedback_teams=None, f
     story.append(summary_table)
     story.append(Spacer(1, 12))
 
-    story.append(Paragraph("<b>1. Team Feedback Details</b>", st["meta"]))
+    # Section 1: General Symposium Feedback
+    story.append(Paragraph("<b>1. General Symposium Feedback</b>", st["meta"]))
+    story.append(Spacer(1, 4))
+
+    gen_data = [
+        [
+            Paragraph("<b>Lot No.</b>", st["cell_bold_center"]),
+            Paragraph("<b>College Name</b>", st["cell_bold_center"]),
+            Paragraph("<b>Department Name</b>", st["cell_bold_center"]),
+            Paragraph("<b>Rating</b>", st["cell_bold_center"]),
+            Paragraph("<b>General Feedback</b>", st["cell_bold_center"]),
+        ]
+    ]
+    if not gen_list:
+        gen_data.append(
+            [
+                Paragraph("—", st["cell_center"]),
+                Paragraph("No general feedback submitted by teams yet.", st["cell"]),
+                Paragraph("", st["cell"]),
+                Paragraph("", st["cell"]),
+                Paragraph("", st["cell"]),
+            ]
+        )
+    else:
+        for gfb in gen_list:
+            fb_text = (gfb.get("feedback_text") or "").strip() or "No written comment"
+            gen_data.append(
+                [
+                    Paragraph(str(gfb.get("lot_number") or "—"), st["cell_bold_center"]),
+                    Paragraph(_esc(gfb.get("college_name")), st["cell"]),
+                    Paragraph(_esc(gfb.get("department_name")), st["cell"]),
+                    Paragraph(f"{gfb.get('rating', 0)} / 5", st["cell_center"]),
+                    Paragraph(_esc(fb_text), st["cell"]),
+                ]
+            )
+
+    gen_table = Table(gen_data, colWidths=[46, 145, 115, 48, 169.2], repeatRows=1)
+    gen_table.setStyle(
+        TableStyle(
+            [
+                ("BOX", (0, 0), (-1, -1), 1.0, colors.black),
+                ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ]
+        )
+    )
+    story.append(gen_table)
+    story.append(Spacer(1, 14))
+
+    # Section 2: Event-Wise Feedback Details
+    story.append(Paragraph("<b>2. Event-Wise Team Feedback Details</b>", st["meta"]))
     story.append(Spacer(1, 4))
 
     table_data = [
@@ -712,7 +777,7 @@ def generate_detailed_feedback_pdf(feedback_list, missing_feedback_teams=None, f
         table_data.append(
             [
                 Paragraph("—", st["cell_center"]),
-                Paragraph("No feedback submitted by teams yet.", st["cell"]),
+                Paragraph("No event feedback submitted by teams yet.", st["cell"]),
                 Paragraph("", st["cell"]),
                 Paragraph("", st["cell"]),
                 Paragraph("", st["cell"]),
@@ -751,7 +816,7 @@ def generate_detailed_feedback_pdf(feedback_list, missing_feedback_teams=None, f
     story.append(fb_table)
     story.append(Spacer(1, 16))
 
-    story.append(Paragraph("<b>2. Teams Yet to Submit Feedback</b>", st["meta"]))
+    story.append(Paragraph("<b>3. Teams Yet to Submit Feedback</b>", st["meta"]))
     story.append(Spacer(1, 4))
 
     miss_data = [
@@ -804,13 +869,140 @@ def generate_detailed_feedback_pdf(feedback_list, missing_feedback_teams=None, f
     return buffer
 
 
-def filter_certificate_registrations(registrations):
+def filter_certificate_registrations(registrations, winners_only=False):
     """
     Returns registration rows for certificate generation:
-    - Registrations with winner_rank 1/2/3 receive Merit certificates.
-    - Other registrations receive Participation certificates.
+    - When winners_only=True, returns only registrations with winner_rank in (1, 2, 3).
+    - Otherwise returns all registrations (Merit for winners, Participation for others).
     """
+    if winners_only:
+        return [r for r in registrations if r.get("winner_rank") in (1, 2, 3)]
     return list(registrations)
+
+
+_CERT_IMAGE_CACHE = {}
+
+
+def _get_cached_cert_image(path, max_dim=360):
+    """
+    Downscales and flattens certificate PNGs onto pure white RGB JPEG bytes (cached in-memory)
+    so generated PDFs stay crisp (~300 DPI) while shrinking from ~4 MB to ~100 KB for fast SMTP delivery.
+    """
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        mtime = 0
+    key = (path, max_dim, mtime)
+    cached_bytes = _CERT_IMAGE_CACHE.get(key)
+    if cached_bytes is None:
+        with PILImage.open(path) as im:
+            im = im.convert("RGBA")
+            w, h = im.size
+            scale = min(1.0, float(max_dim) / float(max(w, h)))
+            if scale < 1.0:
+                im = im.resize((max(1, int(round(w * scale))), max(1, int(round(h * scale)))), PILImage.Resampling.LANCZOS)
+            white_bg = PILImage.new("RGB", im.size, (255, 255, 255))
+            white_bg.paste(im, mask=im.split()[3])
+            out = io.BytesIO()
+            white_bg.save(out, format="JPEG", quality=90, optimize=True)
+            cached_bytes = out.getvalue()
+            _CERT_IMAGE_CACHE[key] = cached_bytes
+    return ImageReader(io.BytesIO(cached_bytes))
+
+
+def _draw_centered_rich_body(
+    c,
+    cx,
+    area_top,
+    area_bottom,
+    max_w,
+    runs,
+    font_size=17.5,
+    leading=30.0,
+    word_space_extra=1.8,
+):
+    """
+    Tokenizes styled runs [(text, font_name, hex_color), ...], wraps cleanly into max_w,
+    adds slightly wider word spacing (word_space_extra), and draws every line mathematically
+    centered around cx and vertically centered between area_top and area_bottom.
+    """
+    base_space_w = c.stringWidth(" ", "Times-Italic", font_size) + word_space_extra
+
+    # Build tokens keeping attached punctuation/bold pieces together where there is no ASCII space
+    # Each token is a list of styled chunks: [(chunk_text, font_name, color_obj), ...]
+    tokens = []
+    cur_token = []
+
+    def flush_token():
+        nonlocal cur_token
+        if cur_token:
+            tokens.append(cur_token)
+            cur_token = []
+
+    for text, font_name, hex_col in runs:
+        col_obj = colors.HexColor(hex_col)
+        parts = text.split(" ")
+        for p_idx, part in enumerate(parts):
+            if part:
+                # Replace non-breaking space marker \u00a0 with visual slightly-wider space
+                display_part = part.replace("\u00a0", " ")
+                cur_token.append((display_part, font_name, col_obj))
+            if p_idx < len(parts) - 1:
+                flush_token()
+    flush_token()
+
+    def token_width(tok):
+        total = 0.0
+        for txt, fn, _ in tok:
+            # Slightly widen internal nbsp inside a token too
+            nbsp_cnt = txt.count(" ")
+            total += c.stringWidth(txt, fn, font_size) + nbsp_cnt * (word_space_extra * 0.75)
+        return total
+
+    lines = []
+    cur_line = []
+    cur_w = 0.0
+    for tok in tokens:
+        tw = token_width(tok)
+        added = tw if not cur_line else (base_space_w + tw)
+        if cur_line and cur_w + added > max_w:
+            lines.append((cur_line, cur_w))
+            cur_line = [tok]
+            cur_w = tw
+        else:
+            cur_line.append(tok)
+            cur_w += added
+    if cur_line:
+        lines.append((cur_line, cur_w))
+
+    num_lines = len(lines)
+    total_h = font_size + max(0, num_lines - 1) * leading
+    avail_h = area_top - area_bottom
+    first_baseline_y = area_bottom + (avail_h + total_h) / 2.0 - font_size * 0.85
+
+    for line_idx, (line_tokens, line_w) in enumerate(lines):
+        baseline_y = first_baseline_y - line_idx * leading
+        x = cx - line_w / 2.0
+        for t_idx, tok in enumerate(line_tokens):
+            if t_idx > 0:
+                x += base_space_w
+            for txt, fn, col_obj in tok:
+                c.setFillColor(col_obj)
+                c.setFont(fn, font_size)
+                if " " in txt:
+                    sub_words = txt.split(" ")
+                    sub_gap = c.stringWidth(" ", fn, font_size) + word_space_extra * 0.75
+                    for sw_idx, sw in enumerate(sub_words):
+                        if sw_idx > 0:
+                            x += sub_gap
+                        if sw:
+                            c.drawString(x, baseline_y, sw)
+                            x += c.stringWidth(sw, fn, font_size)
+                else:
+                    c.drawString(x, baseline_y, txt)
+                    x += c.stringWidth(txt, fn, font_size)
 
 
 def _draw_condensed_centered_text(c, cx, y, text, font_name, font_size, horiz_scale=88, fill_color=colors.black):
@@ -952,16 +1144,16 @@ def generate_certificate_pdf(
     wm_file = os.path.join(img_dir, "cert_eyis_watermark.png")
 
     # Top-Left College Logo + Estd: 1947 below it, Top-Right 80 Years Logo (1947-2027)
-    if os.path.exists(college_logo_file):
+    college_img_reader = _get_cached_cert_image(college_logo_file, max_dim=280)
+    if college_img_reader is not None:
         try:
             c.drawImage(
-                college_logo_file,
+                college_img_reader,
                 52,
                 height - 130,
                 width=82,
                 height=82,
                 preserveAspectRatio=True,
-                mask="auto",
             )
             c.setFillColor(colors.HexColor("#162447"))
             c.setFont("Helvetica-Bold", 9.5)
@@ -969,16 +1161,16 @@ def generate_certificate_pdf(
         except Exception:
             pass
 
-    if os.path.exists(logo_80_file):
+    logo_80_reader = _get_cached_cert_image(logo_80_file, max_dim=320)
+    if logo_80_reader is not None:
         try:
             c.drawImage(
-                logo_80_file,
+                logo_80_reader,
                 width - 144,
                 height - 142,
                 width=94,
                 height=96,
                 preserveAspectRatio=True,
-                mask="auto",
             )
         except Exception:
             pass
@@ -1029,7 +1221,7 @@ def generate_certificate_pdf(
 
     c.setFillColor(colors.HexColor("#C42026"))
     c.setFont("Helvetica-Bold", 20.0)
-    c.drawCentredString(cx, height - 150, "Department Of Information Technology")
+    c.drawCentredString(cx, height - 150, "Department of Information Technology")
 
     # Centered EYIS-2k'27 pill with IT Department Globe Logo on the left-center side (generous spacing)
     pill_w = 224.0
@@ -1037,16 +1229,16 @@ def generate_certificate_pdf(
     pill_x = cx - pill_w / 2.0
     pill_y = height - 210.0
 
-    if os.path.exists(it_logo_file):
+    it_img_reader = _get_cached_cert_image(it_logo_file, max_dim=260)
+    if it_img_reader is not None:
         try:
             c.drawImage(
-                it_logo_file,
+                it_img_reader,
                 pill_x - 118,
                 pill_y - 22,
                 width=76,
                 height=72,
                 preserveAspectRatio=True,
-                mask="auto",
             )
         except Exception:
             pass
@@ -1072,69 +1264,83 @@ def generate_certificate_pdf(
     )
 
     # Low-opacity EYIS ribbon watermark centered behind body text
-    if os.path.exists(wm_file):
+    wm_reader = _get_cached_cert_image(wm_file, max_dim=680)
+    if wm_reader is not None:
         try:
             wm_w = 300.0
             wm_h = 164.0
             c.drawImage(
-                wm_file,
+                wm_reader,
                 cx - wm_w / 2.0,
                 148,
                 width=wm_w,
                 height=wm_h,
                 preserveAspectRatio=True,
-                mask="auto",
             )
         except Exception:
             pass
 
-    # Certificate Body Paragraph (Times-Italic, larger font, centered cleanly)
+    # Certificate Body Paragraph (centered line-by-line around cx with increased word space)
     rank_labels = {1: "First", 2: "Second", 3: "Third"}
     is_winner = winner_rank in rank_labels
     display_date = (event_date or "").strip() or "7th January, 2027"
-    display_date_nbsp = _esc(display_date).replace(" ", "&nbsp;")
+    display_date_nbsp = display_date.replace(" ", "\u00a0")
 
-    body_style = ParagraphStyle(
-        "CertTemplateBody",
-        parent=styles["Normal"],
-        fontName="Times-Italic",
-        fontSize=17.5,
-        leading=30.0,
-        alignment=TA_CENTER,
-        textColor=colors.HexColor("#162447"),
-    )
+    navy_col = "#162447"
+    blue_col = "#0B4C8C"
+    crimson_col = "#B91C1C"
 
-    name_html = f"<b><font color='#0B4C8C'>{_esc(participant_name)}</font></b>"
-    dept_college_html = f"<b><font color='#162447'>{_esc(department_name)}, {_esc(college_name)}</font></b>"
-    event_html = f"<b><font color='#0B4C8C'>{_esc(event_name)}</font></b>"
-    date_html = f"<b><font color='#162447'>{display_date_nbsp}</font></b>"
-
+    runs = [
+        ("This is to certify that Mr./Ms.\u00a0", "Times-Italic", navy_col),
+        (str(participant_name), "Times-Bold", blue_col),
+        (" of ", "Times-Italic", navy_col),
+        (f"{department_name}, {college_name}", "Times-Bold", navy_col),
+    ]
     if is_winner:
         prize_word = rank_labels[winner_rank]
-        prize_html = f"<b><font color='#B91C1C'>{prize_word}&nbsp;prize</font></b>"
-        body_html = (
-            f"This is to certify that Mr./Ms.&nbsp;{name_html} of {dept_college_html} "
-            f"has participated and won {prize_html} in {event_html} "
-            f"competition conducted by the Department Of Information Technology, "
-            f"V.H.N.S.N&nbsp;College&nbsp;(Autonomous), Virudhunagar on {date_html}."
+        runs.extend(
+            [
+                (" has participated and won ", "Times-Italic", navy_col),
+                (f"{prize_word}\u00a0prize", "Times-Bold", crimson_col),
+                (" in ", "Times-Italic", navy_col),
+                (str(event_name), "Times-Bold", blue_col),
+            ]
         )
     else:
-        body_html = (
-            f"This is to certify that Mr./Ms.&nbsp;{name_html} of {dept_college_html} "
-            f"has participated in {event_html} "
-            f"competition conducted by the Department Of Information Technology, "
-            f"V.H.N.S.N&nbsp;College&nbsp;(Autonomous), Virudhunagar on {date_html}."
+        runs.extend(
+            [
+                (" has participated in ", "Times-Italic", navy_col),
+                (str(event_name), "Times-Bold", blue_col),
+            ]
         )
 
-    para = Paragraph(body_html, body_style)
-    side_margin = 96.0
-    max_w = width - 2 * side_margin
-    _, p_height = para.wrap(max_w, 240)
-    # Center the body paragraph vertically in the open space between Certificate heading and signatures
+    runs.extend(
+        [
+            (
+                " competition conducted by the Department of Information Technology, "
+                "V.H.N Senthikumara Nadar College(Autonomous), Virudhunagar on ",
+                "Times-Italic",
+                navy_col,
+            ),
+            (display_date_nbsp, "Times-Bold", navy_col),
+            (".", "Times-Italic", navy_col),
+        ]
+    )
+
     body_area_top = pill_y - 44.0
     body_area_bottom = 116.0
-    body_y = body_area_bottom + (body_area_top - body_area_bottom - p_height) / 2.0
-    para.drawOn(c, side_margin, body_y)
+    max_w = width - 2 * 92.0
+    _draw_centered_rich_body(
+        c,
+        cx=cx,
+        area_top=body_area_top,
+        area_bottom=body_area_bottom,
+        max_w=max_w,
+        runs=runs,
+        font_size=17.5,
+        leading=31.0,
+        word_space_extra=1.8,
+    )
 
     # Two Signatures Only: Head of the Department (left) and Principal (right) — SF Coordinator removed
     sig_y = 66.0

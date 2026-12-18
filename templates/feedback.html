@@ -59,8 +59,8 @@
     <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
       <span class="lot-pill">Lot No: {{ team.lot_number }}</span>
       <div>
-        <div style="font-weight: 700; font-size: 1.02rem; color: #ffffff;">{{ team.college_name }}</div>
-        <div style="font-size: 0.84rem; color: #9ec2ff;">{{ team.department_name }}</div>
+        <div style="font-weight: 700; font-size: 1.02rem;" class="text-strong">{{ team.college_name }}</div>
+        <div style="font-size: 0.84rem;" class="text-accent">{{ team.department_name }}</div>
       </div>
     </div>
     <div style="display: flex; flex-wrap: wrap; gap: 8px;">
@@ -75,16 +75,69 @@
   <div class="card feedback-hero-card">
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
       <div>
-        <h2 class="card-title" style="margin: 0;">EYIS-2k'27 Event Feedback</h2>
+        <h2 class="card-title" style="margin: 0;">EYIS-2k'27 Feedback</h2>
         <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
-          Rate each event with stars (1–5) and share your feedback below.
+          Share your <strong>General Symposium Feedback</strong> and rate individual events (1–5 stars) below.
         </p>
       </div>
-      {% if feedback_by_event %}
-      <span class="event-badge" style="background: rgba(22, 163, 74, 0.22); border-color: rgba(34, 197, 94, 0.45); color: #86efac;">
-        {{ feedback_by_event|length }} {{ 'Event' if feedback_by_event|length == 1 else 'Events' }} Rated
+      {% if feedback_by_event or general_feedback %}
+      <span class="event-badge badge-success">
+        {% if general_feedback %}General{% if feedback_by_event %} + {% endif %}{% endif %}{% if feedback_by_event %}{{ feedback_by_event|length }} {{ 'Event' if feedback_by_event|length == 1 else 'Events' }}{% endif %} Rated
       </span>
       {% endif %}
+    </div>
+
+    <!-- General Symposium Feedback Card -->
+    {% set gen_rating = general_feedback.rating if general_feedback else 0 %}
+    <div
+      class="feedback-event-card general-feedback-card{% if gen_rating > 0 %} has-rating{% endif %}"
+      id="generalFeedbackCard"
+      data-rating="{{ gen_rating }}"
+    >
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;">
+        <div>
+          <strong style="font-size: 1.04rem;" class="text-strong">General Symposium Feedback</strong>
+          <div style="font-size: 0.82rem; color: var(--text-secondary);">
+            Overall arrangements, hospitality, schedule, venue, and symposium experience
+          </div>
+        </div>
+        <div style="display: flex; gap: 6px; align-items: center;">
+          <span class="event-badge">Overall Meet</span>
+          <span
+            class="event-badge badge-success fb-saved-badge"
+            id="generalFbSavedBadge"
+            style="{% if not general_feedback %}display: none;{% endif %}"
+          >
+            Submitted &#10003;
+          </span>
+        </div>
+      </div>
+
+      <div class="star-rating-row">
+        <div class="star-rating-group" role="radiogroup" aria-label="Star rating for General Symposium Feedback">
+          {% for star_val in [1, 2, 3, 4, 5] %}
+          <button
+            type="button"
+            class="star-btn{% if gen_rating >= star_val %} active{% endif %}"
+            data-value="{{ star_val }}"
+            aria-label="{{ star_val }} star{% if star_val > 1 %}s{% endif %} for General Feedback"
+            title="{{ star_val }} / 5"
+          >&#9733;</button>
+          {% endfor %}
+        </div>
+        <span class="star-rating-label">
+          {% if gen_rating > 0 %}{{ gen_rating }} / 5 Stars{% else %}Select stars{% endif %}
+        </span>
+      </div>
+
+      <textarea
+        id="generalFbTextarea"
+        class="form-control fb-textarea"
+        rows="2"
+        maxlength="2000"
+        style="min-height: 72px; font-size: 0.88rem;"
+        placeholder="Write your general feedback or suggestions for EYIS-2k'27..."
+      >{{ general_feedback.feedback_text if general_feedback else '' }}</textarea>
     </div>
 
     <div class="feedback-events-grid" id="teamFeedbackGrid">
@@ -109,14 +162,14 @@
         data-rating="{{ cur_rating }}"
       >
         <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;">
-          <strong style="font-size: 1rem; color: #ffffff;">{{ ev.name }}</strong>
+          <strong style="font-size: 1rem;" class="text-strong">{{ ev.name }}</strong>
           <div style="display: flex; gap: 6px; align-items: center;">
             {% if ev.id in registered_event_ids %}
               <span class="event-badge">Your Event</span>
             {% endif %}
             <span
-              class="event-badge fb-saved-badge"
-              style="background: rgba(22, 163, 74, 0.22); border-color: rgba(34, 197, 94, 0.45); color: #86efac; {% if not existing_fb %}display: none;{% endif %}"
+              class="event-badge badge-success fb-saved-badge"
+              style="{% if not existing_fb %}display: none;{% endif %}"
             >
               Submitted &#10003;
             </span>
@@ -207,7 +260,7 @@
       const btn = document.getElementById("submitTeamFeedbackBtn");
       const feedbacks = [];
 
-      document.querySelectorAll(".feedback-event-card").forEach((card) => {
+      document.querySelectorAll("#teamFeedbackGrid .feedback-event-card").forEach((card) => {
         const eventId = Number(card.dataset.eventId);
         const rating = Number(card.dataset.rating || 0);
         const text = (card.querySelector(".fb-textarea").value || "").trim();
@@ -220,10 +273,20 @@
         }
       });
 
+      const genCard = document.getElementById("generalFeedbackCard");
+      let general_feedback = null;
+      if (genCard) {
+        const gRating = Number(genCard.dataset.rating || 0);
+        const gText = (document.getElementById("generalFbTextarea").value || "").trim();
+        if (gRating > 0 || gText.length > 0) {
+          general_feedback = { rating: gRating, feedback_text: gText };
+        }
+      }
+
       alertBox.style.display = "none";
-      if (!feedbacks.length) {
+      if (!feedbacks.length && !general_feedback) {
         alertBox.className = "alert alert-error";
-        alertBox.textContent = "Please select a star rating for at least one event before submitting.";
+        alertBox.textContent = "Please select a star rating for General Feedback or at least one event before submitting.";
         alertBox.style.display = "block";
         return;
       }
@@ -236,7 +299,7 @@
         const resp = await fetch("/api/team/feedback", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ feedbacks }),
+          body: JSON.stringify({ feedbacks, general_feedback }),
         });
         const data = await resp.json();
         if (!resp.ok || !data.success) {
@@ -246,16 +309,23 @@
           return;
         }
         feedbacks.forEach((item) => {
-          const card = document.querySelector(`.feedback-event-card[data-event-id="${item.event_id}"]`);
+          const card = document.querySelector(`#teamFeedbackGrid .feedback-event-card[data-event-id="${item.event_id}"]`);
           if (card) {
             const badge = card.querySelector(".fb-saved-badge");
             if (badge) badge.style.display = "inline-block";
           }
         });
+        if (data.saved_general) {
+          const gBadge = document.getElementById("generalFbSavedBadge");
+          if (gBadge) gBadge.style.display = "inline-block";
+        }
+        const parts = [];
+        if (data.saved_general) parts.push("General Feedback");
+        if (data.saved_count > 0) parts.push(`${data.saved_count} event(s)`);
         alertBox.className = "alert alert-success";
-        alertBox.textContent = `Thank you! Feedback saved for ${data.saved_count} event(s).`;
+        alertBox.textContent = `Thank you! Feedback saved for ${parts.join(" and ")}.`;
         alertBox.style.display = "block";
-        btn.textContent = "Update Event Feedback";
+        btn.textContent = "Update Feedback";
       } catch (_) {
         alertBox.className = "alert alert-error";
         alertBox.textContent = "Network error while saving feedback.";

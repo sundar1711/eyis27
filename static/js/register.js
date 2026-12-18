@@ -133,7 +133,54 @@
     totalFeeDisplay.textContent = "₹" + total;
     receiptHintAmount.textContent = String(total);
     uniqueNamesPreview.textContent = count > 0 ? namesList.join(", ") : "No participants entered yet";
+
+    const upiPayBtn = document.getElementById("upiPayBtn");
+    const upiPayBtnText = document.getElementById("upiPayBtnText");
+    const upiDesktopHint = document.getElementById("upiDesktopHint");
+    const upiHintAmt = document.getElementById("upiHintAmt");
+    const upiCfg = window.PAYMENT_UPI_CONFIG || {};
+    if (upiPayBtn && upiCfg.upiId) {
+      if (total > 0) {
+        const params = new URLSearchParams();
+        params.set("pa", upiCfg.upiId);
+        params.set("pn", upiCfg.payeeName || "EYIS-2k27 Organizing Committee");
+        if (upiCfg.mc) {
+          params.set("mc", upiCfg.mc);
+        }
+        params.set("am", total.toFixed(2));
+        params.set("cu", "INR");
+        params.set("tn", "EYIS-2k27 Registration Fee");
+        upiPayBtn.href = "upi://pay?" + params.toString();
+        upiPayBtn.setAttribute("aria-disabled", "false");
+        upiPayBtn.style.opacity = "1";
+        upiPayBtn.style.pointerEvents = "auto";
+        if (upiPayBtnText) upiPayBtnText.textContent = `Pay ₹${total} via UPI App`;
+        if (upiHintAmt) upiHintAmt.textContent = String(total);
+      } else {
+        upiPayBtn.href = "#upi-disabled";
+        upiPayBtn.setAttribute("aria-disabled", "true");
+        upiPayBtn.style.opacity = "0.5";
+        upiPayBtn.style.pointerEvents = "none";
+        if (upiPayBtnText) upiPayBtnText.textContent = "Enter Participants to Pay via UPI";
+        if (upiDesktopHint) upiDesktopHint.style.display = "none";
+      }
+    }
+
     return { count, total, names: namesList };
+  }
+
+  const upiPayBtnEl = document.getElementById("upiPayBtn");
+  if (upiPayBtnEl) {
+    upiPayBtnEl.addEventListener("click", function (e) {
+      if (this.getAttribute("aria-disabled") === "true") {
+        e.preventDefault();
+        return;
+      }
+      const upiDesktopHint = document.getElementById("upiDesktopHint");
+      if (upiDesktopHint) {
+        upiDesktopHint.style.display = "block";
+      }
+    });
   }
 
   document.querySelectorAll(".event-checkbox").forEach((chk) => {
@@ -346,7 +393,7 @@
     validatedPayload = payload;
 
     let html = `
-      <div style="display: grid; gap: 8px; margin-bottom: 14px; background: rgba(15,23,42,0.75); padding: 14px; border-radius: 10px; border: 1px solid rgba(59,130,246,0.25);">
+      <div class="sub-panel-box" style="display: grid; gap: 8px; margin-bottom: 14px;">
         <div><strong>College:</strong> ${escapeHtml(payload.collegeName)}</div>
         <div><strong>Department:</strong> ${escapeHtml(payload.deptName)}</div>
         <div><strong>Coordinator / Team Leader Email:</strong> ${escapeHtml(payload.email)}</div>

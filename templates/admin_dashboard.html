@@ -7,7 +7,7 @@
   <div class="team-topbar-inner">
     <div class="team-identity">
       <span class="lot-pill">Admin Panel</span>
-      <span style="font-size: 0.92rem; color: #dbeafe;">EYIS-2k'27 — Department Of Information Technology</span>
+      <span style="font-size: 0.92rem;" class="text-primary">EYIS-2k'27 — Department of Information Technology</span>
     </div>
     <div style="display: flex; gap: 10px;">
       <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">Public Home</a>
@@ -25,7 +25,7 @@
   <div class="stats-grid">
     <div class="stat-card" style="{% if stats.pending_count > 0 %}border-color: rgba(245, 158, 11, 0.55);{% endif %}">
       <div class="stat-label">Pending Verification</div>
-      <div class="stat-value" style="{% if stats.pending_count > 0 %}color: #fde68a;{% endif %}">{{ stats.pending_count }}</div>
+      <div class="stat-value" style="{% if stats.pending_count > 0 %}color: var(--warning);{% endif %}">{{ stats.pending_count }}</div>
     </div>
     <div class="stat-card">
       <div class="stat-label">Approved Teams</div>
@@ -46,7 +46,7 @@
     <div class="stat-card">
       <div class="stat-label">Event Feedback</div>
       <div class="stat-value">{{ stats.feedback_count }}</div>
-      <div id="statFeedbackStatus" style="margin-top: 4px; font-size: 0.76rem; font-weight: 700; color: {{ '#86efac' if feedback_enabled else '#fca5a5' }};">
+      <div id="statFeedbackStatus" style="margin-top: 4px; font-size: 0.76rem; font-weight: 700; color: {{ 'var(--success)' if feedback_enabled else 'var(--danger)' }};">
         {{ 'Team Form: ON' if feedback_enabled else 'Team Form: OFF' }}
       </div>
     </div>
@@ -77,8 +77,7 @@
         </div>
         <span
           id="waLinkStatusBadge"
-          class="event-badge"
-          style="{% if settings.get('whatsapp_group_link', '').strip() %}background: rgba(22,163,74,0.22); border-color: rgba(34,197,94,0.45); color: #86efac;{% else %}background: rgba(245,158,11,0.18); border-color: rgba(245,158,11,0.45); color: #fde68a;{% endif %}"
+          class="event-badge {{ 'badge-success' if settings.get('whatsapp_group_link', '').strip() else 'badge-warning' }}"
         >
           {{ 'Active Link Set' if settings.get('whatsapp_group_link', '').strip() else 'Link Not Set' }}
         </span>
@@ -128,7 +127,7 @@
               <td style="font-size: 0.82rem; color: var(--text-secondary);">{{ t.created_at }}</td>
               <td>
                 <strong>{{ t.college_name }}</strong><br />
-                <span style="font-size: 0.84rem; color: #9ec2ff;">{{ t.department_name }}</span>
+                <span style="font-size: 0.84rem;" class="text-accent">{{ t.department_name }}</span>
               </td>
               <td style="word-break: break-word;">{{ t.leader_email }}</td>
               <td>
@@ -218,9 +217,9 @@
           <tbody>
             {% for t in rejected_teams %}
             <tr>
-              <td><strong>{{ t.college_name }}</strong><br /><span style="font-size: 0.82rem; color: #9ec2ff;">{{ t.department_name }}</span></td>
+              <td><strong>{{ t.college_name }}</strong><br /><span style="font-size: 0.82rem;" class="text-accent">{{ t.department_name }}</span></td>
               <td>{{ t.leader_email }}</td>
-              <td style="color: #fca5a5;">{{ t.rejection_reason }}</td>
+              <td style="color: var(--danger);">{{ t.rejection_reason }}</td>
               <td><a href="{{ url_for('admin_download_receipt', team_id=t.id) }}" target="_blank" class="btn btn-secondary btn-sm">View Receipt</a></td>
               <td>
                 <div style="display: flex; gap: 6px; flex-wrap: wrap;">
@@ -260,7 +259,7 @@
       </div>
 
       <!-- View Mode & Filters -->
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; padding: 12px; border-radius: 10px; background: rgba(6,10,20,0.85); border: 1px solid var(--border-subtle);">
+      <div class="sub-panel-box" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; padding: 12px;">
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
           <button type="button" class="btn btn-primary btn-sm approved-view-btn" data-view="by-event" onclick="switchApprovedTeamsView('by-event', this)">
             Classified by Event
@@ -285,10 +284,10 @@
         {% for ev in events %}
         {% set ev_teams = team_entries_by_event.get(ev.id, []) %}
         {% set ev_regs = regs_by_event.get(ev.id, []) %}
-        <div class="approved-event-card" data-event-id="{{ ev.id }}" style="padding: 16px; border-radius: 12px; background: rgba(6,10,20,0.92); border: 1px solid var(--border-subtle);">
+        <div class="approved-event-card sub-panel-box" data-event-id="{{ ev.id }}" style="padding: 16px;">
           <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
             <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
-              <h4 style="margin: 0; font-size: 1.08rem; color: #ffffff;">{{ ev.name }}</h4>
+              <h4 style="margin: 0; font-size: 1.08rem;" class="text-strong">{{ ev.name }}</h4>
               <span class="event-badge">{{ ev_teams|length }} {{ 'Team' if ev_teams|length == 1 else 'Teams' }} &middot; {{ ev_regs|length }} {{ 'Participant' if ev_regs|length == 1 else 'Participants' }}</span>
             </div>
             <a href="{{ url_for('admin_export_event_pdf', event_id=ev.id) }}" class="btn btn-secondary btn-sm">
@@ -313,7 +312,7 @@
                   <td><span class="lot-pill">{{ entry.lot_number }}</span></td>
                   <td>
                     <strong>{{ entry.college_name }}</strong><br />
-                    <span style="font-size: 0.84rem; color: #9ec2ff;">{{ entry.department_name }}</span>
+                    <span style="font-size: 0.84rem;" class="text-accent">{{ entry.department_name }}</span>
                   </td>
                   <td style="word-break: break-word;">{{ entry.leader_email }}</td>
                   <td>
@@ -399,13 +398,13 @@
               <td><span class="lot-pill">{{ t.lot_number }}</span></td>
               <td>
                 <strong>{{ t.college_name }}</strong><br />
-                <span style="font-size: 0.84rem; color: #9ec2ff;">{{ t.department_name }}</span>
+                <span style="font-size: 0.84rem;" class="text-accent">{{ t.department_name }}</span>
               </td>
               <td style="word-break: break-word;">{{ t.leader_email }}</td>
               <td>
                 {% for grp in t_groups %}
-                <div style="margin-bottom: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(15,23,42,0.7); border: 1px solid rgba(59,130,246,0.2);">
-                  <div style="font-size: 0.78rem; font-weight: 700; color: #9ec2ff; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.03em;">
+                <div class="sub-panel-box" style="margin-bottom: 8px; padding: 6px 8px; border-radius: 8px;">
+                  <div style="font-size: 0.78rem; font-weight: 700; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.03em;" class="text-accent">
                     {{ grp.event_name }}
                   </div>
                   {% for reg in grp.regs %}
@@ -516,10 +515,26 @@
 
       <hr style="border: none; border-top: 1px solid var(--border-subtle); margin: 22px 0;" />
 
-      <h4 style="margin: 0 0 8px; font-size: 1.05rem; color: #ffffff;">Payment QR Code (Auto-Cropped to QR Only)</h4>
+      <h4 style="margin: 0 0 8px; font-size: 1.05rem;" class="text-strong">Payment QR Code (Auto-Cropped &amp; Linked to UPI Pay Button)</h4>
       <p style="margin: 0 0 14px; font-size: 0.86rem; color: var(--text-secondary);">
-        Upload any UPI / GPay / PhonePe / Bank QR image or screenshot. It is automatically cropped to show <strong>only the QR code</strong> on the registration page, and you can adjust the square crop box before saving.
+        Upload any UPI / GPay / PhonePe / Bank QR image or screenshot. It is automatically cropped to show <strong>only the QR code</strong> on the registration page, and its UPI account details are extracted for the direct <strong>Pay via UPI App</strong> button.
       </p>
+
+      <div class="form-grid" style="margin-bottom: 14px;">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="settingPaymentUpiId">QR Payment UPI ID (pa)</label>
+          <input type="text" id="settingPaymentUpiId" class="form-control" value="{{ settings.get('payment_upi_id', '') }}" placeholder="e.g., vhnsncollege2@tmb" />
+          <span class="form-hint">Auto-filled when uploading a scannable QR image, or enter manually and save.</span>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="settingPaymentPayeeName">QR Payee / Account Name (pn)</label>
+          <input type="text" id="settingPaymentPayeeName" class="form-control" value="{{ settings.get('payment_payee_name', '') }}" placeholder="e.g., TREASURER VHNSN COLLEGE" />
+          <input type="hidden" id="settingPaymentUpiMc" value="{{ settings.get('payment_upi_mc', '') }}" />
+        </div>
+      </div>
+      <div style="margin-bottom: 16px;">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="saveGlobalSettings()">Save Payment UPI Account</button>
+      </div>
 
       <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start;">
         <div id="savedQrPreviewWrap" style="{% if not has_payment_qr %}display: none;{% endif %} text-align: center;">
@@ -538,7 +553,7 @@
             <input type="file" id="qrFileInput" class="form-control" accept=".png,.jpg,.jpeg,.webp" />
           </div>
 
-          <div id="qrCropWorkspace" style="display: none; padding: 14px; border-radius: 12px; background: rgba(6,10,20,0.92); border: 1px solid var(--border-strong);">
+          <div id="qrCropWorkspace" class="sub-panel-box" style="display: none; border-color: var(--border-strong);">
             <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;">
               <div>
                 <div style="font-size: 0.78rem; color: #9ec2ff; margin-bottom: 6px;">Source Image (Drag or adjust crop box)</div>
@@ -634,9 +649,9 @@
       </div>
       <div style="display: grid; gap: 18px;">
         {% for ev in events %}
-        <div class="event-editor-card" data-event-id="{{ ev.id }}" style="padding: 18px; border-radius: 12px; background: rgba(6,10,20,0.9); border: 1px solid var(--border-subtle);">
+        <div class="event-editor-card sub-panel-box" data-event-id="{{ ev.id }}" style="padding: 18px;">
           <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px;">
-            <h4 style="margin: 0; font-size: 1.1rem; color: #ffffff;">{{ ev.name }}</h4>
+            <h4 style="margin: 0; font-size: 1.1rem;" class="text-strong">{{ ev.name }}</h4>
             <span class="event-badge">Max {{ ev.max_participants }} {{ 'Person' if ev.max_participants == 1 else 'Persons' }}</span>
           </div>
           <div class="form-grid">
@@ -710,7 +725,7 @@
         </div>
         <div id="collegesList" style="display: grid; gap: 8px;">
           {% for col in colleges %}
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(6,10,20,0.9); border: 1px solid var(--border-subtle);">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 8px;" class="sub-panel-box">
             <span style="font-size: 0.92rem;">{{ col.name }}</span>
             <div style="display: flex; gap: 6px; flex-shrink: 0;">
               <button type="button" class="btn btn-secondary btn-sm" data-id="{{ col.id }}" data-name="{{ col.name }}" onclick="renameCollege(this)">Rename</button>
@@ -737,7 +752,7 @@
         </div>
         <div id="departmentsList" style="display: grid; gap: 8px;">
           {% for d in departments %}
-          <div class="dept-item-row" data-college-id="{{ d.college_id }}" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(6,10,20,0.9); border: 1px solid var(--border-subtle);">
+          <div class="dept-item-row sub-panel-box" data-college-id="{{ d.college_id }}" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 8px;">
             <span style="font-size: 0.9rem;">{{ d.name }}</span>
             <div style="display: flex; gap: 6px; flex-shrink: 0;">
               <button type="button" class="btn btn-secondary btn-sm" data-id="{{ d.id }}" data-name="{{ d.name }}" onclick="renameDepartment(this)">Rename</button>
@@ -827,8 +842,8 @@
       <div style="display: grid; gap: 16px;">
         {% for ev in events %}
         {% set ev_teams = team_entries_by_event.get(ev.id, []) %}
-        <div class="winner-event-block" data-event-id="{{ ev.id }}" style="padding: 16px; border-radius: 10px; background: rgba(6,10,20,0.9); border: 1px solid var(--border-subtle);">
-          <h4 style="margin: 0 0 10px; color: #ffffff;">{{ ev.name }} ({{ ev_teams|length }} {{ 'team' if ev_teams|length == 1 else 'teams' }})</h4>
+        <div class="winner-event-block sub-panel-box" data-event-id="{{ ev.id }}" style="padding: 16px;">
+          <h4 style="margin: 0 0 10px;" class="text-strong">{{ ev.name }} ({{ ev_teams|length }} {{ 'team' if ev_teams|length == 1 else 'teams' }})</h4>
           {% if ev_teams %}
           <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));">
             {% for rank_num, rank_label in [(1, '1st Place (First)'), (2, '2nd Place (Second)'), (3, '3rd Place (Third)')] %}
@@ -855,6 +870,9 @@
       <div style="margin-top: 18px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center;">
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
           {% if teams %}
+          <button type="button" class="btn btn-primary" onclick="downloadAllWinnersCertsZip()">
+            Download All Events Winners Certificates (ZIP)
+          </button>
           <button type="button" class="btn btn-secondary" onclick="downloadAllCertsZip()">
             Download All Colleges Certificates (ZIP)
           </button>
@@ -886,17 +904,38 @@
       {% endif %}
     </div>
 
-    <!-- SMTP Settings -->
+    <!-- Mail / SMTP Settings -->
     <div class="card" style="margin-bottom: 20px;">
-      <h3 class="card-title">2. Email (SMTP) Configuration</h3>
+      <h3 class="card-title">2. Email Transmission Configuration (Railway &amp; Local)</h3>
       <p style="margin: -6px 0 14px; font-size: 0.86rem; color: var(--text-secondary);">
         {% if env_smtp_configured %}
-          <code>.env</code> SMTP credentials detected. Any values entered below override <code>.env</code> settings.
+          <code>.env</code> / Environment mail credentials detected. Values entered below override environment variables.
         {% else %}
-          Configure Gmail SMTP (use a 16-character Google App Password) here or in your <code>.env</code> file before publishing certificates.
+          Configure Email Transport below. Note: If Railway blocks outbound SMTP ports (<code>465</code>/<code>587</code>), switch <strong>Email Transport</strong> to <strong>Brevo HTTPS API</strong>, <strong>Resend HTTPS API</strong>, or <strong>Google Apps Script Webhook (Port 443)</strong>.
         {% endif %}
       </p>
       <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label" for="mailTransport">Email Transport</label>
+          {% set cur_transport = settings.get('mail_transport', 'smtp') %}
+          <select id="mailTransport" class="form-control" onchange="toggleMailTransportFields()">
+            <option value="smtp" {% if cur_transport == 'smtp' %}selected{% endif %}>Standard SMTP (IPv4 + 587/465 Auto-Fallback)</option>
+            <option value="brevo" {% if cur_transport == 'brevo' %}selected{% endif %}>Brevo HTTPS API (Port 443 — Railway Safe)</option>
+            <option value="resend" {% if cur_transport == 'resend' %}selected{% endif %}>Resend HTTPS API (Port 443 — Railway Safe)</option>
+            <option value="webhook" {% if cur_transport == 'webhook' %}selected{% endif %}>Google Apps Script Webhook (Port 443 — Free Gmail)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Sender Email (Username)</label>
+          <input type="email" id="smtpUsername" class="form-control" value="{{ settings.get('smtp_username', '') }}" placeholder="dept-it@gmail.com" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Sender Display Name</label>
+          <input type="text" id="smtpFromName" class="form-control" value="{{ settings.get('smtp_from_name', '') }}" placeholder="EYIS-2k'27 - Department of Information Technology, VHNSN College" />
+        </div>
+      </div>
+
+      <div id="smtpOnlyFields" class="form-grid">
         <div class="form-group">
           <label class="form-label">SMTP Host</label>
           <input type="text" id="smtpHost" class="form-control" value="{{ settings.get('smtp_host', '') }}" placeholder="smtp.gmail.com" />
@@ -916,21 +955,50 @@
           </select>
         </div>
         <div class="form-group">
-          <label class="form-label">Sender Email (Username)</label>
-          <input type="email" id="smtpUsername" class="form-control" value="{{ settings.get('smtp_username', '') }}" placeholder="dept-it@gmail.com" />
-        </div>
-        <div class="form-group">
           <label class="form-label">SMTP Password / App Password</label>
           <input type="password" id="smtpPassword" class="form-control" value="{{ settings.get('smtp_password', '') }}" placeholder="16-char Google App Password" />
         </div>
+      </div>
+
+      <div id="httpsApiKeyFields" class="form-grid" style="display: none;">
         <div class="form-group">
-          <label class="form-label">Sender Display Name</label>
-          <input type="text" id="smtpFromName" class="form-control" value="{{ settings.get('smtp_from_name', '') }}" placeholder="EYIS-2k'27 - Department Of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College" />
+          <label class="form-label" for="mailApiKey">Mail Provider API Key (Brevo / Resend)</label>
+          <input type="password" id="mailApiKey" class="form-control" value="{{ settings.get('mail_api_key', '') }}" placeholder="Paste xkeysib-... or re_... API Key" />
+          <span class="form-hint">Uses HTTPS port 443 — bypasses Railway SMTP port blocks completely.</span>
         </div>
       </div>
+
+      <div id="httpsWebhookFields" style="display: none;">
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="mailWebhookUrl">Google Apps Script / HTTPS Webhook URL</label>
+            <input type="url" id="mailWebhookUrl" class="form-control" value="{{ settings.get('mail_webhook_url', '') }}" placeholder="https://script.google.com/macros/s/.../exec" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="mailWebhookSecret">Webhook Secret Token (Optional)</label>
+            <input type="password" id="mailWebhookSecret" class="form-control" value="{{ settings.get('mail_webhook_secret', '') }}" placeholder="Shared secret checked by Apps Script" />
+          </div>
+        </div>
+        <details class="sub-panel-box" style="margin-bottom: 14px; font-size: 0.82rem;">
+          <summary style="cursor: pointer; font-weight: 700;" class="text-accent">How to send free Gmail via Google Apps Script on Railway (Port 443)</summary>
+          <pre style="margin: 10px 0 0; white-space: pre-wrap; font-size: 0.78rem; color: var(--text-secondary);">1. Go to script.google.com with your Gmail account &rarr; New Project.
+2. Paste this code and Deploy &rarr; Web App (Execute as: Me, Who has access: Anyone):
+function doPost(e) {
+  var d = JSON.parse(e.postData.contents);
+  if (d.secret &amp;&amp; d.secret !== "YOUR_SECRET") return ContentService.createTextOutput(JSON.stringify({success:false,error:"Unauthorized"}));
+  if (d.action === "ping") return ContentService.createTextOutput(JSON.stringify({success:true,ok:"pong"}));
+  var blobs = (d.attachments || []).map(function(a) {
+    return Utilities.newBlob(Utilities.base64Decode(a.content_base64), a.content_type || "application/pdf", a.filename);
+  });
+  GmailApp.sendEmail(d.to, d.subject, d.body, { name: d.from_name, attachments: blobs });
+  return ContentService.createTextOutput(JSON.stringify({success:true}));
+}</pre>
+        </details>
+      </div>
+
       <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="saveSmtpSettings()">Save SMTP Settings</button>
-        <button type="button" class="btn btn-primary btn-sm" id="testSmtpBtn" onclick="testSmtpConnection()">Test SMTP Connection</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="saveSmtpSettings()">Save Mail Settings</button>
+        <button type="button" class="btn btn-primary btn-sm" id="testSmtpBtn" onclick="testSmtpConnection()">Test Mail Connection</button>
       </div>
       <div id="smtpTestFeedback" class="alert" style="display: none; margin-top: 12px;"></div>
     </div>
@@ -958,7 +1026,7 @@
               <td>{{ log.college_name }}</td>
               <td>{{ log.recipient_email }}</td>
               <td>
-                <span class="event-badge" style="{% if log.status == 'SENT' %}background: rgba(22,163,74,0.25); color: #86efac;{% else %}background: rgba(220,38,38,0.25); color: #fca5a5;{% endif %}">
+                <span class="event-badge {{ 'badge-success' if log.status == 'SENT' else 'badge-danger' }}">
                   {{ log.status }}
                 </span>
               </td>
@@ -991,8 +1059,7 @@
         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
           <span
             id="feedbackPermBadge"
-            class="event-badge"
-            style="{% if feedback_enabled %}background: rgba(22,163,74,0.22); border-color: rgba(34,197,94,0.45); color: #86efac;{% else %}background: rgba(220,38,38,0.2); border-color: rgba(239,68,68,0.45); color: #fca5a5;{% endif %}"
+            class="event-badge {{ 'badge-success' if feedback_enabled else 'badge-danger' }}"
           >
             {{ 'Permission: ENABLED' if feedback_enabled else 'Permission: DISABLED' }}
           </span>
@@ -1007,9 +1074,9 @@
           </button>
         </div>
       </div>
-      <div style="margin-top: 16px; padding: 12px 14px; border-radius: 10px; background: rgba(6,10,20,0.85); border: 1px solid var(--border-subtle); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+      <div class="sub-panel-box" style="margin-top: 16px; padding: 12px 14px; border-radius: 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
         <div style="flex: 1 1 280px;">
-          <div style="font-size: 0.78rem; font-weight: 700; color: #9ec2ff; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px;">
+          <div style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px;" class="text-accent">
             Shareable Feedback URL (Standalone Endpoint)
           </div>
           <input
@@ -1044,6 +1111,24 @@
         </span>
       </div>
       <div class="events-preview-grid" style="margin-top: 0;">
+        <div
+          class="mini-event-chip"
+          style="cursor: pointer; border-color: var(--border-strong);"
+          onclick="filterFeedbackByEvent('general')"
+          title="Click to filter General Symposium Feedback"
+        >
+          <strong>General Symposium Feedback</strong>
+          {% if general_feedback_avg is not none %}
+            <div style="margin-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+              <span class="star-display">&#9733; {{ general_feedback_avg }} / 5</span>
+              <span>{{ general_feedback_count }} {{ 'review' if general_feedback_count == 1 else 'reviews' }}</span>
+            </div>
+          {% else %}
+            <div style="margin-top: 6px;">
+              <span style="color: var(--text-muted);">No reviews yet</span>
+            </div>
+          {% endif %}
+        </div>
         {% for item in feedback_summary %}
         <div
           class="mini-event-chip"
@@ -1084,9 +1169,10 @@
         </div>
       </div>
 
-      <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; padding: 12px; border-radius: 10px; background: rgba(6,10,20,0.85); border: 1px solid var(--border-subtle);">
+      <div class="sub-panel-box" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; padding: 12px;">
         <select id="feedbackEventFilter" class="form-control" style="width: auto; min-width: 190px; padding: 8px 12px;">
-          <option value="all">All Events</option>
+          <option value="all">All Feedback (General + Events)</option>
+          <option value="general">General Symposium Feedback</option>
           {% for ev in events %}
             <option value="{{ ev.id }}">{{ ev.name }}</option>
           {% endfor %}
@@ -1116,6 +1202,53 @@
             </tr>
           </thead>
           <tbody id="feedbackTableBody">
+            {% for gfb in general_feedback_list %}
+            <tr
+              class="feedback-row"
+              data-event-id="general"
+              data-rating="{{ gfb.rating }}"
+              data-search="{{ gfb.lot_number or '' }} {{ gfb.college_name|lower }} {{ gfb.department_name|lower }} {{ gfb.leader_email|lower }} general feedback {{ gfb.feedback_text|lower }}"
+            >
+              <td>
+                {% if gfb.lot_number %}
+                  <span class="lot-pill">{{ gfb.lot_number }}</span>
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td>
+                <strong>{{ gfb.college_name }}</strong><br />
+                <span style="font-size: 0.82rem;" class="text-accent">{{ gfb.department_name }}</span><br />
+                <span style="font-size: 0.78rem; color: var(--text-muted);">{{ gfb.leader_email }}</span>
+              </td>
+              <td><span class="event-badge">General Feedback</span></td>
+              <td>
+                <div class="star-display" aria-label="{{ gfb.rating }} out of 5 stars">
+                  {% for i in range(1, 6) %}
+                    {% if i <= gfb.rating %}&#9733;{% else %}<span class="star-display-muted">&#9733;</span>{% endif %}
+                  {% endfor %}
+                </div>
+                <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 2px;">{{ gfb.rating }} / 5</div>
+              </td>
+              <td style="max-width: 360px; white-space: pre-wrap; word-break: break-word;">
+                {% if gfb.feedback_text %}
+                  {{ gfb.feedback_text }}
+                {% else %}
+                  <span style="color: var(--text-muted); font-style: italic;">No written comment</span>
+                {% endif %}
+              </td>
+              <td style="font-size: 0.8rem; color: var(--text-secondary); white-space: nowrap;">{{ gfb.updated_at }}</td>
+              <td>
+                <button
+                  type="button"
+                  class="btn btn-danger btn-sm"
+                  onclick="deleteGeneralFeedbackEntry({{ gfb.id }}, this)"
+                >
+                  Delete
+                </button>
+              </td>
+            </tr>
+            {% endfor %}
             {% for fb in feedback_list %}
             <tr
               class="feedback-row"
@@ -1132,7 +1265,7 @@
               </td>
               <td>
                 <strong>{{ fb.college_name }}</strong><br />
-                <span style="font-size: 0.82rem; color: #9ec2ff;">{{ fb.department_name }}</span><br />
+                <span style="font-size: 0.82rem;" class="text-accent">{{ fb.department_name }}</span><br />
                 <span style="font-size: 0.78rem; color: var(--text-muted);">{{ fb.leader_email }}</span>
               </td>
               <td><strong>{{ fb.event_name }}</strong></td>
@@ -1162,13 +1295,14 @@
                 </button>
               </td>
             </tr>
-            {% else %}
+            {% endfor %}
+            {% if not feedback_list and not general_feedback_list %}
             <tr id="noFeedbackRow">
               <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 26px;">
                 No feedback has been submitted by teams yet.
               </td>
             </tr>
-            {% endfor %}
+            {% endif %}
           </tbody>
         </table>
       </div>
@@ -1183,7 +1317,7 @@
             Approved teams that have not submitted any event feedback yet.
           </p>
         </div>
-        <span class="event-badge" style="{% if missing_feedback_teams %}background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.45); color: #fde68a;{% else %}background: rgba(22, 163, 74, 0.22); border-color: rgba(34, 197, 94, 0.45); color: #86efac;{% endif %}">
+        <span class="event-badge {{ 'badge-warning' if missing_feedback_teams else 'badge-success' }}">
           {{ missing_feedback_teams|length }} {{ 'Team' if missing_feedback_teams|length == 1 else 'Teams' }} Pending
         </span>
       </div>
@@ -1207,14 +1341,14 @@
               <td>{{ t.department_name }}</td>
               <td style="word-break: break-word;">{{ t.leader_email }}</td>
               <td>
-                <span class="event-badge" style="background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.45); color: #fde68a;">
+                <span class="event-badge badge-warning">
                   Not Submitted
                 </span>
               </td>
             </tr>
             {% else %}
             <tr>
-              <td colspan="5" style="text-align: center; color: #86efac; padding: 22px;">
+              <td colspan="5" style="text-align: center; color: var(--success); padding: 22px;">
                 All approved teams have provided their feedback!
               </td>
             </tr>
@@ -1331,7 +1465,7 @@
     <div class="alert alert-warning">
       <strong>Warning:</strong> You are about to remove an already verified &amp; approved team.
     </div>
-    <div id="removeTeamDetailsBox" style="padding: 12px 14px; border-radius: 10px; background: rgba(15,23,42,0.75); border: 1px solid rgba(239,68,68,0.35); margin-bottom: 14px; font-size: 0.92rem; display: grid; gap: 6px;"></div>
+    <div id="removeTeamDetailsBox" class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; border-color: rgba(239,68,68,0.35); margin-bottom: 14px; font-size: 0.92rem; display: grid; gap: 6px;"></div>
     <p style="margin: 0; color: var(--text-secondary); font-size: 0.88rem;">
       Removing this team will permanently delete its <strong>Lot Number</strong>, all <strong>event registrations</strong>, uploaded <strong>payment receipt / presentation file</strong>, and <strong>email logs</strong>, and will free the Team Leader email to register again.
     </p>
@@ -1369,5 +1503,6 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
 <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
 {% endblock %}

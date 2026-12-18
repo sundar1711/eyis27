@@ -204,6 +204,15 @@ def serve_payment_qr():
     return resp
 
 
+def _resolve_payment_upi(settings):
+    upi_id = (settings.get("payment_upi_id") or "").strip()
+    if not upi_id:
+        upi_id = extract_upi_id(settings.get("payment_instructions", ""), default="")
+    payee_name = (settings.get("payment_payee_name") or "").strip() or "VHNSN College (IT Dept)"
+    upi_mc = (settings.get("payment_upi_mc") or "").strip()
+    return upi_id, payee_name, upi_mc
+
+
 @app.route("/demo-payment-screenshot.png")
 def serve_demo_payment_screenshot():
     conn = get_connection(autocommit=True)
@@ -211,8 +220,16 @@ def serve_demo_payment_screenshot():
         settings = get_settings_dict(conn)
     finally:
         conn.close()
-    upi_id = extract_upi_id(settings.get("payment_instructions", ""))
-    buf = generate_demo_payment_screenshot(upi_id=upi_id, amount=Config.FEE_PER_PARTICIPANT)
+    upi_id, payee_name, _ = _resolve_payment_upi(settings)
+    if not upi_id:
+        upi_id = "vhnsnit.eyis27@okaxis"
+    qr_path = Config.PAYMENT_QR_PATH if os.path.exists(Config.PAYMENT_QR_PATH) else None
+    buf = generate_demo_payment_screenshot(
+        upi_id=upi_id,
+        amount=Config.FEE_PER_PARTICIPANT,
+        qr_path=qr_path,
+        payee_name=payee_name,
+    )
     resp = send_file(buf, mimetype="image/png", as_attachment=False)
     resp.headers["Cache-Control"] = "no-store, max-age=0"
     return resp
@@ -253,6 +270,7 @@ def register_page():
     finally:
         conn.close()
     has_qr, qr_ver = _payment_qr_info()
+    payment_upi_id, payment_payee_name, payment_upi_mc = _resolve_payment_upi(settings)
     return render_template(
         "register.html",
         colleges=colleges,
@@ -261,6 +279,9 @@ def register_page():
         payment_instructions=settings.get("payment_instructions", ""),
         has_payment_qr=has_qr,
         qr_version=qr_ver,
+        payment_upi_id=payment_upi_id,
+        payment_payee_name=payment_payee_name,
+        payment_upi_mc=payment_upi_mc,
     )
 
 
@@ -712,6 +733,7 @@ def team_dashboard():
         settings = get_settings_dict(conn)
         feedback_enabled = _is_feedback_enabled(settings)
         feedback_by_event = {}
+        general_feedback = None
         if team["verification_status"] == "APPROVED" and feedback_enabled:
             with conn.cursor() as cur:
                 cur.execute(
@@ -724,6 +746,16 @@ def team_dashboard():
                 )
                 for row in cur.fetchall():
                     feedback_by_event[row["event_id"]] = row
+                cur.execute(
+                    """
+                    SELECT rating, feedback_text, updated_at
+                    FROM general_feedback
+                    WHERE team_id = %s
+                    LIMIT 1
+                    """,
+                    (team["id"],),
+                )
+                general_feedback = cur.fetchone()
     finally:
         conn.close()
 
@@ -741,6 +773,7 @@ def team_dashboard():
         all_events=all_events,
         feedback_enabled=feedback_enabled,
         feedback_by_event=feedback_by_event,
+        general_feedback=general_feedback,
         just_registered=just_registered,
         whatsapp_group_link=whatsapp_group_link,
     )
@@ -805,6 +838,7 @@ def public_feedback_page():
 
         all_events = _fetch_all_events(conn)
         feedback_by_event = {}
+        general_feedback = None
         if team and feedback_enabled:
             with conn.cursor() as cur:
                 cur.execute(
@@ -817,6 +851,16 @@ def public_feedback_page():
                 )
                 for row in cur.fetchall():
                     feedback_by_event[row["event_id"]] = row
+                cur.execute(
+                    """
+                    SELECT rating, feedback_text, updated_at
+                    FROM general_feedback
+                    WHERE team_id = %s
+                    LIMIT 1
+                    """,
+                    (team["id"],),
+                )
+                general_feedback = cur.fetchone()
     finally:
         conn.close()
 
@@ -833,6 +877,7 @@ def public_feedback_page():
         registered_event_ids=registered_event_ids,
         all_events=all_events,
         feedback_by_event=feedback_by_event,
+        general_feedback=general_feedback,
     )
 
 
@@ -851,8 +896,13 @@ def api_team_submit_feedback():
 
     data = request.get_json(silent=True) or {}
     items = data.get("feedbacks")
+    if items is None:
+        items = []
     if not isinstance(items, list):
         return jsonify({"success": False, "error": "Invalid feedback payload."}), 400
+    general_raw = data.get("general_feedback")
+    if general_raw is not None and not isinstance(general_raw, dict):
+        return jsonify({"success": False, "error": "Invalid general feedback payload."}), 400
 
     conn = get_connection(autocommit=False)
     try:
@@ -874,6 +924,42 @@ def api_team_submit_feedback():
                 return jsonify(
                     {"success": False, "error": "Feedback option is currently disabled by the admin."}
                 ), 403
+
+            general_entry = None
+            if general_raw:
+                g_rating_raw = general_raw.get("rating")
+                g_text = (general_raw.get("feedback_text") or "").strip()
+                g_has_rating = g_rating_raw is not None and str(g_rating_raw).strip() not in ("", "0")
+                if g_has_rating or g_text:
+                    if not g_has_rating:
+                        conn.rollback()
+                        return jsonify(
+                            {
+                                "success": False,
+                                "error": "Please select a star rating (1–5) for General Symposium Feedback.",
+                            }
+                        ), 400
+                    try:
+                        g_rating = int(g_rating_raw)
+                    except (TypeError, ValueError):
+                        g_rating = 0
+                    if g_rating < 1 or g_rating > 5:
+                        conn.rollback()
+                        return jsonify(
+                            {
+                                "success": False,
+                                "error": "General Symposium Feedback star rating must be between 1 and 5.",
+                            }
+                        ), 400
+                    if len(g_text) > 2000:
+                        conn.rollback()
+                        return jsonify(
+                            {
+                                "success": False,
+                                "error": "General Symposium Feedback must be 2000 characters or fewer.",
+                            }
+                        ), 400
+                    general_entry = (team_id, g_rating, g_text)
 
             all_events = _fetch_all_events(conn)
             event_map = {str(ev["id"]): ev for ev in all_events}
@@ -929,14 +1015,26 @@ def api_team_submit_feedback():
 
                 entries_to_save.append((team_id, ev["id"], rating, fb_text))
 
-            if not entries_to_save:
+            if not entries_to_save and not general_entry:
                 conn.rollback()
                 return jsonify(
                     {
                         "success": False,
-                        "error": "Please select a star rating for at least one event before submitting.",
+                        "error": "Please select a star rating for General Feedback or at least one event before submitting.",
                     }
                 ), 400
+
+            if general_entry:
+                cur.execute(
+                    """
+                    INSERT INTO general_feedback (team_id, rating, feedback_text)
+                    VALUES (%s, %s, %s)
+                    ON DUPLICATE KEY UPDATE
+                      rating = VALUES(rating),
+                      feedback_text = VALUES(feedback_text)
+                    """,
+                    general_entry,
+                )
 
             for tid, eid, rating, fb_text in entries_to_save:
                 cur.execute(
@@ -950,7 +1048,13 @@ def api_team_submit_feedback():
                     (tid, eid, rating, fb_text),
                 )
         conn.commit()
-        return jsonify({"success": True, "saved_count": len(entries_to_save)})
+        return jsonify(
+            {
+                "success": True,
+                "saved_count": len(entries_to_save),
+                "saved_general": bool(general_entry),
+            }
+        )
     except Exception as exc:
         conn.rollback()
         return jsonify({"success": False, "error": f"Could not save feedback: {exc}"}), 500
@@ -1072,6 +1176,18 @@ def admin_dashboard():
             )
             feedback_list = cur.fetchall()
 
+            cur.execute(
+                """
+                SELECT gf.id, gf.team_id, gf.rating, gf.feedback_text,
+                       gf.created_at, gf.updated_at,
+                       t.lot_number, t.college_name, t.department_name, t.leader_email
+                FROM general_feedback gf
+                JOIN teams t ON t.id = gf.team_id
+                ORDER BY gf.updated_at DESC, t.lot_number ASC
+                """
+            )
+            general_feedback_list = cur.fetchall()
+
             settings = get_settings_dict(conn)
     finally:
         conn.close()
@@ -1092,13 +1208,20 @@ def admin_dashboard():
             }
         )
     feedback_enabled = _is_feedback_enabled(settings)
-    feedback_count = len(feedback_list)
+    general_feedback_count = len(general_feedback_list)
+    general_feedback_avg = (
+        round(sum(g["rating"] for g in general_feedback_list) / general_feedback_count, 1)
+        if general_feedback_count
+        else None
+    )
+    all_fb_ratings = [fb["rating"] for fb in feedback_list] + [g["rating"] for g in general_feedback_list]
+    feedback_count = len(all_fb_ratings)
     feedback_avg = (
-        round(sum(fb["rating"] for fb in feedback_list) / feedback_count, 1)
+        round(sum(all_fb_ratings) / feedback_count, 1)
         if feedback_count
         else None
     )
-    submitted_fb_team_ids = {fb["team_id"] for fb in feedback_list}
+    submitted_fb_team_ids = {fb["team_id"] for fb in feedback_list} | {g["team_id"] for g in general_feedback_list}
     missing_feedback_teams = [t for t in teams if t["id"] not in submitted_fb_team_ids]
 
     # Group registrations by team (all teams & event-grouped) & by event (APPROVED teams only)
@@ -1164,6 +1287,9 @@ def admin_dashboard():
         team_entries_by_event=team_entries_by_event,
         email_logs=email_logs,
         feedback_list=feedback_list,
+        general_feedback_list=general_feedback_list,
+        general_feedback_count=general_feedback_count,
+        general_feedback_avg=general_feedback_avg,
         missing_feedback_teams=missing_feedback_teams,
         feedback_summary=feedback_summary,
         feedback_enabled=feedback_enabled,
@@ -1396,6 +1522,33 @@ def admin_manage_qr():
         out_buf, final_rect, detected = crop_qr_image(raw, crop_rect=crop_rect, output_size=512)
         with open(Config.PAYMENT_QR_PATH, "wb") as f:
             f.write(out_buf.read())
+
+        decoded_upi_id = (request.form.get("upi_id") or "").strip()
+        decoded_payee_name = (request.form.get("payee_name") or "").strip()
+        decoded_upi_mc = (request.form.get("upi_mc") or "").strip()
+        if decoded_upi_id or decoded_payee_name or decoded_upi_mc:
+            s_conn = get_connection(autocommit=True)
+            try:
+                with s_conn.cursor() as cur:
+                    updates = []
+                    if decoded_upi_id:
+                        updates.append(("payment_upi_id", decoded_upi_id))
+                    if decoded_payee_name:
+                        updates.append(("payment_payee_name", decoded_payee_name))
+                    if decoded_upi_mc:
+                        updates.append(("payment_upi_mc", decoded_upi_mc))
+                    for sk, sv in updates:
+                        cur.execute(
+                            """
+                            INSERT INTO settings (setting_key, setting_value)
+                            VALUES (%s, %s)
+                            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                            """,
+                            (sk, sv),
+                        )
+            finally:
+                s_conn.close()
+
         _, qr_ver = _payment_qr_info()
         return jsonify(
             {
@@ -1403,6 +1556,9 @@ def admin_manage_qr():
                 "detected": detected,
                 "crop_rect": list(final_rect),
                 "qr_url": url_for("serve_payment_qr", v=qr_ver),
+                "upi_id": decoded_upi_id,
+                "payee_name": decoded_payee_name,
+                "upi_mc": decoded_upi_mc,
             }
         )
     except Exception as exc:
@@ -1813,8 +1969,15 @@ def admin_update_settings():
     allowed_keys = {
         "overall_rules",
         "payment_instructions",
+        "payment_upi_id",
+        "payment_payee_name",
+        "payment_upi_mc",
         "event_date",
         "whatsapp_group_link",
+        "mail_transport",
+        "mail_api_key",
+        "mail_webhook_url",
+        "mail_webhook_secret",
         "smtp_host",
         "smtp_port",
         "smtp_username",
@@ -1888,6 +2051,25 @@ def admin_delete_feedback(feedback_id):
         conn.commit()
         if not deleted:
             return jsonify({"success": False, "error": "Feedback entry not found."}), 404
+        return jsonify({"success": True})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/general-feedback/<int:gf_id>", methods=["DELETE"])
+@admin_required
+def admin_delete_general_feedback(gf_id):
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM general_feedback WHERE id = %s", (gf_id,))
+            deleted = cur.rowcount
+        conn.commit()
+        if not deleted:
+            return jsonify({"success": False, "error": "General feedback entry not found."}), 404
         return jsonify({"success": True})
     except Exception as exc:
         conn.rollback()
@@ -2181,19 +2363,41 @@ def admin_export_feedback_pdf():
                 """
             )
             feedback_list = cur.fetchall()
+            cur.execute(
+                """
+                SELECT gf.id, gf.team_id, gf.rating, gf.feedback_text,
+                       gf.created_at, gf.updated_at,
+                       t.lot_number, t.college_name, t.department_name, t.leader_email
+                FROM general_feedback gf
+                JOIN teams t ON t.id = gf.team_id
+                ORDER BY t.lot_number ASC
+                """
+            )
+            general_feedback_list = cur.fetchall()
             cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC")
             approved_teams = cur.fetchall()
     finally:
         conn.close()
 
-    submitted_ids = {fb["team_id"] for fb in feedback_list}
+    submitted_ids = {fb["team_id"] for fb in feedback_list} | {g["team_id"] for g in general_feedback_list}
     missing_teams = [t for t in approved_teams if t["id"] not in submitted_ids]
     fb_avg = (
         round(sum(fb["rating"] for fb in feedback_list) / len(feedback_list), 1)
         if feedback_list
         else None
     )
-    pdf_buf = generate_detailed_feedback_pdf(feedback_list, missing_teams, fb_avg)
+    gen_avg = (
+        round(sum(g["rating"] for g in general_feedback_list) / len(general_feedback_list), 1)
+        if general_feedback_list
+        else None
+    )
+    pdf_buf = generate_detailed_feedback_pdf(
+        feedback_list,
+        missing_feedback_teams=missing_teams,
+        feedback_avg=fb_avg,
+        general_feedback_list=general_feedback_list,
+        general_avg=gen_avg,
+    )
     return send_file(
         pdf_buf,
         mimetype="application/pdf",
@@ -2370,14 +2574,62 @@ def admin_download_certificates_zip():
     """
     Downloads generated certificates as PDFs packaged into a ZIP file.
     - team_id=<id>: ZIP containing that team's certificate PDFs.
-    - team_id=all: ZIP containing one folder per team/college with their certificate PDFs.
+    - team_id=all&type=all: ZIP containing one folder per team/college with their certificate PDFs.
+    - team_id=all&type=winners: ZIP containing ONLY 1st/2nd/3rd place winner certificates across all events.
     """
     team_id_raw = request.args.get("team_id", "all")
+    cert_type = (request.args.get("type") or "all").strip().lower()
+    winners_only = cert_type == "winners"
+
     conn = get_connection(autocommit=True)
     try:
         settings = get_settings_dict(conn)
         event_date = settings.get("event_date", "7th January, 2027")
         with conn.cursor() as cur:
+            if winners_only:
+                cur.execute(
+                    """
+                    SELECT er.*, e.name AS event_name, e.display_order,
+                           t.lot_number, t.college_name, t.department_name
+                    FROM event_registrations er
+                    JOIN events e ON e.id = er.event_id
+                    JOIN teams t ON t.id = er.team_id
+                    WHERE t.verification_status = 'APPROVED'
+                      AND er.winner_rank IN (1, 2, 3)
+                    ORDER BY e.display_order ASC, er.winner_rank ASC, t.lot_number ASC, er.slot_index ASC
+                    """
+                )
+                winner_rows = cur.fetchall()
+                if not winner_rows:
+                    return "No event winners have been selected yet.", 404
+
+                zip_buf = io.BytesIO()
+                with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for reg in winner_rows:
+                        pdf_buf = generate_certificate_pdf(
+                            participant_name=reg["participant_name"],
+                            college_name=reg["college_name"],
+                            department_name=reg["department_name"],
+                            event_name=reg["event_name"],
+                            winner_rank=reg["winner_rank"],
+                            event_date=event_date,
+                            logo_path=LOGO_PATH,
+                        )
+                        ev_folder = f"{int(reg['display_order']):02d}_{_safe_zip_part(reg['event_name'])}"
+                        pdf_name = (
+                            f"EYIS-2k27_Place{reg['winner_rank']}_Lot{reg['lot_number']}"
+                            f"_{_safe_zip_part(reg['college_name'])}_{_safe_zip_part(reg['participant_name'])}.pdf"
+                        )
+                        zf.writestr(f"{ev_folder}/{pdf_name}", pdf_buf.read())
+
+                zip_buf.seek(0)
+                return send_file(
+                    zip_buf,
+                    mimetype="application/zip",
+                    as_attachment=True,
+                    download_name="EYIS-2k27_All_Events_Winners_Certificates.zip",
+                )
+
             if team_id_raw != "all" and team_id_raw.isdigit():
                 cur.execute(
                     "SELECT * FROM teams WHERE id = %s AND verification_status = 'APPROVED'",
@@ -2466,12 +2718,10 @@ def admin_test_smtp():
         conn.close()
     try:
         cfg = test_smtp_connection(settings)
-        return jsonify(
-            {
-                "success": True,
-                "message": f"SMTP connection & login succeeded ({cfg['host']}:{cfg['port']} via {cfg['security'].upper()}).",
-            }
+        msg = cfg.get("display_summary") or (
+            f"SMTP connection & login succeeded ({cfg['host']}:{cfg['port']} via {cfg['security'].upper()})."
         )
+        return jsonify({"success": True, "message": msg})
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
 
@@ -2572,7 +2822,7 @@ def admin_send_certificates():
             }
         )
     finally:
-        if smtp_server is not None:
+        if smtp_server is not None and hasattr(smtp_server, "quit"):
             try:
                 smtp_server.quit()
             except Exception:

@@ -11,6 +11,17 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("eyis_theme");
+        var theme = (saved === "light" || saved === "dark") ? saved : "dark";
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (_) {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    })();
+  </script>
   {% block head_extra %}{% endblock %}
 </head>
 <body>
@@ -23,6 +34,28 @@
 
   {% block top_header %}
   <header class="symposium-header">
+    <div class="header-utility-row">
+      <button
+        type="button"
+        id="themeToggleBtn"
+        class="theme-toggle-btn"
+        aria-label="Switch to light or dark theme"
+        title="Toggle Light / Dark Mode"
+      >
+        <span class="theme-toggle-track" aria-hidden="true">
+          <span class="theme-toggle-thumb">
+            <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </span>
+        </span>
+        <span class="theme-toggle-label" id="themeToggleLabel">Dark</span>
+      </button>
+    </div>
     <div class="header-grid">
       <div class="logo-box logo-box-col">
         <a href="{{ url_for('index') }}" title="EYIS-2k'27 Home">
@@ -37,11 +70,11 @@
         <div class="logo-estd">Estd: 1947</div>
       </div>
       <div class="header-center">
-        <h1 class="dept-title">Department Of Information Technology</h1>
-        <p class="college-subtitle">VIRUDHUNAGAR HINDU NADARS&rsquo; SENTHIKUMARA NADAR COLLEGE</p>
+        <h1 class="college-title">VIRUDHUNAGAR HINDU NADARS&rsquo; SENTHIKUMARA NADAR COLLEGE</h1>
         <p class="college-meta-line">A Govt. Aided Autonomous Institution, Affiliated to Madurai Kamaraj University</p>
         <p class="college-meta-line">Accredited with &lsquo;A+&rsquo; Grade (5<sup>th</sup> Cycle) by NAAC</p>
         <p class="college-meta-sub">VIRUDHUNAGAR - 626 001, Tamil Nadu, India.</p>
+        <p class="dept-subtitle">Department of Information Technology</p>
       </div>
       <div class="logo-box">
         <img
@@ -106,6 +139,48 @@
     </div>
   </footer>
 
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var btn = document.getElementById("themeToggleBtn");
+      var label = document.getElementById("themeToggleLabel");
+      var timerId = null;
+
+      function syncThemeUI(theme) {
+        var isLight = theme === "light";
+        if (label) label.textContent = isLight ? "Light" : "Dark";
+        if (btn) {
+          btn.setAttribute("aria-pressed", isLight ? "true" : "false");
+          btn.setAttribute("aria-label", isLight ? "Switch to dark mode" : "Switch to light mode");
+        }
+      }
+
+      syncThemeUI(root.getAttribute("data-theme") || "dark");
+
+      if (btn) {
+        btn.addEventListener("click", function () {
+          var current = root.getAttribute("data-theme") === "light" ? "light" : "dark";
+          var next = current === "light" ? "dark" : "light";
+
+          root.classList.add("theme-transition");
+          if (timerId) clearTimeout(timerId);
+
+          // Force style recalc on frame boundary for ultra-smooth mobile/desktop transition
+          requestAnimationFrame(function () {
+            root.setAttribute("data-theme", next);
+            syncThemeUI(next);
+            try {
+              localStorage.setItem("eyis_theme", next);
+            } catch (_) {}
+          });
+
+          timerId = setTimeout(function () {
+            root.classList.remove("theme-transition");
+          }, 420);
+        });
+      }
+    })();
+  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>
