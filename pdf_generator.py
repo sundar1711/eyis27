@@ -149,13 +149,20 @@ def generate_staff_event_report_pdf(events_with_rows):
         else:
             coord_text = "___________________________"
 
+        timing_str = (ev.get("timing") or "").strip() or "______________________"
+        if ev.get("has_prelims"):
+            pre_str = (ev.get("prelims_timing") or "").strip() or "TBA"
+            timing_label = f"Prelims: {pre_str} | Finals: {timing_str}"
+        else:
+            timing_label = timing_str
+
         meta_data = [
             [
                 Paragraph(f"<b>Event Name:</b> {_esc(ev.get('name'))}", st["meta"]),
                 Paragraph(f"<b>Venue:</b> {_esc(ev.get('venue') or '______________________')}", st["meta"]),
             ],
             [
-                Paragraph(f"<b>Timing:</b> {_esc(ev.get('timing') or '______________________')}", st["meta"]),
+                Paragraph(f"<b>Timing:</b> {_esc(timing_label)}", st["meta"]),
                 Paragraph(f"<b>Coordinator:</b> {_esc(coord_text)}", st["meta"]),
             ],
         ]

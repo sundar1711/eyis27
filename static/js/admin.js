@@ -334,8 +334,12 @@
     const upiIdEl = document.getElementById("settingPaymentUpiId");
     const payeeEl = document.getElementById("settingPaymentPayeeName");
     const upiMcEl = document.getElementById("settingPaymentUpiMc");
+    const valTimEl = document.getElementById("settingValedictoryTiming");
+    const valVenEl = document.getElementById("settingValedictoryVenue");
     const payload = {
       event_date: document.getElementById("settingEventDate").value,
+      valedictory_timing: valTimEl ? valTimEl.value.trim() : "",
+      valedictory_venue: valVenEl ? valVenEl.value.trim() : "",
       whatsapp_group_link: waLink,
       overall_rules: document.getElementById("settingOverallRules").value,
       payment_instructions: document.getElementById("settingPaymentInstructions").value,
@@ -360,15 +364,19 @@
     const name = document.getElementById("newEventName").value.trim();
     const maxParticipants = parseInt(document.getElementById("newEventMaxParticipants").value, 10);
     const rules = document.getElementById("newEventRules").value.trim();
+    const newPrelimsEl = document.getElementById("newEventPrelimsTiming");
+    const newHasPrelimsEl = document.getElementById("newEventHasPrelims");
     const payload = {
       name,
       max_participants: maxParticipants,
       venue: document.getElementById("newEventVenue").value.trim(),
+      prelims_timing: newPrelimsEl ? newPrelimsEl.value.trim() : "",
       timing: document.getElementById("newEventTiming").value.trim(),
       coordinator_name: document.getElementById("newEventCoordName").value.trim(),
       coordinator_phone: document.getElementById("newEventCoordPhone").value.trim(),
       rules,
       requires_ppt: document.getElementById("newEventRequiresPpt").checked,
+      has_prelims: newHasPrelimsEl ? newHasPrelimsEl.checked : false,
     };
     if (!name) {
       showAdminToast("Please enter an Event Title.", true);
@@ -402,11 +410,15 @@
     const name = card.querySelector(".ev-name").value.trim();
     const maxParticipants = parseInt(card.querySelector(".ev-max-participants").value, 10);
     const rules = card.querySelector(".ev-rules").value.trim();
+    const preInp = card.querySelector(".ev-prelims-timing");
+    const preChk = card.querySelector(".ev-has-prelims");
     const payload = {
       name,
       max_participants: maxParticipants,
       requires_ppt: card.querySelector(".ev-requires-ppt").checked,
+      has_prelims: preChk ? preChk.checked : false,
       venue: card.querySelector(".ev-venue").value,
+      prelims_timing: preInp ? preInp.value.trim() : "",
       timing: card.querySelector(".ev-timing").value,
       coordinator_name: card.querySelector(".ev-coord-name").value,
       coordinator_phone: card.querySelector(".ev-coord-phone").value,
@@ -424,6 +436,56 @@
     }
     showAdminToast("Event details updated across all dashboards! Reloading...", false);
     setTimeout(() => window.location.reload(), 700);
+  };
+
+  document.querySelectorAll(".ev-has-prelims").forEach((chk) => {
+    chk.addEventListener("change", function () {
+      const card = this.closest(".event-editor-card");
+      const badge = card ? card.querySelector(".ev-prelims-badge") : null;
+      if (badge) badge.style.display = this.checked ? "" : "none";
+    });
+  });
+
+  // Bulk enable/disable Prelims across all events
+  window.bulkSetPrelims = async function (enabled, btn) {
+    const actionLabel = enabled ? "enable Prelims for ALL events" : "disable Prelims for ALL events";
+    if (!confirm(`Are you sure you want to ${actionLabel}?`)) return;
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Updating...";
+    }
+    try {
+      const resp = await fetch("/admin/api/events/bulk-prelims", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !!enabled }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to update prelims status.", true);
+        return;
+      }
+      document.querySelectorAll(".event-editor-card").forEach((card) => {
+        const chk = card.querySelector(".ev-has-prelims");
+        const badge = card.querySelector(".ev-prelims-badge");
+        if (chk) chk.checked = !!enabled;
+        if (badge) badge.style.display = enabled ? "" : "none";
+      });
+      showAdminToast(
+        enabled
+          ? "Prelims enabled for all events! Set each event's Prelims Timing and save."
+          : "Prelims disabled for all events.",
+        false
+      );
+    } catch (_) {
+      showAdminToast("Network error while updating prelims setting.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
   };
 
   // Save all event cards at once
@@ -451,12 +513,16 @@
         showAdminToast(`Event Rules for "${name}" cannot be empty.`, true);
         return;
       }
+      const preInp = card.querySelector(".ev-prelims-timing");
+      const preChk = card.querySelector(".ev-has-prelims");
       eventsPayload.push({
         id: eventId,
         name,
         max_participants: maxParticipants,
         requires_ppt: card.querySelector(".ev-requires-ppt").checked,
+        has_prelims: preChk ? preChk.checked : false,
         venue: card.querySelector(".ev-venue").value,
+        prelims_timing: preInp ? preInp.value.trim() : "",
         timing: card.querySelector(".ev-timing").value,
         coordinator_name: card.querySelector(".ev-coord-name").value,
         coordinator_phone: card.querySelector(".ev-coord-phone").value,

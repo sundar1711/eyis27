@@ -492,6 +492,14 @@
           <input type="text" id="settingEventDate" class="form-control" value="{{ settings.get('event_date', '') }}" />
         </div>
         <div class="form-group">
+          <label class="form-label" for="settingValedictoryTiming">Valedictory Timing (Shown on Participant Panel)</label>
+          <input type="text" id="settingValedictoryTiming" class="form-control" value="{{ settings.get('valedictory_timing', '') }}" placeholder="e.g., 04:00 PM – 05:00 PM" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="settingValedictoryVenue">Valedictory Venue (Shown on Participant Panel)</label>
+          <input type="text" id="settingValedictoryVenue" class="form-control" value="{{ settings.get('valedictory_venue', '') }}" placeholder="e.g., Main Auditorium" />
+        </div>
+        <div class="form-group">
           <label class="form-label" for="settingWhatsappGroupLink">Event WhatsApp Group Invite Link (Shown After Lot Allotment)</label>
           <input
             type="url"
@@ -610,7 +618,11 @@
           <input type="text" id="newEventVenue" class="form-control" placeholder="e.g., IT Lab III" />
         </div>
         <div class="form-group">
-          <label class="form-label" for="newEventTiming">Timing</label>
+          <label class="form-label" for="newEventPrelimsTiming">Prelims Timing (Optional)</label>
+          <input type="text" id="newEventPrelimsTiming" class="form-control" placeholder="e.g., 10:00 AM – 10:30 AM" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="newEventTiming">Event / Finals Timing</label>
           <input type="text" id="newEventTiming" class="form-control" placeholder="e.g., 11:00 AM – 12:30 PM" />
         </div>
         <div class="form-group">
@@ -626,11 +638,19 @@
         <label class="form-label" for="newEventRules">Event Rules *</label>
         <textarea id="newEventRules" class="form-control" rows="4" placeholder="1. Maximum of ... participants per team.&#10;2. ..."></textarea>
       </div>
-      <div class="form-group" style="display: flex; align-items: center; gap: 10px;">
-        <input type="checkbox" id="newEventRequiresPpt" style="width: 18px; height: 18px; accent-color: var(--cobalt-bright);" />
-        <label for="newEventRequiresPpt" style="font-size: 0.9rem; color: #dbe7ff; cursor: pointer;">
-          Requires Presentation File Upload (.ppt / .pptx / .pdf) during registration
-        </label>
+      <div class="form-group" style="display: flex; flex-wrap: wrap; gap: 18px; align-items: center;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <input type="checkbox" id="newEventRequiresPpt" style="width: 18px; height: 18px; accent-color: var(--cobalt-bright);" />
+          <label for="newEventRequiresPpt" style="font-size: 0.9rem; color: var(--text-label); cursor: pointer;">
+            Requires Presentation File Upload (.ppt / .pptx / .pdf)
+          </label>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <input type="checkbox" id="newEventHasPrelims" style="width: 18px; height: 18px; accent-color: var(--cobalt-bright);" />
+          <label for="newEventHasPrelims" style="font-size: 0.9rem; color: var(--text-label); cursor: pointer;">
+            Enable Prelims Round (Show Prelims Timing to Participants)
+          </label>
+        </div>
       </div>
       <button type="button" class="btn btn-primary" onclick="addNewEvent()">Add Event</button>
     </div>
@@ -639,6 +659,12 @@
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
         <h3 class="card-title" style="margin: 0;">Edit Event Title, Max Participants, Rules, Venues, Timings &amp; Coordinators</h3>
         <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="bulkSetPrelims(true, this)">
+            Enable Prelims for All Events
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="bulkSetPrelims(false, this)">
+            Disable Prelims for All
+          </button>
           <button type="button" class="btn btn-primary btn-sm" onclick="openEditAllRulesModal()">
             Edit All Event Rules
           </button>
@@ -652,7 +678,10 @@
         <div class="event-editor-card sub-panel-box" data-event-id="{{ ev.id }}" style="padding: 18px;">
           <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px;">
             <h4 style="margin: 0; font-size: 1.1rem;" class="text-strong">{{ ev.name }}</h4>
-            <span class="event-badge">Max {{ ev.max_participants }} {{ 'Person' if ev.max_participants == 1 else 'Persons' }}</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+              <span class="event-badge badge-warning ev-prelims-badge" style="{% if not ev.has_prelims %}display: none;{% endif %}">Prelims Active</span>
+              <span class="event-badge">Max {{ ev.max_participants }} {{ 'Person' if ev.max_participants == 1 else 'Persons' }}</span>
+            </div>
           </div>
           <div class="form-grid">
             <div class="form-group">
@@ -668,7 +697,11 @@
               <input type="text" class="form-control ev-venue" value="{{ ev.venue }}" />
             </div>
             <div class="form-group">
-              <label class="form-label">Timing</label>
+              <label class="form-label">Prelims Timing</label>
+              <input type="text" class="form-control ev-prelims-timing" value="{{ ev.prelims_timing or '' }}" placeholder="e.g., 10:00 AM – 10:30 AM" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Event / Finals Timing</label>
               <input type="text" class="form-control ev-timing" value="{{ ev.timing }}" />
             </div>
             <div class="form-group">
@@ -684,11 +717,19 @@
             <label class="form-label">Event Rules *</label>
             <textarea class="form-control ev-rules" rows="4">{{ ev.rules }}</textarea>
           </div>
-          <div class="form-group" style="display: flex; align-items: center; gap: 10px;">
-            <input type="checkbox" class="ev-requires-ppt" id="evReqPpt_{{ ev.id }}" {% if ev.requires_ppt %}checked{% endif %} style="width: 17px; height: 17px; accent-color: var(--cobalt-bright);" />
-            <label for="evReqPpt_{{ ev.id }}" style="font-size: 0.86rem; color: #cbdcf8; cursor: pointer;">
-              Requires Presentation Upload (.ppt / .pptx / .pdf)
-            </label>
+          <div class="form-group" style="display: flex; flex-wrap: wrap; gap: 18px; align-items: center;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <input type="checkbox" class="ev-requires-ppt" id="evReqPpt_{{ ev.id }}" {% if ev.requires_ppt %}checked{% endif %} style="width: 17px; height: 17px; accent-color: var(--cobalt-bright);" />
+              <label for="evReqPpt_{{ ev.id }}" style="font-size: 0.86rem; color: var(--text-label); cursor: pointer;">
+                Requires Presentation Upload (.ppt / .pptx / .pdf)
+              </label>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <input type="checkbox" class="ev-has-prelims" id="evHasPrelims_{{ ev.id }}" {% if ev.has_prelims %}checked{% endif %} style="width: 17px; height: 17px; accent-color: var(--cobalt-bright);" />
+              <label for="evHasPrelims_{{ ev.id }}" style="font-size: 0.86rem; color: var(--text-label); cursor: pointer;">
+                Has Prelims Round (Show Prelims Timing on Participant Panel)
+              </label>
+            </div>
           </div>
           <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
             <button type="button" class="btn btn-primary btn-sm" onclick="saveEventDetails({{ ev.id }}, this)">
@@ -809,7 +850,12 @@
             <tr>
               <td><strong>{{ ev.name }}</strong></td>
               <td>{{ ev_rows|length }} participant(s)</td>
-              <td>{{ ev.venue or '—' }} &middot; {{ ev.timing or '—' }}</td>
+              <td>
+                {{ ev.venue or '—' }} &middot; {{ ev.timing or '—' }}
+                {% if ev.has_prelims %}
+                  <div style="font-size: 0.78rem; color: var(--warning); margin-top: 2px;">Prelims: {{ ev.prelims_timing or 'TBA' }}</div>
+                {% endif %}
+              </td>
               <td>
                 <a href="{{ url_for('admin_export_event_pdf', event_id=ev.id) }}" class="btn btn-secondary btn-sm">
                   Export {{ ev.name }} PDF

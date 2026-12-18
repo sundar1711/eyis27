@@ -23,6 +23,7 @@ DEFAULT_EVENTS = [
         "name": "Software Contest",
         "max_participants": 1,
         "requires_ppt": 0,
+        "has_prelims": 0,
         "rules": (
             "1. Only one participant per department.\n"
             "2. Problem will be given on the spot.\n"
@@ -30,6 +31,7 @@ DEFAULT_EVENTS = [
             "4. Time duration is one hour."
         ),
         "venue": "IT Programming Lab I",
+        "prelims_timing": "",
         "timing": "10:15 AM – 11:30 AM",
         "coordinator_name": "",
         "coordinator_phone": "",
@@ -40,6 +42,7 @@ DEFAULT_EVENTS = [
         "name": "Software Debugging",
         "max_participants": 1,
         "requires_ppt": 0,
+        "has_prelims": 0,
         "rules": (
             "1. One participant per Department.\n"
             "2. C and Java Language program will be given to the participant with bugs.\n"
@@ -47,6 +50,7 @@ DEFAULT_EVENTS = [
             "4. Time duration is one hour."
         ),
         "venue": "IT Programming Lab II",
+        "prelims_timing": "",
         "timing": "10:15 AM – 11:30 AM",
         "coordinator_name": "",
         "coordinator_phone": "",
@@ -57,12 +61,14 @@ DEFAULT_EVENTS = [
         "name": "Quiz",
         "max_participants": 2,
         "requires_ppt": 0,
+        "has_prelims": 1,
         "rules": (
             "1. Two Participants per Department.\n"
             "2. Online preliminary test will be conducted.\n"
             "3. The top five teams of the preliminary test will be selected for the finals on stage."
         ),
         "venue": "IT Seminar Hall",
+        "prelims_timing": "10:00 AM – 10:30 AM",
         "timing": "11:30 AM – 12:45 PM",
         "coordinator_name": "",
         "coordinator_phone": "",
@@ -73,12 +79,14 @@ DEFAULT_EVENTS = [
         "name": "Word Hunt",
         "max_participants": 2,
         "requires_ppt": 0,
+        "has_prelims": 1,
         "rules": (
             "1. Two Participants per Department.\n"
             "2. Preliminary test will be conducted.\n"
             "3. The top five teams of the preliminary test will be selected for the finals on stage."
         ),
         "venue": "Conference Room – IT Block",
+        "prelims_timing": "11:00 AM – 11:30 AM",
         "timing": "01:30 PM – 02:30 PM",
         "coordinator_name": "",
         "coordinator_phone": "",
@@ -89,6 +97,7 @@ DEFAULT_EVENTS = [
         "name": "Treasure Hunt",
         "max_participants": 2,
         "requires_ppt": 0,
+        "has_prelims": 0,
         "rules": (
             "1. Two Participants per Department.\n"
             "2. Participants are advised to prepare topics in C, C++, Java, Python, Operating Systems, Machine Learning, Data Structures, and Cryptography.\n"
@@ -100,6 +109,7 @@ DEFAULT_EVENTS = [
             "8. Chain Rule: Each Stage uses the exact number (N1 to N6) produced by the previous stage."
         ),
         "venue": "College Main Quadrangle",
+        "prelims_timing": "",
         "timing": "02:30 PM – 03:30 PM",
         "coordinator_name": "",
         "coordinator_phone": "",
@@ -110,12 +120,14 @@ DEFAULT_EVENTS = [
         "name": "Paper Presentation",
         "max_participants": 2,
         "requires_ppt": 1,
+        "has_prelims": 0,
         "rules": (
             "1. Two Participants per Department.\n"
             "2. Full paper should reach us on or before 5th January 2027.\n"
             "3. Duration for presentation is 8 minutes and for question answering 2 minutes."
         ),
         "venue": "Main Auditorium",
+        "prelims_timing": "",
         "timing": "10:30 AM – 12:30 PM",
         "coordinator_name": "",
         "coordinator_phone": "",
@@ -126,6 +138,7 @@ DEFAULT_EVENTS = [
         "name": "As You Like It",
         "max_participants": 5,
         "requires_ppt": 0,
+        "has_prelims": 0,
         "rules": (
             "1. Five Participants per Department.\n"
             "2. Time limit is 5 minutes for each team.\n"
@@ -133,6 +146,7 @@ DEFAULT_EVENTS = [
             "4. Participants are not allowed to use fire or any kind of breakable things and sharp material on the stage."
         ),
         "venue": "Main Auditorium",
+        "prelims_timing": "",
         "timing": "02:30 PM – 03:45 PM",
         "coordinator_name": "",
         "coordinator_phone": "",
@@ -162,6 +176,8 @@ DEFAULT_SETTINGS = {
         "Please complete the UPI/Bank transfer for the calculated total amount and upload a clear screenshot or PDF receipt that clearly shows the UPI Reference Number, Transaction ID, Paid Amount, and Payment Status."
     ),
     "event_date": "7th January, 2027",
+    "valedictory_timing": "",
+    "valedictory_venue": "",
     "whatsapp_group_link": "",
     "payment_upi_id": "",
     "payment_payee_name": "VHNSN College (IT Dept)",
@@ -262,8 +278,10 @@ def ensure_database_and_tables():
                   `name` VARCHAR(150) NOT NULL,
                   `max_participants` INT NOT NULL DEFAULT 1,
                   `requires_ppt` TINYINT(1) NOT NULL DEFAULT 0,
+                  `has_prelims` TINYINT(1) NOT NULL DEFAULT 0,
                   `rules` TEXT NOT NULL,
                   `venue` VARCHAR(200) NOT NULL DEFAULT '',
+                  `prelims_timing` VARCHAR(120) NOT NULL DEFAULT '',
                   `timing` VARCHAR(120) NOT NULL DEFAULT '',
                   `coordinator_name` VARCHAR(150) NOT NULL DEFAULT '',
                   `coordinator_phone` VARCHAR(40) NOT NULL DEFAULT '',
@@ -271,6 +289,23 @@ def ensure_database_and_tables():
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """
             )
+            cur.execute(
+                """
+                SELECT COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = %s AND TABLE_NAME = 'events'
+                """,
+                (Config.MYSQL_DB,),
+            )
+            event_cols = {r["COLUMN_NAME"] for r in cur.fetchall()}
+            if "has_prelims" not in event_cols:
+                cur.execute(
+                    "ALTER TABLE `events` ADD COLUMN `has_prelims` TINYINT(1) NOT NULL DEFAULT 0 AFTER `requires_ppt`"
+                )
+            if "prelims_timing" not in event_cols:
+                cur.execute(
+                    "ALTER TABLE `events` ADD COLUMN `prelims_timing` VARCHAR(120) NOT NULL DEFAULT '' AFTER `venue`"
+                )
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS `settings` (
@@ -419,17 +454,19 @@ def ensure_database_and_tables():
                     cur.execute(
                         """
                         INSERT INTO events (
-                          slug, name, max_participants, requires_ppt, rules,
-                          venue, timing, coordinator_name, coordinator_phone, display_order
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                          slug, name, max_participants, requires_ppt, has_prelims, rules,
+                          venue, prelims_timing, timing, coordinator_name, coordinator_phone, display_order
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         (
                             ev["slug"],
                             ev["name"],
                             ev["max_participants"],
                             ev["requires_ppt"],
+                            ev["has_prelims"],
                             ev["rules"],
                             ev["venue"],
+                            ev["prelims_timing"],
                             ev["timing"],
                             ev["coordinator_name"],
                             ev["coordinator_phone"],
@@ -638,6 +675,33 @@ def ensure_database_and_tables():
                     """
                     INSERT INTO settings (setting_key, setting_value)
                     VALUES ('cert_date_version', 'eyis-2k27-jan7')
+                    ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                    """
+                )
+
+            # One-time migration to enable prelims timings for Quiz & Word Hunt
+            cur.execute(
+                "SELECT setting_value FROM settings WHERE setting_key = 'prelims_schema_version'"
+            )
+            prelims_ver_row = cur.fetchone()
+            if not prelims_ver_row or prelims_ver_row["setting_value"] != "eyis-2k27-prelims-v1":
+                for slug_name, default_pt in (
+                    ("quiz", "10:00 AM – 10:30 AM"),
+                    ("word-hunt", "11:00 AM – 11:30 AM"),
+                ):
+                    cur.execute(
+                        """
+                        UPDATE events
+                        SET has_prelims = 1,
+                            prelims_timing = CASE WHEN TRIM(prelims_timing) = '' THEN %s ELSE prelims_timing END
+                        WHERE slug = %s
+                        """,
+                        (default_pt, slug_name),
+                    )
+                cur.execute(
+                    """
+                    INSERT INTO settings (setting_key, setting_value)
+                    VALUES ('prelims_schema_version', 'eyis-2k27-prelims-v1')
                     ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
                     """
                 )

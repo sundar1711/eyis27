@@ -765,6 +765,8 @@ def team_dashboard():
     whatsapp_group_link = (settings.get("whatsapp_group_link") or "").strip()
     if whatsapp_group_link and not re.match(r"^https?://", whatsapp_group_link, re.IGNORECASE):
         whatsapp_group_link = "https://" + whatsapp_group_link
+    valedictory_timing = (settings.get("valedictory_timing") or "").strip()
+    valedictory_venue = (settings.get("valedictory_venue") or "").strip()
     return render_template(
         "team_dashboard.html",
         team=team,
@@ -776,6 +778,8 @@ def team_dashboard():
         general_feedback=general_feedback,
         just_registered=just_registered,
         whatsapp_group_link=whatsapp_group_link,
+        valedictory_timing=valedictory_timing,
+        valedictory_venue=valedictory_venue,
     )
 
 
@@ -1683,10 +1687,12 @@ def admin_add_event():
     name = _normalize_name(data.get("name"))
     rules = (data.get("rules") or "").strip()
     venue = (data.get("venue") or "").strip()
+    prelims_timing = (data.get("prelims_timing") or "").strip()
     timing = (data.get("timing") or "").strip()
     coord_name = (data.get("coordinator_name") or "").strip()
     coord_phone = (data.get("coordinator_phone") or "").strip()
     requires_ppt = 1 if data.get("requires_ppt") else 0
+    has_prelims = 1 if data.get("has_prelims") else 0
 
     if not name or len(name) < 2 or len(name) > 150:
         return jsonify({"success": False, "error": "Event title must be between 2 and 150 characters."}), 400
@@ -1716,17 +1722,19 @@ def admin_add_event():
             cur.execute(
                 """
                 INSERT INTO events (
-                  slug, name, max_participants, requires_ppt, rules,
-                  venue, timing, coordinator_name, coordinator_phone, display_order
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                  slug, name, max_participants, requires_ppt, has_prelims, rules,
+                  venue, prelims_timing, timing, coordinator_name, coordinator_phone, display_order
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     slug,
                     name,
                     max_participants,
                     requires_ppt,
+                    has_prelims,
                     rules,
                     venue,
+                    prelims_timing,
                     timing,
                     coord_name,
                     coord_phone,
@@ -1781,10 +1789,12 @@ def admin_update_event(event_id):
     name = _normalize_name(data.get("name"))
     rules = (data.get("rules") or "").strip()
     venue = (data.get("venue") or "").strip()
+    prelims_timing = (data.get("prelims_timing") or "").strip()
     timing = (data.get("timing") or "").strip()
     coord_name = (data.get("coordinator_name") or "").strip()
     coord_phone = (data.get("coordinator_phone") or "").strip()
     requires_ppt = 1 if data.get("requires_ppt") else 0
+    has_prelims = 1 if data.get("has_prelims") else 0
 
     if not name or len(name) < 2 or len(name) > 150:
         return jsonify({"success": False, "error": "Event title must be between 2 and 150 characters."}), 400
@@ -1818,8 +1828,8 @@ def admin_update_event(event_id):
             cur.execute(
                 """
                 UPDATE events
-                SET name = %s, max_participants = %s, requires_ppt = %s,
-                    rules = %s, venue = %s, timing = %s,
+                SET name = %s, max_participants = %s, requires_ppt = %s, has_prelims = %s,
+                    rules = %s, venue = %s, prelims_timing = %s, timing = %s,
                     coordinator_name = %s, coordinator_phone = %s
                 WHERE id = %s
                 """,
@@ -1827,8 +1837,10 @@ def admin_update_event(event_id):
                     name,
                     max_participants,
                     requires_ppt,
+                    has_prelims,
                     rules,
                     venue,
+                    prelims_timing,
                     timing,
                     coord_name,
                     coord_phone,
@@ -1882,6 +1894,25 @@ def admin_bulk_update_event_rules():
         conn.close()
 
 
+@app.route("/admin/api/events/bulk-prelims", methods=["POST"])
+@admin_required
+def admin_bulk_toggle_prelims():
+    data = request.get_json(silent=True) or {}
+    enabled = 1 if data.get("enabled", True) else 0
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE events SET has_prelims = %s", (enabled,))
+            updated = cur.rowcount
+        conn.commit()
+        return jsonify({"success": True, "enabled": bool(enabled), "updated_count": updated})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
 @app.route("/admin/api/events/bulk", methods=["PUT"])
 @admin_required
 def admin_bulk_update_events():
@@ -1899,10 +1930,12 @@ def admin_bulk_update_events():
         name = _normalize_name(item.get("name"))
         rules = (item.get("rules") or "").strip()
         venue = (item.get("venue") or "").strip()
+        prelims_timing = (item.get("prelims_timing") or "").strip()
         timing = (item.get("timing") or "").strip()
         coord_name = (item.get("coordinator_name") or "").strip()
         coord_phone = (item.get("coordinator_phone") or "").strip()
         requires_ppt = 1 if item.get("requires_ppt") else 0
+        has_prelims = 1 if item.get("has_prelims") else 0
 
         if not name or len(name) < 2 or len(name) > 150:
             return jsonify({"success": False, "error": "Every event title must be between 2 and 150 characters."}), 400
@@ -1920,7 +1953,7 @@ def admin_bulk_update_events():
             return jsonify({"success": False, "error": f"Event rules for '{name}' cannot be empty."}), 400
 
         parsed_events.append(
-            (name, max_participants, requires_ppt, rules, venue, timing, coord_name, coord_phone, ev_id)
+            (name, max_participants, requires_ppt, has_prelims, rules, venue, prelims_timing, timing, coord_name, coord_phone, ev_id)
         )
 
     submitted_ids = [row[-1] for row in parsed_events]
@@ -1946,8 +1979,8 @@ def admin_bulk_update_events():
                 cur.execute(
                     """
                     UPDATE events
-                    SET name = %s, max_participants = %s, requires_ppt = %s,
-                        rules = %s, venue = %s, timing = %s,
+                    SET name = %s, max_participants = %s, requires_ppt = %s, has_prelims = %s,
+                        rules = %s, venue = %s, prelims_timing = %s, timing = %s,
                         coordinator_name = %s, coordinator_phone = %s
                     WHERE id = %s
                     """,
@@ -1973,6 +2006,8 @@ def admin_update_settings():
         "payment_payee_name",
         "payment_upi_mc",
         "event_date",
+        "valedictory_timing",
+        "valedictory_venue",
         "whatsapp_group_link",
         "mail_transport",
         "mail_api_key",
