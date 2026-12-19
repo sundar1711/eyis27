@@ -614,8 +614,12 @@
           <input type="number" id="newEventMaxParticipants" class="form-control" min="1" max="20" value="1" />
         </div>
         <div class="form-group">
-          <label class="form-label" for="newEventVenue">Venue</label>
-          <input type="text" id="newEventVenue" class="form-control" placeholder="e.g., IT Lab III" />
+          <label class="form-label" for="newEventVenue">Event / Finals Venue</label>
+          <input type="text" id="newEventVenue" class="form-control" placeholder="e.g., IT Lab III / Main Auditorium" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="newEventPrelimsVenue">Prelims Venue (Optional)</label>
+          <input type="text" id="newEventPrelimsVenue" class="form-control" placeholder="e.g., IT Seminar Hall" />
         </div>
         <div class="form-group">
           <label class="form-label" for="newEventPrelimsTiming">Prelims Timing (Optional)</label>
@@ -648,7 +652,7 @@
         <div style="display: flex; align-items: center; gap: 10px;">
           <input type="checkbox" id="newEventHasPrelims" style="width: 18px; height: 18px; accent-color: var(--cobalt-bright);" />
           <label for="newEventHasPrelims" style="font-size: 0.9rem; color: var(--text-label); cursor: pointer;">
-            Enable Prelims Round (Show Prelims Timing to Participants)
+            Enable Prelims Round (Show Prelims Venue &amp; Timing to Participants)
           </label>
         </div>
       </div>
@@ -693,8 +697,12 @@
               <input type="number" class="form-control ev-max-participants" min="1" max="20" value="{{ ev.max_participants }}" />
             </div>
             <div class="form-group">
-              <label class="form-label">Venue</label>
-              <input type="text" class="form-control ev-venue" value="{{ ev.venue }}" />
+              <label class="form-label">Event / Finals Venue</label>
+              <input type="text" class="form-control ev-venue" value="{{ ev.venue }}" placeholder="e.g., Main Auditorium" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Prelims Venue</label>
+              <input type="text" class="form-control ev-prelims-venue" value="{{ ev.prelims_venue or '' }}" placeholder="e.g., IT Seminar Hall" />
             </div>
             <div class="form-group">
               <label class="form-label">Prelims Timing</label>
@@ -727,7 +735,7 @@
             <div style="display: flex; align-items: center; gap: 10px;">
               <input type="checkbox" class="ev-has-prelims" id="evHasPrelims_{{ ev.id }}" {% if ev.has_prelims %}checked{% endif %} style="width: 17px; height: 17px; accent-color: var(--cobalt-bright);" />
               <label for="evHasPrelims_{{ ev.id }}" style="font-size: 0.86rem; color: var(--text-label); cursor: pointer;">
-                Has Prelims Round (Show Prelims Timing on Participant Panel)
+                Has Prelims Round (Show Prelims Venue &amp; Timing on Participant Panel)
               </label>
             </div>
           </div>
@@ -1134,7 +1142,7 @@ function doPost(e) {
             readonly
           />
           <span class="form-hint" style="margin-top: 4px;">
-            Non-logged-in devices opening this link will be asked for their Lot Number; logged-in devices go directly to the feedback form.
+            Non-logged-in devices can submit feedback once by Lot Number (locked afterward to prevent unauthorized access/edits). Team Leaders logged in by email can view and edit feedback anytime.
           </span>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">

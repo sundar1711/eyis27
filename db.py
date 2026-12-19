@@ -31,6 +31,7 @@ DEFAULT_EVENTS = [
             "4. Time duration is one hour."
         ),
         "venue": "IT Programming Lab I",
+        "prelims_venue": "",
         "prelims_timing": "",
         "timing": "10:15 AM – 11:30 AM",
         "coordinator_name": "",
@@ -50,6 +51,7 @@ DEFAULT_EVENTS = [
             "4. Time duration is one hour."
         ),
         "venue": "IT Programming Lab II",
+        "prelims_venue": "",
         "prelims_timing": "",
         "timing": "10:15 AM – 11:30 AM",
         "coordinator_name": "",
@@ -68,6 +70,7 @@ DEFAULT_EVENTS = [
             "3. The top five teams of the preliminary test will be selected for the finals on stage."
         ),
         "venue": "IT Seminar Hall",
+        "prelims_venue": "",
         "prelims_timing": "10:00 AM – 10:30 AM",
         "timing": "11:30 AM – 12:45 PM",
         "coordinator_name": "",
@@ -86,6 +89,7 @@ DEFAULT_EVENTS = [
             "3. The top five teams of the preliminary test will be selected for the finals on stage."
         ),
         "venue": "Conference Room – IT Block",
+        "prelims_venue": "",
         "prelims_timing": "11:00 AM – 11:30 AM",
         "timing": "01:30 PM – 02:30 PM",
         "coordinator_name": "",
@@ -109,6 +113,7 @@ DEFAULT_EVENTS = [
             "8. Chain Rule: Each Stage uses the exact number (N1 to N6) produced by the previous stage."
         ),
         "venue": "College Main Quadrangle",
+        "prelims_venue": "",
         "prelims_timing": "",
         "timing": "02:30 PM – 03:30 PM",
         "coordinator_name": "",
@@ -127,6 +132,7 @@ DEFAULT_EVENTS = [
             "3. Duration for presentation is 8 minutes and for question answering 2 minutes."
         ),
         "venue": "Main Auditorium",
+        "prelims_venue": "",
         "prelims_timing": "",
         "timing": "10:30 AM – 12:30 PM",
         "coordinator_name": "",
@@ -146,6 +152,7 @@ DEFAULT_EVENTS = [
             "4. Participants are not allowed to use fire or any kind of breakable things and sharp material on the stage."
         ),
         "venue": "Main Auditorium",
+        "prelims_venue": "",
         "prelims_timing": "",
         "timing": "02:30 PM – 03:45 PM",
         "coordinator_name": "",
@@ -281,6 +288,7 @@ def ensure_database_and_tables():
                   `has_prelims` TINYINT(1) NOT NULL DEFAULT 0,
                   `rules` TEXT NOT NULL,
                   `venue` VARCHAR(200) NOT NULL DEFAULT '',
+                  `prelims_venue` VARCHAR(200) NOT NULL DEFAULT '',
                   `prelims_timing` VARCHAR(120) NOT NULL DEFAULT '',
                   `timing` VARCHAR(120) NOT NULL DEFAULT '',
                   `coordinator_name` VARCHAR(150) NOT NULL DEFAULT '',
@@ -302,9 +310,13 @@ def ensure_database_and_tables():
                 cur.execute(
                     "ALTER TABLE `events` ADD COLUMN `has_prelims` TINYINT(1) NOT NULL DEFAULT 0 AFTER `requires_ppt`"
                 )
+            if "prelims_venue" not in event_cols:
+                cur.execute(
+                    "ALTER TABLE `events` ADD COLUMN `prelims_venue` VARCHAR(200) NOT NULL DEFAULT '' AFTER `venue`"
+                )
             if "prelims_timing" not in event_cols:
                 cur.execute(
-                    "ALTER TABLE `events` ADD COLUMN `prelims_timing` VARCHAR(120) NOT NULL DEFAULT '' AFTER `venue`"
+                    "ALTER TABLE `events` ADD COLUMN `prelims_timing` VARCHAR(120) NOT NULL DEFAULT '' AFTER `prelims_venue`"
                 )
             cur.execute(
                 """
@@ -455,8 +467,8 @@ def ensure_database_and_tables():
                         """
                         INSERT INTO events (
                           slug, name, max_participants, requires_ppt, has_prelims, rules,
-                          venue, prelims_timing, timing, coordinator_name, coordinator_phone, display_order
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                          venue, prelims_venue, prelims_timing, timing, coordinator_name, coordinator_phone, display_order
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         (
                             ev["slug"],
@@ -466,6 +478,7 @@ def ensure_database_and_tables():
                             ev["has_prelims"],
                             ev["rules"],
                             ev["venue"],
+                            ev.get("prelims_venue", ""),
                             ev["prelims_timing"],
                             ev["timing"],
                             ev["coordinator_name"],

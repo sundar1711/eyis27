@@ -364,12 +364,14 @@
     const name = document.getElementById("newEventName").value.trim();
     const maxParticipants = parseInt(document.getElementById("newEventMaxParticipants").value, 10);
     const rules = document.getElementById("newEventRules").value.trim();
+    const newPrelimsVenueEl = document.getElementById("newEventPrelimsVenue");
     const newPrelimsEl = document.getElementById("newEventPrelimsTiming");
     const newHasPrelimsEl = document.getElementById("newEventHasPrelims");
     const payload = {
       name,
       max_participants: maxParticipants,
       venue: document.getElementById("newEventVenue").value.trim(),
+      prelims_venue: newPrelimsVenueEl ? newPrelimsVenueEl.value.trim() : "",
       prelims_timing: newPrelimsEl ? newPrelimsEl.value.trim() : "",
       timing: document.getElementById("newEventTiming").value.trim(),
       coordinator_name: document.getElementById("newEventCoordName").value.trim(),
@@ -410,6 +412,7 @@
     const name = card.querySelector(".ev-name").value.trim();
     const maxParticipants = parseInt(card.querySelector(".ev-max-participants").value, 10);
     const rules = card.querySelector(".ev-rules").value.trim();
+    const preVenueInp = card.querySelector(".ev-prelims-venue");
     const preInp = card.querySelector(".ev-prelims-timing");
     const preChk = card.querySelector(".ev-has-prelims");
     const payload = {
@@ -418,6 +421,7 @@
       requires_ppt: card.querySelector(".ev-requires-ppt").checked,
       has_prelims: preChk ? preChk.checked : false,
       venue: card.querySelector(".ev-venue").value,
+      prelims_venue: preVenueInp ? preVenueInp.value.trim() : "",
       prelims_timing: preInp ? preInp.value.trim() : "",
       timing: card.querySelector(".ev-timing").value,
       coordinator_name: card.querySelector(".ev-coord-name").value,
@@ -474,7 +478,7 @@
       });
       showAdminToast(
         enabled
-          ? "Prelims enabled for all events! Set each event's Prelims Timing and save."
+          ? "Prelims enabled for all events! Set each event's Prelims Venue & Timing and save."
           : "Prelims disabled for all events.",
         false
       );
@@ -513,6 +517,7 @@
         showAdminToast(`Event Rules for "${name}" cannot be empty.`, true);
         return;
       }
+      const preVenueInp = card.querySelector(".ev-prelims-venue");
       const preInp = card.querySelector(".ev-prelims-timing");
       const preChk = card.querySelector(".ev-has-prelims");
       eventsPayload.push({
@@ -522,6 +527,7 @@
         requires_ppt: card.querySelector(".ev-requires-ppt").checked,
         has_prelims: preChk ? preChk.checked : false,
         venue: card.querySelector(".ev-venue").value,
+        prelims_venue: preVenueInp ? preVenueInp.value.trim() : "",
         prelims_timing: preInp ? preInp.value.trim() : "",
         timing: card.querySelector(".ev-timing").value,
         coordinator_name: card.querySelector(".ev-coord-name").value,

@@ -348,11 +348,15 @@
         <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
           <h4 style="margin: 0; font-size: 1.08rem;" class="text-strong">{{ ev.name }}</h4>
           <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-            <span class="event-badge">Venue: {{ ev.venue or 'To be announced' }}</span>
             {% if ev.has_prelims %}
-              <span class="event-badge badge-warning">Prelims: {{ ev.prelims_timing or 'To be announced' }}</span>
+              <span class="event-badge badge-warning">Prelims Venue: {{ ev.prelims_venue or 'To be announced' }}</span>
+              <span class="event-badge badge-warning">Prelims Timing: {{ ev.prelims_timing or 'To be announced' }}</span>
+              <span class="event-badge">Finals Venue: {{ ev.venue or 'To be announced' }}</span>
+              <span class="event-badge">Finals Timing: {{ ev.timing or 'To be announced' }}</span>
+            {% else %}
+              <span class="event-badge">Venue: {{ ev.venue or 'To be announced' }}</span>
+              <span class="event-badge">Timing: {{ ev.timing or 'To be announced' }}</span>
             {% endif %}
-            <span class="event-badge">{{ 'Finals Timing' if ev.has_prelims else 'Timing' }}: {{ ev.timing or 'To be announced' }}</span>
           </div>
         </div>
         <pre class="rules-list-pre" style="font-size: 0.89rem; color: var(--text-secondary);">{{ ev.rules }}</pre>

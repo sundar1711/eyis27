@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS `events` (
   `has_prelims` TINYINT(1) NOT NULL DEFAULT 0,
   `rules` TEXT NOT NULL,
   `venue` VARCHAR(200) NOT NULL DEFAULT '',
+  `prelims_venue` VARCHAR(200) NOT NULL DEFAULT '',
   `prelims_timing` VARCHAR(120) NOT NULL DEFAULT '',
   `timing` VARCHAR(120) NOT NULL DEFAULT '',
   `coordinator_name` VARCHAR(150) NOT NULL DEFAULT '',

@@ -718,6 +718,20 @@ def _is_feedback_enabled(settings):
     return str((settings or {}).get("feedback_enabled", "false")).strip().lower() == "true"
 
 
+def _team_has_any_feedback(cur, team_id):
+    cur.execute(
+        "SELECT 1 AS found FROM general_feedback WHERE team_id = %s LIMIT 1",
+        (team_id,),
+    )
+    if cur.fetchone():
+        return True
+    cur.execute(
+        "SELECT 1 AS found FROM event_feedback WHERE team_id = %s LIMIT 1",
+        (team_id,),
+    )
+    return bool(cur.fetchone())
+
+
 @app.route("/team")
 @team_required
 def team_dashboard():
@@ -799,6 +813,7 @@ def public_feedback_page():
     conn = get_connection(autocommit=True)
     lot_error = ""
     lot_input = ""
+    lot_locked = False
     try:
         settings = get_settings_dict(conn)
         feedback_enabled = _is_feedback_enabled(settings)
@@ -823,20 +838,40 @@ def public_feedback_page():
                 else:
                     with conn.cursor() as cur:
                         cur.execute(
-                            "SELECT id FROM teams WHERE lot_number = %s AND verification_status = 'APPROVED' LIMIT 1",
+                            "SELECT id, lot_number FROM teams WHERE lot_number = %s AND verification_status = 'APPROVED' LIMIT 1",
                             (int(lot_input),),
                         )
                         found = cur.fetchone()
+                        has_existing_fb = bool(found and _team_has_any_feedback(cur, found["id"]))
                     if not found:
                         lot_error = f"No approved team found with Lot Number {lot_input}. Please check and try again."
+                    elif has_existing_fb:
+                        session.pop("feedback_team_id", None)
+                        lot_locked = True
+                        lot_error = (
+                            f"Feedback for Lot Number {lot_input} has already been submitted. "
+                            "Lot Number access is locked to prevent unauthorized access or edits — "
+                            "only the Team Leader / Coordinator can log in using their registered email to view or update feedback."
+                        )
                     else:
                         session["feedback_team_id"] = found["id"]
                         return redirect(url_for("public_feedback_page"))
             elif session.get("feedback_team_id"):
                 t, r = _fetch_team_full(conn, session["feedback_team_id"])
                 if t and t["verification_status"] == "APPROVED":
-                    team = t
-                    regs = r
+                    with conn.cursor() as cur:
+                        has_existing_fb = _team_has_any_feedback(cur, t["id"])
+                    if has_existing_fb:
+                        session.pop("feedback_team_id", None)
+                        lot_locked = True
+                        lot_input = str(t["lot_number"] or "")
+                        lot_error = (
+                            f"Feedback for Lot Number {t['lot_number']} has already been submitted. "
+                            "Lot Number access is now locked — please log in with the Team Leader / Coordinator Email to view or update feedback."
+                        )
+                    else:
+                        team = t
+                        regs = r
                 else:
                     session.pop("feedback_team_id", None)
 
@@ -878,6 +913,7 @@ def public_feedback_page():
         is_logged_in_team=is_logged_in_team,
         lot_error=lot_error,
         lot_input=lot_input,
+        lot_locked=lot_locked,
         registered_event_ids=registered_event_ids,
         all_events=all_events,
         feedback_by_event=feedback_by_event,
@@ -890,6 +926,7 @@ def api_team_submit_feedback():
     team_id = None
     logged_team_id = session.get("team_id")
     fb_team_id = session.get("feedback_team_id")
+    is_email_authenticated = bool(logged_team_id)
     if logged_team_id:
         team_id = logged_team_id
     elif fb_team_id:
@@ -911,7 +948,10 @@ def api_team_submit_feedback():
     conn = get_connection(autocommit=False)
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, verification_status FROM teams WHERE id = %s", (team_id,))
+            cur.execute(
+                "SELECT id, verification_status, lot_number FROM teams WHERE id = %s FOR UPDATE",
+                (team_id,),
+            )
             team = cur.fetchone()
             if not team:
                 conn.rollback()
@@ -927,6 +967,21 @@ def api_team_submit_feedback():
                 conn.rollback()
                 return jsonify(
                     {"success": False, "error": "Feedback option is currently disabled by the admin."}
+                ), 403
+
+            if not is_email_authenticated and _team_has_any_feedback(cur, team_id):
+                conn.rollback()
+                session.pop("feedback_team_id", None)
+                return jsonify(
+                    {
+                        "success": False,
+                        "locked": True,
+                        "error": (
+                            f"Feedback for Lot Number {team['lot_number']} has already been submitted. "
+                            "Further submissions or edits via Lot Number are disabled — only the Team Leader / Coordinator "
+                            "can submit or edit feedback by logging in with their Team Leader Email."
+                        ),
+                    }
                 ), 403
 
             general_entry = None
@@ -1052,11 +1107,16 @@ def api_team_submit_feedback():
                     (tid, eid, rating, fb_text),
                 )
         conn.commit()
+        locked_after_submit = False
+        if not is_email_authenticated:
+            session.pop("feedback_team_id", None)
+            locked_after_submit = True
         return jsonify(
             {
                 "success": True,
                 "saved_count": len(entries_to_save),
                 "saved_general": bool(general_entry),
+                "locked_after_submit": locked_after_submit,
             }
         )
     except Exception as exc:
@@ -1687,6 +1747,7 @@ def admin_add_event():
     name = _normalize_name(data.get("name"))
     rules = (data.get("rules") or "").strip()
     venue = (data.get("venue") or "").strip()
+    prelims_venue = (data.get("prelims_venue") or "").strip()
     prelims_timing = (data.get("prelims_timing") or "").strip()
     timing = (data.get("timing") or "").strip()
     coord_name = (data.get("coordinator_name") or "").strip()
@@ -1723,8 +1784,8 @@ def admin_add_event():
                 """
                 INSERT INTO events (
                   slug, name, max_participants, requires_ppt, has_prelims, rules,
-                  venue, prelims_timing, timing, coordinator_name, coordinator_phone, display_order
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                  venue, prelims_venue, prelims_timing, timing, coordinator_name, coordinator_phone, display_order
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     slug,
@@ -1734,6 +1795,7 @@ def admin_add_event():
                     has_prelims,
                     rules,
                     venue,
+                    prelims_venue,
                     prelims_timing,
                     timing,
                     coord_name,
@@ -1789,6 +1851,7 @@ def admin_update_event(event_id):
     name = _normalize_name(data.get("name"))
     rules = (data.get("rules") or "").strip()
     venue = (data.get("venue") or "").strip()
+    prelims_venue = (data.get("prelims_venue") or "").strip()
     prelims_timing = (data.get("prelims_timing") or "").strip()
     timing = (data.get("timing") or "").strip()
     coord_name = (data.get("coordinator_name") or "").strip()
@@ -1829,7 +1892,7 @@ def admin_update_event(event_id):
                 """
                 UPDATE events
                 SET name = %s, max_participants = %s, requires_ppt = %s, has_prelims = %s,
-                    rules = %s, venue = %s, prelims_timing = %s, timing = %s,
+                    rules = %s, venue = %s, prelims_venue = %s, prelims_timing = %s, timing = %s,
                     coordinator_name = %s, coordinator_phone = %s
                 WHERE id = %s
                 """,
@@ -1840,6 +1903,7 @@ def admin_update_event(event_id):
                     has_prelims,
                     rules,
                     venue,
+                    prelims_venue,
                     prelims_timing,
                     timing,
                     coord_name,
@@ -1930,6 +1994,7 @@ def admin_bulk_update_events():
         name = _normalize_name(item.get("name"))
         rules = (item.get("rules") or "").strip()
         venue = (item.get("venue") or "").strip()
+        prelims_venue = (item.get("prelims_venue") or "").strip()
         prelims_timing = (item.get("prelims_timing") or "").strip()
         timing = (item.get("timing") or "").strip()
         coord_name = (item.get("coordinator_name") or "").strip()
@@ -1953,7 +2018,7 @@ def admin_bulk_update_events():
             return jsonify({"success": False, "error": f"Event rules for '{name}' cannot be empty."}), 400
 
         parsed_events.append(
-            (name, max_participants, requires_ppt, has_prelims, rules, venue, prelims_timing, timing, coord_name, coord_phone, ev_id)
+            (name, max_participants, requires_ppt, has_prelims, rules, venue, prelims_venue, prelims_timing, timing, coord_name, coord_phone, ev_id)
         )
 
     submitted_ids = [row[-1] for row in parsed_events]
@@ -1980,7 +2045,7 @@ def admin_bulk_update_events():
                     """
                     UPDATE events
                     SET name = %s, max_participants = %s, requires_ppt = %s, has_prelims = %s,
-                        rules = %s, venue = %s, prelims_timing = %s, timing = %s,
+                        rules = %s, venue = %s, prelims_venue = %s, prelims_timing = %s, timing = %s,
                         coordinator_name = %s, coordinator_phone = %s
                     WHERE id = %s
                     """,

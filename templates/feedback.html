@@ -25,11 +25,18 @@
     <span class="hero-badge" style="margin-bottom: 10px;">EYIS-2k'27 Feedback</span>
     <h2 class="card-title" style="font-size: 1.4rem;">Enter Your Lot Number</h2>
     <p style="margin: -6px 0 18px; color: var(--text-secondary); font-size: 0.92rem;">
-      All events have concluded! Enter your team's assigned <strong>Lot Number</strong> below to submit your event ratings and feedback.
+      All events have concluded! Enter your team's assigned <strong>Lot Number</strong> below to submit feedback once. After submission, Lot Number access is locked &mdash; only the <strong>Team Leader / Coordinator Email</strong> login can view or edit feedback.
     </p>
 
     {% if lot_error %}
-    <div class="alert alert-error">{{ lot_error }}</div>
+    <div class="alert alert-error">
+      <div>{{ lot_error }}</div>
+      {% if lot_locked %}
+      <div style="margin-top: 10px;">
+        <a href="{{ url_for('team_login') }}" class="btn btn-primary btn-sm">Login with Team Leader Email</a>
+      </div>
+      {% endif %}
+    </div>
     {% endif %}
 
     <form method="POST" action="{{ url_for('public_feedback_page') }}">
@@ -48,7 +55,7 @@
         />
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-top: 18px;">
-        <a href="{{ url_for('team_login') }}" class="btn btn-secondary btn-sm">Or Login by Email</a>
+        <a href="{{ url_for('team_login') }}" class="btn btn-secondary btn-sm">Login by Team Leader Email</a>
         <button type="submit" class="btn btn-primary">Continue to Feedback</button>
       </div>
     </form>
@@ -73,6 +80,11 @@
   </div>
 
   <div class="card feedback-hero-card">
+    {% if not is_logged_in_team %}
+    <div class="alert alert-info" style="margin-bottom: 14px; font-size: 0.88rem;">
+      <strong>One-Time Lot Number Submission:</strong> You can submit feedback once using your Lot Number. Once submitted, this Lot Number will be locked to prevent unauthorized access or edits &mdash; only the <strong>Team Leader / Coordinator Email</strong> login can view or update feedback afterward.
+    </div>
+    {% endif %}
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
       <div>
         <h2 class="card-title" style="margin: 0;">EYIS-2k'27 Feedback</h2>
@@ -292,8 +304,21 @@
       }
 
       const origText = btn.textContent;
+      let keepLocked = false;
       btn.disabled = true;
       btn.textContent = "Submitting...";
+
+      function lockFeedbackControls() {
+        keepLocked = true;
+        document.querySelectorAll(".feedback-event-card .star-btn").forEach((b) => {
+          b.disabled = true;
+        });
+        document.querySelectorAll(".feedback-event-card .fb-textarea").forEach((ta) => {
+          ta.readOnly = true;
+        });
+        btn.disabled = true;
+        btn.textContent = "Feedback Submitted (Locked)";
+      }
 
       try {
         const resp = await fetch("/api/team/feedback", {
@@ -306,6 +331,11 @@
           alertBox.className = "alert alert-error";
           alertBox.textContent = data.error || "Could not submit feedback.";
           alertBox.style.display = "block";
+          if (data.locked) {
+            lockFeedbackControls();
+          } else {
+            btn.textContent = origText;
+          }
           return;
         }
         feedbacks.forEach((item) => {
@@ -323,16 +353,23 @@
         if (data.saved_general) parts.push("General Feedback");
         if (data.saved_count > 0) parts.push(`${data.saved_count} event(s)`);
         alertBox.className = "alert alert-success";
-        alertBox.textContent = `Thank you! Feedback saved for ${parts.join(" and ")}.`;
+        if (data.locked_after_submit) {
+          alertBox.textContent = `Thank you! Feedback saved for ${parts.join(" and ")}. Lot Number feedback is now locked — only the Team Leader / Coordinator Email login can edit it.`;
+          lockFeedbackControls();
+        } else {
+          alertBox.textContent = `Thank you! Feedback saved for ${parts.join(" and ")}.`;
+          btn.textContent = "Update Feedback";
+        }
         alertBox.style.display = "block";
-        btn.textContent = "Update Feedback";
       } catch (_) {
         alertBox.className = "alert alert-error";
         alertBox.textContent = "Network error while saving feedback.";
         alertBox.style.display = "block";
         btn.textContent = origText;
       } finally {
-        btn.disabled = false;
+        if (!keepLocked) {
+          btn.disabled = false;
+        }
       }
     };
   })();

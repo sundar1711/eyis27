@@ -115,7 +115,8 @@
             View Event Rules &amp; Info
           </button>
           <div class="event-rules-box" id="rulesBox_{{ ev.id }}" style="display: none;">{{ ev.rules }}
-{% if ev.venue or ev.timing %}
+{% if ev.has_prelims and (ev.prelims_venue or ev.prelims_timing or ev.venue or ev.timing) %}
+Prelims: {{ ev.prelims_venue or 'TBA' }} ({{ ev.prelims_timing or 'TBA' }}) | Finals: {{ ev.venue or 'TBA' }} ({{ ev.timing or 'TBA' }}){% elif ev.venue or ev.timing %}
 Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</div>
 
           <div class="participant-inputs" id="inputs_{{ ev.id }}">
