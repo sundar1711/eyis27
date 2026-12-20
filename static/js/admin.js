@@ -1637,7 +1637,7 @@
         return;
       }
       closeModal("shutdownStep2Modal");
-      showAdminToast("Competition shut down! Celebrate Mode Home Page is now live. Reloading...", false);
+      showAdminToast("Competition shut down! Results & Winners Mode Home Page is now live. Reloading...", false);
       setTimeout(() => window.location.reload(), 700);
     } catch (_) {
       errBox.textContent = "Network error while shutting down.";

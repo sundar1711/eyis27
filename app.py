@@ -23,13 +23,10 @@ from flask import (
     url_for,
 )
 from PIL import Image, ImageOps
-from pypdf import PdfReader
 from werkzeug.utils import secure_filename
 
 from config import Config
 from db import (
-    CERT_TEMPLATE_CATEGORIES,
-    default_cert_layout_dict,
     ensure_database_and_tables,
     get_connection,
     get_settings_dict,
@@ -58,7 +55,6 @@ app.config.from_object(Config)
 os.makedirs(Config.RECEIPT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.PPT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.QR_UPLOAD_FOLDER, exist_ok=True)
-os.makedirs(Config.CERT_TEMPLATE_UPLOAD_FOLDER, exist_ok=True)
 
 _db_init_lock = threading.Lock()
 _db_initialized = False
@@ -216,28 +212,6 @@ def _inject_global_site_state():
         "eyis_ended": _is_eyis_ended(settings),
         "team_login_disabled": _is_team_login_disabled(settings),
     }
-
-
-def _template_category_for_rank(winner_rank):
-    return {1: "first", 2: "second", 3: "third"}.get(winner_rank, "participation")
-
-
-def _get_active_cert_templates(conn):
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT * FROM certificate_templates
-            WHERE is_active = 1
-            ORDER BY id DESC
-            """
-        )
-        rows = cur.fetchall()
-    active = {}
-    for row in rows:
-        cat = row["category"]
-        if cat not in active:
-            active[cat] = row
-    return active
 
 
 def _fetch_events_with_winners(conn):
@@ -2956,7 +2930,6 @@ def admin_preview_certificate():
     rank_raw = request.args.get("rank", "")
     winner_rank = int(rank_raw) if rank_raw in ("1", "2", "3") else None
     reg_id_raw = request.args.get("reg_id", "")
-    tpl_id_raw = request.args.get("template_id", "")
 
     conn = get_connection(autocommit=True)
     try:
@@ -2964,17 +2937,6 @@ def admin_preview_certificate():
         ev_title = _get_event_title(settings)
         ev_slug = _safe_zip_part(ev_title)
         event_date = settings.get("event_date", "7th January, 2027")
-        active_templates = _get_active_cert_templates(conn)
-
-        override_tpl = None
-        if tpl_id_raw.isdigit():
-            with conn.cursor() as cur:
-                cur.execute("SELECT * FROM certificate_templates WHERE id = %s", (int(tpl_id_raw),))
-                override_tpl = cur.fetchone()
-                if override_tpl and override_tpl["category"] in ("first", "second", "third"):
-                    winner_rank = {"first": 1, "second": 2, "third": 3}[override_tpl["category"]]
-                elif override_tpl and override_tpl["category"] == "participation":
-                    winner_rank = None
 
         if reg_id_raw.isdigit():
             with conn.cursor() as cur:
@@ -2991,7 +2953,6 @@ def admin_preview_certificate():
                 )
                 row = cur.fetchone()
                 if row:
-                    cat = _template_category_for_rank(row["winner_rank"])
                     buf = generate_certificate_pdf(
                         participant_name=row["participant_name"],
                         college_name=row["college_name"],
@@ -3001,7 +2962,6 @@ def admin_preview_certificate():
                         event_date=event_date,
                         logo_path=LOGO_PATH,
                         event_title=ev_title,
-                        template_record=override_tpl or active_templates.get(cat),
                     )
                     return send_file(
                         buf,
@@ -3012,7 +2972,6 @@ def admin_preview_certificate():
     finally:
         conn.close()
 
-    cat = _template_category_for_rank(winner_rank)
     buf = generate_certificate_pdf(
         participant_name="Sample Participant",
         college_name="Sample Arts & Science College",
@@ -3022,7 +2981,6 @@ def admin_preview_certificate():
         event_date=event_date,
         logo_path=LOGO_PATH,
         event_title=ev_title,
-        template_record=override_tpl or active_templates.get(cat),
     )
     return send_file(
         buf,
@@ -3056,7 +3014,6 @@ def admin_download_certificates_zip():
         ev_title = _get_event_title(settings)
         ev_slug = _safe_zip_part(ev_title)
         event_date = settings.get("event_date", "7th January, 2027")
-        active_templates = _get_active_cert_templates(conn)
         with conn.cursor() as cur:
             if winners_only:
                 cur.execute(
@@ -3078,7 +3035,6 @@ def admin_download_certificates_zip():
                 zip_buf = io.BytesIO()
                 with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
                     for reg in winner_rows:
-                        cat = _template_category_for_rank(reg["winner_rank"])
                         pdf_buf = generate_certificate_pdf(
                             participant_name=reg["participant_name"],
                             college_name=reg["college_name"],
@@ -3088,7 +3044,6 @@ def admin_download_certificates_zip():
                             event_date=event_date,
                             logo_path=LOGO_PATH,
                             event_title=ev_title,
-                            template_record=active_templates.get(cat),
                         )
                         ev_folder = f"{int(reg['display_order']):02d}_{_safe_zip_part(reg['event_name'])}"
                         pdf_name = (
@@ -3141,7 +3096,6 @@ def admin_download_certificates_zip():
 
                     cert_regs = filter_certificate_registrations(regs)
                     for reg in cert_regs:
-                        cat = _template_category_for_rank(reg.get("winner_rank"))
                         pdf_buf = generate_certificate_pdf(
                             participant_name=reg["participant_name"],
                             college_name=team["college_name"],
@@ -3151,7 +3105,6 @@ def admin_download_certificates_zip():
                             event_date=event_date,
                             logo_path=LOGO_PATH,
                             event_title=ev_title,
-                            template_record=active_templates.get(cat),
                         )
                         rank_tag = (
                             f"Winner_{reg['winner_rank']}"
@@ -3223,7 +3176,6 @@ def admin_send_certificates():
     try:
         settings = get_settings_dict(conn)
         ev_title = _get_event_title(settings)
-        active_templates = _get_active_cert_templates(conn)
         with conn.cursor() as cur:
             if team_id_target and str(team_id_target).isdigit():
                 cur.execute(
@@ -3264,7 +3216,7 @@ def admin_send_certificates():
 
             try:
                 subject, smtp_server = send_team_certificates_email(
-                    team, regs, settings, LOGO_PATH, server=smtp_server, active_templates=active_templates
+                    team, regs, settings, LOGO_PATH, server=smtp_server
                 )
                 status = "SENT"
                 err_msg = None
@@ -3307,398 +3259,6 @@ def admin_send_certificates():
                 smtp_server.quit()
             except Exception:
                 pass
-        conn.close()
-
-
-# ---------------- Admin Certificate Templates (Separate Page & History) ---------------- #
-
-
-_CERT_CATEGORY_META = {
-    "first": {"label": "1st Place (First Winner)", "badge": "1st Place"},
-    "second": {"label": "2nd Place (Second Winner)", "badge": "2nd Place"},
-    "third": {"label": "3rd Place (Third Winner)", "badge": "3rd Place"},
-    "participation": {"label": "Participation Certificate", "badge": "Participation"},
-}
-
-
-def _sanitize_layout_payload(raw_layout, category):
-    base = default_cert_layout_dict(category)
-    if not isinstance(raw_layout, dict):
-        return base
-    allowed_fonts = {
-        "Helvetica",
-        "Helvetica-Bold",
-        "Helvetica-Oblique",
-        "Helvetica-BoldOblique",
-        "Times-Roman",
-        "Times-Bold",
-        "Times-Italic",
-        "Times-BoldItalic",
-        "Courier",
-        "Courier-Bold",
-    }
-    for key, defaults in base.items():
-        incoming = raw_layout.get(key)
-        if not isinstance(incoming, dict):
-            continue
-        defaults["enabled"] = bool(incoming.get("enabled", defaults["enabled"]))
-        try:
-            defaults["x_pct"] = max(0.0, min(100.0, round(float(incoming.get("x_pct", defaults["x_pct"])), 2)))
-        except (TypeError, ValueError):
-            pass
-        try:
-            defaults["y_pct"] = max(0.0, min(100.0, round(float(incoming.get("y_pct", defaults["y_pct"])), 2)))
-        except (TypeError, ValueError):
-            pass
-        try:
-            defaults["font_size"] = max(8, min(72, int(round(float(incoming.get("font_size", defaults["font_size"]))))))
-        except (TypeError, ValueError):
-            pass
-        try:
-            defaults["max_width_pct"] = max(
-                20.0, min(96.0, round(float(incoming.get("max_width_pct", defaults["max_width_pct"])), 1))
-            )
-        except (TypeError, ValueError):
-            pass
-        font_family = str(incoming.get("font_family") or defaults["font_family"])
-        if font_family in allowed_fonts:
-            defaults["font_family"] = font_family
-        col = str(incoming.get("color") or defaults["color"]).strip()
-        if re.match(r"^#[0-9A-Fa-f]{6}$", col):
-            defaults["color"] = col
-        align = str(incoming.get("align") or defaults["align"]).strip().lower()
-        if align in ("left", "center", "right"):
-            defaults["align"] = align
-        defaults["prefix"] = str(incoming.get("prefix") or "")[:40]
-        defaults["suffix"] = str(incoming.get("suffix") or "")[:40]
-    return base
-
-
-@app.route("/admin/certificate-templates")
-@admin_required
-def admin_certificate_templates():
-    selected_cat = (request.args.get("category") or "first").strip().lower()
-    if selected_cat not in CERT_TEMPLATE_CATEGORIES:
-        selected_cat = "first"
-
-    conn = get_connection(autocommit=True)
-    try:
-        settings = get_settings_dict(conn)
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT * FROM certificate_templates
-                ORDER BY FIELD(category, 'first', 'second', 'third', 'participation'), version_number DESC, id DESC
-                """
-            )
-            all_rows = cur.fetchall()
-    finally:
-        conn.close()
-
-    history_by_cat = {c: [] for c in CERT_TEMPLATE_CATEGORIES}
-    active_by_cat = {}
-    for row in all_rows:
-        item = dict(row)
-        try:
-            item["layout"] = _sanitize_layout_payload(json.loads(item.get("layout_json") or "{}"), item["category"])
-        except (TypeError, ValueError):
-            item["layout"] = default_cert_layout_dict(item["category"])
-        cat = item["category"]
-        if cat in history_by_cat:
-            history_by_cat[cat].append(item)
-            if item["is_active"] and cat not in active_by_cat:
-                active_by_cat[cat] = item
-
-    return render_template(
-        "admin_cert_templates.html",
-        selected_cat=selected_cat,
-        category_meta=_CERT_CATEGORY_META,
-        categories=CERT_TEMPLATE_CATEGORIES,
-        history_by_cat=history_by_cat,
-        active_by_cat=active_by_cat,
-        event_date=(settings.get("event_date") or "7th January, 2027").strip(),
-    )
-
-
-@app.route("/admin/certificate-templates/file/<int:tpl_id>")
-@admin_required
-def admin_serve_cert_template_file(tpl_id):
-    conn = get_connection(autocommit=True)
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT template_type, file_path, original_filename FROM certificate_templates WHERE id = %s",
-                (tpl_id,),
-            )
-            row = cur.fetchone()
-    finally:
-        conn.close()
-
-    if not row or row["template_type"] == "builtin" or not row["file_path"] or not os.path.exists(row["file_path"]):
-        return "Template file not found.", 404
-    resp = send_file(row["file_path"], as_attachment=False, download_name=row["original_filename"] or "template")
-    resp.headers["Cache-Control"] = "no-store, max-age=0"
-    return resp
-
-
-@app.route("/admin/api/certificate-templates/upload", methods=["POST"])
-@admin_required
-def admin_upload_cert_template():
-    category = (request.form.get("category") or "").strip().lower()
-    if category not in CERT_TEMPLATE_CATEGORIES:
-        return jsonify({"success": False, "error": "Invalid certificate category."}), 400
-
-    tpl_file = request.files.get("template_file")
-    if not tpl_file or not tpl_file.filename:
-        return jsonify({"success": False, "error": "Please select a certificate template file (PNG, JPG, WEBP, or PDF)."}), 400
-    if not _allowed_file(tpl_file.filename, Config.ALLOWED_CERT_TEMPLATE_EXTENSIONS):
-        return jsonify(
-            {"success": False, "error": "Certificate template must be a PNG, JPG, JPEG, WEBP, or PDF file."}
-        ), 400
-
-    orig_name = secure_filename(tpl_file.filename)
-    ext = orig_name.rsplit(".", 1)[1].lower()
-    tpl_name = " ".join((request.form.get("template_name") or "").strip().split())
-    if not tpl_name:
-        tpl_name = os.path.splitext(orig_name)[0][:140] or f"Custom {category.title()} Template"
-    notes = (request.form.get("notes") or "").strip()[:250] or f"Uploaded {ext.upper()} template"
-
-    disk_name = f"{category}_{uuid.uuid4().hex}_{orig_name}"
-    disk_path = os.path.join(Config.CERT_TEMPLATE_UPLOAD_FOLDER, disk_name)
-    tpl_file.save(disk_path)
-
-    try:
-        if ext == "pdf":
-            reader = PdfReader(disk_path)
-            if not reader.pages:
-                raise ValueError("Uploaded PDF has no pages.")
-            p0 = reader.pages[0]
-            page_w = float(p0.mediabox.width)
-            page_h = float(p0.mediabox.height)
-            tpl_type = "pdf"
-        else:
-            with Image.open(disk_path) as raw_im:
-                im = ImageOps.exif_transpose(raw_im)
-                if im.size != raw_im.size or ext == "webp":
-                    norm_path = os.path.splitext(disk_path)[0] + "_norm.png"
-                    im.save(norm_path, format="PNG")
-                    if os.path.exists(disk_path):
-                        os.remove(disk_path)
-                    disk_path = norm_path
-                iw, ih = im.size
-            if iw >= ih:
-                page_w = 841.89
-                page_h = page_w * (float(ih) / float(max(1, iw)))
-            else:
-                page_h = 841.89
-                page_w = page_h * (float(iw) / float(max(1, ih)))
-            tpl_type = "image"
-    except Exception as exc:
-        if os.path.exists(disk_path):
-            try:
-                os.remove(disk_path)
-            except OSError:
-                pass
-        return jsonify({"success": False, "error": f"Invalid template file: {exc}"}), 400
-
-    conn = get_connection(autocommit=False)
-    try:
-        settings = get_settings_dict(conn)
-        ev_title = _get_event_title(settings)
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT COALESCE(MAX(version_number), 0) AS max_ver FROM certificate_templates WHERE category = %s",
-                (category,),
-            )
-            next_ver = int(cur.fetchone()["max_ver"]) + 1
-
-            cur.execute(
-                """
-                SELECT template_type, layout_json FROM certificate_templates
-                WHERE category = %s AND is_active = 1
-                ORDER BY id DESC LIMIT 1
-                """,
-                (category,),
-            )
-            prev_row = cur.fetchone()
-            layout_dict = default_cert_layout_dict(category)
-            if prev_row and prev_row["template_type"] in ("image", "pdf"):
-                try:
-                    layout_dict = _sanitize_layout_payload(json.loads(prev_row["layout_json"] or "{}"), category)
-                except (TypeError, ValueError):
-                    pass
-
-            cur.execute("UPDATE certificate_templates SET is_active = 0 WHERE category = %s", (category,))
-            cur.execute(
-                """
-                INSERT INTO certificate_templates (
-                  category, version_number, template_name, template_type,
-                  file_path, original_filename, page_width, page_height,
-                  layout_json, eyis_title_snapshot, is_active, notes
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s)
-                """,
-                (
-                    category,
-                    next_ver,
-                    tpl_name[:180],
-                    tpl_type,
-                    disk_path,
-                    orig_name[:255],
-                    round(page_w, 2),
-                    round(page_h, 2),
-                    json.dumps(layout_dict),
-                    ev_title,
-                    notes,
-                ),
-            )
-            new_id = cur.lastrowid
-        conn.commit()
-        return jsonify({"success": True, "template_id": new_id, "version_number": next_ver, "category": category})
-    except Exception as exc:
-        conn.rollback()
-        if os.path.exists(disk_path):
-            try:
-                os.remove(disk_path)
-            except OSError:
-                pass
-        return jsonify({"success": False, "error": str(exc)}), 500
-    finally:
-        conn.close()
-
-
-@app.route("/admin/api/certificate-templates/<int:tpl_id>/layout", methods=["PUT"])
-@admin_required
-def admin_save_cert_template_layout(tpl_id):
-    data = request.get_json(silent=True) or {}
-    conn = get_connection(autocommit=False)
-    try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT * FROM certificate_templates WHERE id = %s FOR UPDATE", (tpl_id,))
-            row = cur.fetchone()
-            if not row:
-                conn.rollback()
-                return jsonify({"success": False, "error": "Template version not found."}), 404
-            sanitized = _sanitize_layout_payload(data.get("layout"), row["category"])
-            tpl_name = " ".join((data.get("template_name") or row["template_name"]).strip().split())[:180]
-            if not tpl_name:
-                tpl_name = row["template_name"]
-            cur.execute(
-                """
-                UPDATE certificate_templates
-                SET layout_json = %s, template_name = %s
-                WHERE id = %s
-                """,
-                (json.dumps(sanitized), tpl_name, tpl_id),
-            )
-        conn.commit()
-        return jsonify({"success": True, "layout": sanitized})
-    except Exception as exc:
-        conn.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
-    finally:
-        conn.close()
-
-
-@app.route("/admin/api/certificate-templates/<int:tpl_id>/revert", methods=["POST"])
-@admin_required
-def admin_revert_cert_template(tpl_id):
-    conn = get_connection(autocommit=False)
-    try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT * FROM certificate_templates WHERE id = %s FOR UPDATE", (tpl_id,))
-            row = cur.fetchone()
-            if not row:
-                conn.rollback()
-                return jsonify({"success": False, "error": "Template version not found."}), 404
-            if row["template_type"] in ("image", "pdf") and (not row["file_path"] or not os.path.exists(row["file_path"])):
-                conn.rollback()
-                return jsonify(
-                    {"success": False, "error": "The uploaded file for this older version is no longer on disk."}
-                ), 400
-            cur.execute("UPDATE certificate_templates SET is_active = 0 WHERE category = %s", (row["category"],))
-            cur.execute("UPDATE certificate_templates SET is_active = 1 WHERE id = %s", (tpl_id,))
-        conn.commit()
-        return jsonify(
-            {
-                "success": True,
-                "category": row["category"],
-                "version_number": row["version_number"],
-                "template_name": row["template_name"],
-            }
-        )
-    except Exception as exc:
-        conn.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
-    finally:
-        conn.close()
-
-
-@app.route("/admin/api/certificate-templates/revert-all-builtin", methods=["POST"])
-@admin_required
-def admin_revert_all_cert_templates_builtin():
-    conn = get_connection(autocommit=False)
-    try:
-        with conn.cursor() as cur:
-            for cat in CERT_TEMPLATE_CATEGORIES:
-                cur.execute(
-                    """
-                    SELECT id FROM certificate_templates
-                    WHERE category = %s AND template_type = 'builtin'
-                    ORDER BY version_number ASC, id ASC LIMIT 1
-                    """,
-                    (cat,),
-                )
-                builtin_row = cur.fetchone()
-                if builtin_row:
-                    cur.execute("UPDATE certificate_templates SET is_active = 0 WHERE category = %s", (cat,))
-                    cur.execute("UPDATE certificate_templates SET is_active = 1 WHERE id = %s", (builtin_row["id"],))
-        conn.commit()
-        return jsonify({"success": True})
-    except Exception as exc:
-        conn.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
-    finally:
-        conn.close()
-
-
-@app.route("/admin/api/certificate-templates/<int:tpl_id>/copy-layout", methods=["POST"])
-@admin_required
-def admin_copy_cert_template_layout(tpl_id):
-    data = request.get_json(silent=True) or {}
-    source_cat = (data.get("source_category") or "").strip().lower()
-    if source_cat not in CERT_TEMPLATE_CATEGORIES:
-        return jsonify({"success": False, "error": "Invalid source category."}), 400
-    conn = get_connection(autocommit=False)
-    try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT * FROM certificate_templates WHERE id = %s FOR UPDATE", (tpl_id,))
-            target = cur.fetchone()
-            if not target:
-                conn.rollback()
-                return jsonify({"success": False, "error": "Target template not found."}), 404
-            cur.execute(
-                """
-                SELECT layout_json FROM certificate_templates
-                WHERE category = %s AND is_active = 1
-                ORDER BY id DESC LIMIT 1
-                """,
-                (source_cat,),
-            )
-            src = cur.fetchone()
-            if not src:
-                conn.rollback()
-                return jsonify({"success": False, "error": "Source template not found."}), 404
-            sanitized = _sanitize_layout_payload(json.loads(src["layout_json"] or "{}"), target["category"])
-            cur.execute(
-                "UPDATE certificate_templates SET layout_json = %s WHERE id = %s",
-                (json.dumps(sanitized), tpl_id),
-            )
-        conn.commit()
-        return jsonify({"success": True, "layout": sanitized})
-    except Exception as exc:
-        conn.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
-    finally:
         conn.close()
 
 

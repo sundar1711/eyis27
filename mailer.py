@@ -275,11 +275,7 @@ def _safe_filename(text):
     return "_".join(filter(None, cleaned.split("_"))) or "file"
 
 
-def _template_category_for_rank(winner_rank):
-    return {1: "first", 2: "second", 3: "third"}.get(winner_rank, "participation")
-
-
-def _prepare_team_email_data(team, registrations, settings, logo_path, active_templates=None):
+def _prepare_team_email_data(team, registrations, settings, logo_path):
     ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
     ev_slug = _safe_filename(ev_title)
     event_date = settings.get("event_date", "7th January, 2027")
@@ -312,10 +308,8 @@ def _prepare_team_email_data(team, registrations, settings, logo_path, active_te
         "Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar – 626001\n"
     )
 
-    tpl_map = active_templates or {}
     attachments = []
     for reg in cert_regs:
-        cat = _template_category_for_rank(reg.get("winner_rank"))
         pdf_buf = generate_certificate_pdf(
             participant_name=reg["participant_name"],
             college_name=college_name,
@@ -325,7 +319,6 @@ def _prepare_team_email_data(team, registrations, settings, logo_path, active_te
             event_date=event_date,
             logo_path=logo_path,
             event_title=ev_title,
-            template_record=tpl_map.get(cat),
         )
         rank_tag = f"Winner_{reg['winner_rank']}" if reg.get("winner_rank") in (1, 2, 3) else "Participation"
         cert_name = (
@@ -364,9 +357,9 @@ def _prepare_team_email_data(team, registrations, settings, logo_path, active_te
     return recipient, subject, body, attachments
 
 
-def build_team_certificates_message(team, registrations, settings, logo_path, smtp_cfg, active_templates=None):
+def build_team_certificates_message(team, registrations, settings, logo_path, smtp_cfg):
     recipient, subject, body, attachments = _prepare_team_email_data(
-        team, registrations, settings, logo_path, active_templates=active_templates
+        team, registrations, settings, logo_path
     )
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -461,7 +454,7 @@ def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, att
         return
 
 
-def send_team_certificates_email(team, registrations, settings, logo_path, server=None, active_templates=None):
+def send_team_certificates_email(team, registrations, settings, logo_path, server=None):
     """
     Generates all winner/participation certificates for the team,
     attaches them alongside the team's uploaded payment receipt,
@@ -472,14 +465,14 @@ def send_team_certificates_email(team, registrations, settings, logo_path, serve
 
     if transport in ("brevo", "resend", "webhook"):
         recipient, subject, body, attachments = _prepare_team_email_data(
-            team, registrations, settings, logo_path, active_templates=active_templates
+            team, registrations, settings, logo_path
         )
         _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, attachments)
         active = server if server is not None else {"_https_transport": transport, "cfg": smtp_cfg}
         return (subject, active) if server is not None else subject
 
     msg, subject = build_team_certificates_message(
-        team, registrations, settings, logo_path, smtp_cfg, active_templates=active_templates
+        team, registrations, settings, logo_path, smtp_cfg
     )
 
     own_server = server is None
