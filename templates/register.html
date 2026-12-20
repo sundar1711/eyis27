@@ -1,12 +1,22 @@
 {% extends "base.html" %}
 
-{% block title %}Team Registration — EYIS-2k'27 | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
+{% block title %}Team Registration — {{ event_title }} | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
 
 {% block content %}
 <div style="padding: 28px 0 48px;">
+  {% if registration_closed %}
+  <div class="card" style="max-width: 640px; margin: 22px auto; text-align: center;">
+    <span class="hero-badge badge-warning" style="margin-bottom: 12px;">Registration Closed</span>
+    <h2 class="card-title" style="font-size: 1.5rem;">{{ event_title }} Registrations Are Closed</h2>
+    <p style="margin: 0 0 18px; color: var(--text-secondary); font-size: 0.96rem;">
+      <strong>{{ event_title }}</strong> has ended for this year. Visit the Home Page to view the Overall Championship Winners and Event-Wise Champions!
+    </p>
+    <a href="{{ url_for('index') }}" class="btn btn-primary">View {{ event_title }} Winners &rarr;</a>
+  </div>
+  {% else %}
   <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px;">
     <div>
-      <h2 style="margin: 0; font-size: 1.65rem; font-weight: 800;">EYIS-2k'27 Team Registration</h2>
+      <h2 style="margin: 0; font-size: 1.65rem; font-weight: 800;">{{ event_title }} Team Registration</h2>
       <p style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.92rem;">
         Register your college team for one or more symposium events.
       </p>
@@ -324,9 +334,11 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
     </div>
   </div>
 </div>
+  {% endif %}
 {% endblock %}
 
 {% block scripts %}
+{% if not registration_closed %}
 <script>
   window.FEE_PER_PARTICIPANT = {{ fee_per_participant }};
   window.PAYMENT_UPI_CONFIG = {
@@ -336,4 +348,5 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
   };
 </script>
 <script src="{{ url_for('static', filename='js/register.js') }}"></script>
+{% endif %}
 {% endblock %}

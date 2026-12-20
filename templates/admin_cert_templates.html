@@ -1,0 +1,944 @@
+{% extends "base.html" %}
+
+{% block title %}Certificate Templates — {{ event_title }} | Admin Panel{% endblock %}
+
+{% block head_extra %}
+<style>
+  .cert-cat-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .cert-cat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: 12px;
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 0.9rem;
+    transition: all 0.2s ease;
+  }
+  .cert-cat-pill:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+  }
+  .cert-cat-pill.active {
+    background: linear-gradient(135deg, #1d4ed8 0%, #3b82f6 100%);
+    color: #ffffff;
+    border-color: transparent;
+    box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35);
+  }
+  .cert-stage-wrap {
+    position: relative;
+    width: 100%;
+    background: #ffffff;
+    border-radius: 12px;
+    border: 2px solid var(--border-strong);
+    overflow: hidden;
+    user-select: none;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.35);
+  }
+  .cert-stage-bg {
+    display: block;
+    width: 100%;
+    height: auto;
+    pointer-events: none;
+  }
+  .cert-overlay-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .cert-drag-field {
+    position: absolute;
+    cursor: grab;
+    padding: 2px 6px;
+    border: 1.5px dashed rgba(37, 99, 235, 0.65);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.38);
+    backdrop-filter: blur(1px);
+    white-space: nowrap;
+    line-height: 1.25;
+    touch-action: none;
+    transition: box-shadow 0.15s ease, border-color 0.15s ease;
+  }
+  .cert-drag-field:hover,
+  .cert-drag-field.selected {
+    border: 2px solid #2563eb;
+    background: rgba(255, 255, 255, 0.72);
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
+    z-index: 10;
+  }
+  .cert-drag-field.dragging {
+    cursor: grabbing;
+  }
+  .cert-field-card {
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 12px;
+    background: var(--surface-muted);
+  }
+  .cert-field-card.selected {
+    border-color: var(--cobalt-bright);
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.18);
+  }
+  .cert-editor-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 1020px) {
+    .cert-editor-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block sub_topbar %}
+<div class="team-topbar">
+  <div class="team-topbar-inner">
+    <div class="team-identity">
+      <span class="lot-pill">Certificate Templates</span>
+      <span style="font-size: 0.92rem;" class="text-primary">
+        {{ event_title }} &mdash; Separate Template Manager (1st, 2nd, 3rd &amp; Participation)
+      </span>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+      <a href="{{ url_for('admin_dashboard') }}" class="btn btn-primary btn-sm">&larr; Back to Admin Panel</a>
+      <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">Public Home</a>
+      <a href="{{ url_for('admin_logout') }}" class="btn btn-danger btn-sm">Logout</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<div style="padding: 22px 0 56px;">
+  <div id="tplToast" class="alert" style="display: none;"></div>
+
+  {% set active_tpl = active_by_cat.get(selected_cat) %}
+  {% set cat_info = category_meta.get(selected_cat) %}
+  {% set cat_history = history_by_cat.get(selected_cat, []) %}
+
+  <!-- Header & Category Switcher -->
+  <div class="card" style="margin-bottom: 20px;">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
+      <div>
+        <h2 class="card-title" style="margin: 0;">Certificate Template Studio &amp; Version History</h2>
+        <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
+          Upload separate certificate templates for <strong>1st Place</strong>, <strong>2nd Place</strong>, <strong>3rd Place</strong>, and <strong>Participation</strong>.
+          Certificates auto-fill each participant&rsquo;s name, college/department, event, and the latest competition title (<strong>{{ event_title }}</strong>).
+        </p>
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="revertAllBuiltin(this)">
+        Revert All 4 to Built-in Default
+      </button>
+    </div>
+
+    <div class="cert-cat-tabs" role="tablist">
+      {% for cat in categories %}
+      {% set meta = category_meta[cat] %}
+      {% set c_active = active_by_cat.get(cat) %}
+      <a
+        href="{{ url_for('admin_certificate_templates', category=cat) }}"
+        class="cert-cat-pill {{ 'active' if cat == selected_cat else '' }}"
+      >
+        <span>{{ meta.badge }}</span>
+        <span style="font-size: 0.74rem; opacity: 0.88; font-weight: 600;">
+          {% if c_active %}
+            (v{{ c_active.version_number }} &middot; {{ 'Built-in' if c_active.template_type == 'builtin' else c_active.template_type|upper }})
+          {% else %}
+            (Default)
+          {% endif %}
+        </span>
+      </a>
+      {% endfor %}
+    </div>
+
+    <!-- Upload Form for Selected Category -->
+    <div class="sub-panel-box" style="padding: 16px;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
+        <h3 style="margin: 0; font-size: 1.05rem;" class="text-strong">
+          Upload New Template for {{ cat_info.label }}
+        </h3>
+        {% if active_tpl %}
+        <span class="event-badge badge-success">
+          Active: v{{ active_tpl.version_number }} &mdash; {{ active_tpl.template_name }}
+        </span>
+        {% endif %}
+      </div>
+
+      <form id="uploadTemplateForm" enctype="multipart/form-data" onsubmit="return uploadNewTemplate(event)">
+        <input type="hidden" id="uploadCategoryInput" value="{{ selected_cat }}" />
+        <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="tplFileInput">Template File (PNG, JPG, WEBP, or PDF) *</label>
+            <input type="file" id="tplFileInput" class="form-control" accept=".png,.jpg,.jpeg,.webp,.pdf" required />
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="tplNameInput">Template Label (Optional)</label>
+            <input type="text" id="tplNameInput" class="form-control" placeholder="e.g., {{ event_title }} {{ cat_info.badge }} Gold" maxlength="140" />
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="tplNotesInput">Change Note (Optional)</label>
+            <input type="text" id="tplNotesInput" class="form-control" placeholder="e.g., Updated 2027 borders &amp; signatures" maxlength="200" />
+          </div>
+        </div>
+        <div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+          <button type="submit" class="btn btn-primary" id="uploadTplBtn">
+            Upload &amp; Activate for {{ cat_info.badge }}
+          </button>
+          {% if active_tpl %}
+          <a
+            href="{{ url_for('admin_preview_certificate', template_id=active_tpl.id) }}"
+            target="_blank"
+            class="btn btn-secondary"
+          >
+            Preview Active {{ cat_info.badge }} PDF
+          </a>
+          {% endif %}
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Visual Field Placement & Styling Editor -->
+  {% if active_tpl %}
+  <div class="card" style="margin-bottom: 20px;">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
+      <div>
+        <h3 class="card-title" style="margin: 0;">
+          Visual Certificate Designer &mdash; {{ cat_info.label }} (v{{ active_tpl.version_number }})
+        </h3>
+        <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
+          {% if active_tpl.template_type == 'builtin' %}
+            Currently using the <strong>Built-in {{ event_title }} Vector Certificate</strong>. Upload a PNG/JPG/PDF template above to customize placement, or preview the built-in PDF directly.
+          {% else %}
+            Drag any enabled field directly onto the uploaded template below to match its exact blank spaces, adjust font/size/color, and click <strong>Save Layout</strong>.
+          {% endif %}
+        </p>
+      </div>
+      {% if active_tpl.template_type != 'builtin' %}
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+        <select id="copyLayoutSource" class="form-control" style="width: auto; padding: 7px 10px; font-size: 0.84rem;">
+          {% for cat in categories %}
+            {% if cat != selected_cat %}
+              <option value="{{ cat }}">Copy layout from {{ category_meta[cat].badge }}</option>
+            {% endif %}
+          {% endfor %}
+        </select>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="copyLayoutFromCategory()">Copy Positions</button>
+        <button type="button" class="btn btn-primary btn-sm" id="saveLayoutBtn" onclick="saveTemplateLayout()">Save Layout</button>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if active_tpl.template_type == 'builtin' %}
+    <div class="sub-panel-box" style="padding: 20px; text-align: center;">
+      <p style="margin: 0 0 14px; color: var(--text-primary);">
+        The built-in certificate automatically uses the latest competition title (<strong>{{ event_title }}</strong>), participant name, college, department, event name, prize rank, and symposium date (<strong>{{ event_date }}</strong>).
+      </p>
+      <a
+        href="{{ url_for('admin_preview_certificate', template_id=active_tpl.id) }}"
+        target="_blank"
+        class="btn btn-primary"
+      >
+        Open Built-in {{ cat_info.badge }} Certificate PDF Preview
+      </a>
+    </div>
+    {% else %}
+    <div class="cert-editor-grid">
+      <!-- Left: Interactive Template Stage -->
+      <div>
+        <div class="cert-stage-wrap" id="certStageWrap">
+          {% if active_tpl.template_type == 'image' %}
+            <img
+              id="certStageImg"
+              src="{{ url_for('admin_serve_cert_template_file', tpl_id=active_tpl.id) }}"
+              alt="Uploaded Certificate Template"
+              class="cert-stage-bg"
+            />
+          {% else %}
+            <canvas id="certStagePdfCanvas" class="cert-stage-bg"></canvas>
+          {% endif %}
+          <div class="cert-overlay-layer" id="certOverlayLayer"></div>
+        </div>
+        <div style="margin-top: 10px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;">
+          <span style="font-size: 0.82rem; color: var(--text-secondary);">
+            Tip: Click and drag any label on the certificate above. Toggle visibility on the right if a field is already printed in your template artwork.
+          </span>
+          <a
+            href="{{ url_for('admin_preview_certificate', template_id=active_tpl.id) }}"
+            target="_blank"
+            class="btn btn-secondary btn-sm"
+          >
+            Test Real PDF Output &rarr;
+          </a>
+        </div>
+      </div>
+
+      <!-- Right: Field Settings -->
+      <div style="display: grid; gap: 10px;">
+        <div class="form-group" style="margin-bottom: 4px;">
+          <label class="form-label" for="activeTplNameEdit">Template Label</label>
+          <input type="text" id="activeTplNameEdit" class="form-control" value="{{ active_tpl.template_name }}" />
+        </div>
+        <div id="fieldControlsContainer" style="display: grid; gap: 10px; max-height: 620px; overflow-y: auto; padding-right: 4px;"></div>
+        <button type="button" class="btn btn-primary" onclick="saveTemplateLayout()">
+          Save Template Layout &amp; Styles
+        </button>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <!-- Version History & Revert -->
+  <div class="card">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px;">
+      <div>
+        <h3 class="card-title" style="margin: 0;">Template Change History &mdash; {{ cat_info.label }}</h3>
+        <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
+          Every uploaded certificate format and the original built-in template are preserved here. Click <strong>Revert to This Version</strong> anytime to switch back.
+        </p>
+      </div>
+      <span class="event-badge">{{ cat_history|length }} {{ 'Version' if cat_history|length == 1 else 'Versions' }}</span>
+    </div>
+
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Version</th>
+            <th>Template Name</th>
+            <th>Format</th>
+            <th>EYIS Title Snapshot</th>
+            <th>Notes</th>
+            <th>Uploaded / Created</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in cat_history %}
+          <tr>
+            <td><span class="lot-pill">v{{ item.version_number }}</span></td>
+            <td>
+              <strong>{{ item.template_name }}</strong>
+              {% if item.original_filename %}
+              <div style="font-size: 0.78rem; color: var(--text-muted);">{{ item.original_filename }}</div>
+              {% endif %}
+            </td>
+            <td><span class="event-badge">{{ 'Built-in Vector' if item.template_type == 'builtin' else item.template_type|upper }}</span></td>
+            <td>{{ item.eyis_title_snapshot or event_title }}</td>
+            <td style="font-size: 0.84rem; color: var(--text-secondary);">{{ item.notes or '—' }}</td>
+            <td style="font-size: 0.82rem; color: var(--text-secondary); white-space: nowrap;">{{ item.created_at }}</td>
+            <td>
+              {% if item.is_active %}
+                <span class="event-badge badge-success">ACTIVE</span>
+              {% else %}
+                <span class="event-badge">Archived</span>
+              {% endif %}
+            </td>
+            <td>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                <a
+                  href="{{ url_for('admin_preview_certificate', template_id=item.id) }}"
+                  target="_blank"
+                  class="btn btn-secondary btn-sm"
+                >
+                  Preview PDF
+                </a>
+                {% if not item.is_active %}
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  onclick="revertTemplateVersion({{ item.id }}, {{ item.version_number }}, this)"
+                >
+                  Revert to v{{ item.version_number }}
+                </button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 20px;">
+              No template versions found for this category.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if active_tpl and active_tpl.template_type == 'pdf' %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+{% endif %}
+<script>
+  (function () {
+    const toastEl = document.getElementById("tplToast");
+    function showToast(msg, isError) {
+      toastEl.textContent = msg;
+      toastEl.className = "alert " + (isError ? "alert-error" : "alert-success");
+      toastEl.style.display = "block";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    window.uploadNewTemplate = async function (e) {
+      e.preventDefault();
+      const fileInp = document.getElementById("tplFileInput");
+      if (!fileInp.files || !fileInp.files.length) {
+        showToast("Please select a PNG, JPG, WEBP, or PDF certificate template file.", true);
+        return false;
+      }
+      const btn = document.getElementById("uploadTplBtn");
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Uploading...";
+
+      const fd = new FormData();
+      fd.append("category", document.getElementById("uploadCategoryInput").value);
+      fd.append("template_file", fileInp.files[0]);
+      fd.append("template_name", document.getElementById("tplNameInput").value.trim());
+      fd.append("notes", document.getElementById("tplNotesInput").value.trim());
+
+      try {
+        const resp = await fetch("/admin/api/certificate-templates/upload", {
+          method: "POST",
+          body: fd,
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          showToast(data.error || "Upload failed.", true);
+          return false;
+        }
+        showToast(`Template v${data.version_number} uploaded and activated! Reloading designer...`, false);
+        setTimeout(() => window.location.reload(), 650);
+      } catch (_) {
+        showToast("Network error while uploading template.", true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+      return false;
+    };
+
+    window.revertTemplateVersion = async function (tplId, verNum, btn) {
+      if (!confirm(`Revert this certificate category back to Version v${verNum}?`)) return;
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Reverting...";
+      try {
+        const resp = await fetch(`/admin/api/certificate-templates/${tplId}/revert`, { method: "POST" });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          showToast(data.error || "Could not revert template.", true);
+          btn.disabled = false;
+          btn.textContent = orig;
+          return;
+        }
+        showToast(`Reverted to v${data.version_number} (${data.template_name}). Reloading...`, false);
+        setTimeout(() => window.location.reload(), 650);
+      } catch (_) {
+        showToast("Network error while reverting template.", true);
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    };
+
+    window.revertAllBuiltin = async function (btn) {
+      if (!confirm("Revert ALL 4 certificate categories (1st, 2nd, 3rd, and Participation) back to the default Built-in EYIS format?")) {
+        return;
+      }
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Reverting...";
+      try {
+        const resp = await fetch("/admin/api/certificate-templates/revert-all-builtin", { method: "POST" });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          showToast(data.error || "Failed to revert templates.", true);
+          btn.disabled = false;
+          btn.textContent = orig;
+          return;
+        }
+        showToast("All 4 certificate categories reverted to Built-in format. Reloading...", false);
+        setTimeout(() => window.location.reload(), 650);
+      } catch (_) {
+        showToast("Network error while reverting all templates.", true);
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    };
+
+    {% if active_tpl and active_tpl.template_type != 'builtin' %}
+    const ACTIVE_TPL_ID = {{ active_tpl.id }};
+    const PAGE_WIDTH_PT = {{ active_tpl.page_width or 841.89 }};
+    let layoutState = {{ active_tpl.layout | tojson }};
+    let selectedFieldKey = "participant_name";
+
+    const SAMPLE_VALUES = {
+      eyis_title: {{ event_title | tojson }},
+      participant_name: "SUNDARESWARAN K",
+      college_and_dept: "B.Sc. Information Technology, VHNSN College",
+      college_name: "VHNSN College (Autonomous)",
+      department_name: "B.Sc. Information Technology",
+      event_name: "Software Contest",
+      prize_label: {{ ('"First Prize"' if selected_cat == 'first' else ('"Second Prize"' if selected_cat == 'second' else ('"Third Prize"' if selected_cat == 'third' else '"Participation"'))) | safe }},
+      event_date: {{ event_date | tojson }},
+    };
+
+    const FIELD_ORDER = [
+      "eyis_title",
+      "participant_name",
+      "college_and_dept",
+      "college_name",
+      "department_name",
+      "event_name",
+      "prize_label",
+      "event_date",
+    ];
+
+    const FONT_OPTIONS = [
+      ["Times-Bold", "Times Bold"],
+      ["Times-Roman", "Times Roman"],
+      ["Times-Italic", "Times Italic"],
+      ["Times-BoldItalic", "Times Bold Italic"],
+      ["Helvetica-Bold", "Helvetica Bold"],
+      ["Helvetica", "Helvetica"],
+      ["Helvetica-Oblique", "Helvetica Italic"],
+      ["Helvetica-BoldOblique", "Helvetica Bold Italic"],
+      ["Courier-Bold", "Courier Bold"],
+    ];
+
+    function fontCssStyle(fontFamily) {
+      const f = fontFamily || "Times-Bold";
+      let family = "'Times New Roman', Times, serif";
+      if (f.startsWith("Helvetica")) family = "Arial, Helvetica, sans-serif";
+      else if (f.startsWith("Courier")) family = "'Courier New', Courier, monospace";
+      const weight = f.includes("Bold") ? "700" : "400";
+      const style = (f.includes("Italic") || f.includes("Oblique")) ? "italic" : "normal";
+      return { family, weight, style };
+    }
+
+    const stageWrap = document.getElementById("certStageWrap");
+    const overlayLayer = document.getElementById("certOverlayLayer");
+    const controlsContainer = document.getElementById("fieldControlsContainer");
+
+    {% if active_tpl.template_type == 'pdf' %}
+    (async function renderPdfBackground() {
+      const canvas = document.getElementById("certStagePdfCanvas");
+      if (!canvas || typeof pdfjsLib === "undefined") return;
+      pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      try {
+        const pdfUrl = "{{ url_for('admin_serve_cert_template_file', tpl_id=active_tpl.id) }}";
+        const pdf = await pdfjsLib.getDocument(pdfUrl).promise;
+        const page = await pdf.getPage(1);
+        const viewport = page.getViewport({ scale: 2.0 });
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+        renderOverlay();
+      } catch (err) {
+        showToast("Could not render PDF preview in browser, but PDF merging on download still works.", true);
+      }
+    })();
+    {% endif %}
+
+    function renderOverlay() {
+      if (!overlayLayer || !stageWrap) return;
+      overlayLayer.innerHTML = "";
+      const stageW = stageWrap.clientWidth || 800;
+      const scaleFactor = stageW / PAGE_WIDTH_PT;
+
+      FIELD_ORDER.forEach((key) => {
+        const cfg = layoutState[key];
+        if (!cfg || !cfg.enabled) return;
+
+        const el = document.createElement("div");
+        el.className = "cert-drag-field" + (selectedFieldKey === key ? " selected" : "");
+        el.dataset.fieldKey = key;
+
+        const raw = SAMPLE_VALUES[key] || key;
+        el.textContent = (cfg.prefix || "") + raw + (cfg.suffix || "");
+
+        const cssFont = fontCssStyle(cfg.font_family);
+        el.style.fontFamily = cssFont.family;
+        el.style.fontWeight = cssFont.weight;
+        el.style.fontStyle = cssFont.style;
+        el.style.color = cfg.color || "#162447";
+        el.style.fontSize = Math.max(8, (cfg.font_size || 18) * scaleFactor) + "px";
+        el.style.left = (cfg.x_pct ?? 50) + "%";
+        el.style.top = (cfg.y_pct ?? 50) + "%";
+
+        const align = cfg.align || "center";
+        if (align === "left") {
+          el.style.transform = "translate(0%, -50%)";
+          el.style.textAlign = "left";
+        } else if (align === "right") {
+          el.style.transform = "translate(-100%, -50%)";
+          el.style.textAlign = "right";
+        } else {
+          el.style.transform = "translate(-50%, -50%)";
+          el.style.textAlign = "center";
+        }
+
+        el.addEventListener("pointerdown", (ev) => {
+          ev.preventDefault();
+          selectedFieldKey = key;
+          renderOverlay();
+          highlightFieldCard(key);
+
+          const rect = stageWrap.getBoundingClientRect();
+          const startX = ev.clientX;
+          const startY = ev.clientY;
+          const origXPct = Number(cfg.x_pct ?? 50);
+          const origYPct = Number(cfg.y_pct ?? 50);
+
+          const activeEl = overlayLayer.querySelector(`[data-field-key="${key}"]`);
+          if (activeEl) activeEl.classList.add("dragging");
+
+          function onMove(moveEv) {
+            const dxPct = ((moveEv.clientX - startX) / rect.width) * 100;
+            const dyPct = ((moveEv.clientY - startY) / rect.height) * 100;
+            cfg.x_pct = Math.max(0, Math.min(100, Number((origXPct + dxPct).toFixed(2))));
+            cfg.y_pct = Math.max(0, Math.min(100, Number((origYPct + dyPct).toFixed(2))));
+            if (activeEl) {
+              activeEl.style.left = cfg.x_pct + "%";
+              activeEl.style.top = cfg.y_pct + "%";
+            }
+            const xInp = document.getElementById(`fld_x_${key}`);
+            const yInp = document.getElementById(`fld_y_${key}`);
+            if (xInp) xInp.value = cfg.x_pct;
+            if (yInp) yInp.value = cfg.y_pct;
+          }
+
+          function onUp() {
+            if (activeEl) activeEl.classList.remove("dragging");
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+          }
+
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+        });
+
+        overlayLayer.appendChild(el);
+      });
+    }
+
+    function highlightFieldCard(key) {
+      document.querySelectorAll(".cert-field-card").forEach((card) => {
+        card.classList.toggle("selected", card.dataset.fieldKey === key);
+      });
+    }
+
+    function renderControls() {
+      if (!controlsContainer) return;
+      controlsContainer.innerHTML = "";
+
+      FIELD_ORDER.forEach((key) => {
+        const cfg = layoutState[key];
+        if (!cfg) return;
+
+        const card = document.createElement("div");
+        card.className = "cert-field-card" + (selectedFieldKey === key ? " selected" : "");
+        card.dataset.fieldKey = key;
+
+        const header = document.createElement("div");
+        header.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;";
+
+        const chkLabel = document.createElement("label");
+        chkLabel.style.cssText = "display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;font-size:0.9rem;";
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.checked = !!cfg.enabled;
+        chk.style.cssText = "width:17px;height:17px;accent-color:var(--cobalt-bright);";
+        chk.addEventListener("change", () => {
+          cfg.enabled = chk.checked;
+          selectedFieldKey = key;
+          renderOverlay();
+          highlightFieldCard(key);
+        });
+        chkLabel.appendChild(chk);
+        chkLabel.appendChild(document.createTextNode(cfg.label || key));
+
+        const selectBtn = document.createElement("button");
+        selectBtn.type = "button";
+        selectBtn.className = "btn btn-secondary btn-sm";
+        selectBtn.style.cssText = "padding:3px 8px;font-size:0.74rem;";
+        selectBtn.textContent = "Focus";
+        selectBtn.addEventListener("click", () => {
+          selectedFieldKey = key;
+          renderOverlay();
+          highlightFieldCard(key);
+        });
+
+        header.appendChild(chkLabel);
+        header.appendChild(selectBtn);
+        card.appendChild(header);
+
+        const grid = document.createElement("div");
+        grid.style.cssText = "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;";
+
+        // Font select
+        const fontWrap = document.createElement("div");
+        fontWrap.style.gridColumn = "span 2";
+        const fontLbl = document.createElement("label");
+        fontLbl.className = "form-label";
+        fontLbl.style.fontSize = "0.74rem";
+        fontLbl.textContent = "Font";
+        const fontSel = document.createElement("select");
+        fontSel.className = "form-control";
+        fontSel.style.cssText = "padding:6px 8px;font-size:0.8rem;";
+        FONT_OPTIONS.forEach(([val, text]) => {
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = text;
+          if (cfg.font_family === val) opt.selected = true;
+          fontSel.appendChild(opt);
+        });
+        fontSel.addEventListener("change", () => {
+          cfg.font_family = fontSel.value;
+          renderOverlay();
+        });
+        fontWrap.appendChild(fontLbl);
+        fontWrap.appendChild(fontSel);
+        grid.appendChild(fontWrap);
+
+        // Color
+        const colWrap = document.createElement("div");
+        const colLbl = document.createElement("label");
+        colLbl.className = "form-label";
+        colLbl.style.fontSize = "0.74rem";
+        colLbl.textContent = "Color";
+        const colInp = document.createElement("input");
+        colInp.type = "color";
+        colInp.className = "form-control";
+        colInp.style.cssText = "padding:2px;height:33px;";
+        colInp.value = cfg.color || "#162447";
+        colInp.addEventListener("input", () => {
+          cfg.color = colInp.value;
+          renderOverlay();
+        });
+        colWrap.appendChild(colLbl);
+        colWrap.appendChild(colInp);
+        grid.appendChild(colWrap);
+
+        // Size
+        const sizeWrap = document.createElement("div");
+        const sizeLbl = document.createElement("label");
+        sizeLbl.className = "form-label";
+        sizeLbl.style.fontSize = "0.74rem";
+        sizeLbl.textContent = "Size (pt)";
+        const sizeInp = document.createElement("input");
+        sizeInp.type = "number";
+        sizeInp.min = "8";
+        sizeInp.max = "72";
+        sizeInp.className = "form-control";
+        sizeInp.style.cssText = "padding:6px 8px;font-size:0.8rem;";
+        sizeInp.value = cfg.font_size || 18;
+        sizeInp.addEventListener("input", () => {
+          cfg.font_size = Number(sizeInp.value) || 18;
+          renderOverlay();
+        });
+        sizeWrap.appendChild(sizeLbl);
+        sizeWrap.appendChild(sizeInp);
+        grid.appendChild(sizeWrap);
+
+        // X %
+        const xWrap = document.createElement("div");
+        const xLbl = document.createElement("label");
+        xLbl.className = "form-label";
+        xLbl.style.fontSize = "0.74rem";
+        xLbl.textContent = "X (%)";
+        const xInp = document.createElement("input");
+        xInp.type = "number";
+        xInp.step = "0.5";
+        xInp.min = "0";
+        xInp.max = "100";
+        xInp.id = `fld_x_${key}`;
+        xInp.className = "form-control";
+        xInp.style.cssText = "padding:6px 8px;font-size:0.8rem;";
+        xInp.value = cfg.x_pct ?? 50;
+        xInp.addEventListener("input", () => {
+          cfg.x_pct = Number(xInp.value);
+          renderOverlay();
+        });
+        xWrap.appendChild(xLbl);
+        xWrap.appendChild(xInp);
+        grid.appendChild(xWrap);
+
+        // Y %
+        const yWrap = document.createElement("div");
+        const yLbl = document.createElement("label");
+        yLbl.className = "form-label";
+        yLbl.style.fontSize = "0.74rem";
+        yLbl.textContent = "Y (%)";
+        const yInp = document.createElement("input");
+        yInp.type = "number";
+        yInp.step = "0.5";
+        yInp.min = "0";
+        yInp.max = "100";
+        yInp.id = `fld_y_${key}`;
+        yInp.className = "form-control";
+        yInp.style.cssText = "padding:6px 8px;font-size:0.8rem;";
+        yInp.value = cfg.y_pct ?? 50;
+        yInp.addEventListener("input", () => {
+          cfg.y_pct = Number(yInp.value);
+          renderOverlay();
+        });
+        yWrap.appendChild(yLbl);
+        yWrap.appendChild(yInp);
+        grid.appendChild(yWrap);
+
+        // Align
+        const alWrap = document.createElement("div");
+        const alLbl = document.createElement("label");
+        alLbl.className = "form-label";
+        alLbl.style.fontSize = "0.74rem";
+        alLbl.textContent = "Align";
+        const alSel = document.createElement("select");
+        alSel.className = "form-control";
+        alSel.style.cssText = "padding:6px 8px;font-size:0.8rem;";
+        ["center", "left", "right"].forEach((a) => {
+          const opt = document.createElement("option");
+          opt.value = a;
+          opt.textContent = a[0].toUpperCase() + a.slice(1);
+          if ((cfg.align || "center") === a) opt.selected = true;
+          alSel.appendChild(opt);
+        });
+        alSel.addEventListener("change", () => {
+          cfg.align = alSel.value;
+          renderOverlay();
+        });
+        alWrap.appendChild(alLbl);
+        alWrap.appendChild(alSel);
+        grid.appendChild(alWrap);
+
+        // Max width %
+        const mwWrap = document.createElement("div");
+        const mwLbl = document.createElement("label");
+        mwLbl.className = "form-label";
+        mwLbl.style.fontSize = "0.74rem";
+        mwLbl.textContent = "Max Width %";
+        const mwInp = document.createElement("input");
+        mwInp.type = "number";
+        mwInp.min = "20";
+        mwInp.max = "96";
+        mwInp.className = "form-control";
+        mwInp.style.cssText = "padding:6px 8px;font-size:0.8rem;";
+        mwInp.value = cfg.max_width_pct ?? 75;
+        mwInp.addEventListener("input", () => {
+          cfg.max_width_pct = Number(mwInp.value) || 75;
+        });
+        mwWrap.appendChild(mwLbl);
+        mwWrap.appendChild(mwInp);
+        grid.appendChild(mwWrap);
+
+        // Prefix
+        const pxWrap = document.createElement("div");
+        const pxLbl = document.createElement("label");
+        pxLbl.className = "form-label";
+        pxLbl.style.fontSize = "0.74rem";
+        pxLbl.textContent = "Prefix";
+        const pxInp = document.createElement("input");
+        pxInp.type = "text";
+        pxInp.className = "form-control";
+        pxInp.style.cssText = "padding:6px 8px;font-size:0.8rem;";
+        pxInp.placeholder = "e.g., Mr./Ms. ";
+        pxInp.value = cfg.prefix || "";
+        pxInp.addEventListener("input", () => {
+          cfg.prefix = pxInp.value;
+          renderOverlay();
+        });
+        pxWrap.appendChild(pxLbl);
+        pxWrap.appendChild(pxInp);
+        grid.appendChild(pxWrap);
+
+        card.appendChild(grid);
+        controlsContainer.appendChild(card);
+      });
+    }
+
+    const stageImg = document.getElementById("certStageImg");
+    if (stageImg) {
+      stageImg.addEventListener("load", renderOverlay);
+    }
+    window.addEventListener("resize", renderOverlay);
+    renderControls();
+    renderOverlay();
+
+    window.saveTemplateLayout = async function () {
+      const btn = document.getElementById("saveLayoutBtn");
+      const orig = btn ? btn.textContent : "";
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Saving...";
+      }
+      const nameInp = document.getElementById("activeTplNameEdit");
+      try {
+        const resp = await fetch(`/admin/api/certificate-templates/${ACTIVE_TPL_ID}/layout`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            template_name: nameInp ? nameInp.value.trim() : "",
+            layout: layoutState,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          showToast(data.error || "Failed to save layout.", true);
+          return;
+        }
+        layoutState = data.layout;
+        showToast("Certificate field layout & styles saved! Click 'Test Real PDF Output' to verify.", false);
+      } catch (_) {
+        showToast("Network error while saving template layout.", true);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      }
+    };
+
+    window.copyLayoutFromCategory = async function () {
+      const sel = document.getElementById("copyLayoutSource");
+      if (!sel || !sel.value) return;
+      try {
+        const resp = await fetch(`/admin/api/certificate-templates/${ACTIVE_TPL_ID}/copy-layout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source_category: sel.value }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          showToast(data.error || "Could not copy layout.", true);
+          return;
+        }
+        layoutState = data.layout;
+        renderControls();
+        renderOverlay();
+        showToast("Copied field positions & styles! Remember to review and click Save Layout.", false);
+      } catch (_) {
+        showToast("Network error while copying layout.", true);
+      }
+    };
+    {% endif %}
+  })();
+</script>
+{% endblock %}

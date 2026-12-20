@@ -1,0 +1,587 @@
+{% extends "base.html" %}
+
+{% block title %}{{ event_title }} Ended — Grand Winners Celebration | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
+
+{% block eyis_brand_bar %}{% endblock %}
+
+{% block head_extra %}
+<style>
+  /* Distinct Colorful Party Celebration Theme (Apart from standard EYIS theme) */
+  body.party-ended-mode {
+    background: linear-gradient(135deg, #1b0b3b 0%, #3b0764 28%, #701a75 55%, #0f172a 100%) !important;
+    color: #fff8ff;
+    overflow-x: hidden;
+  }
+  :root[data-theme="light"] body.party-ended-mode {
+    background: linear-gradient(135deg, #fff1f2 0%, #fef3c7 30%, #e0e7ff 68%, #dcfce7 100%) !important;
+    color: #1e1b4b;
+  }
+  body.party-ended-mode .fluid-bg {
+    background: radial-gradient(circle at 15% 15%, rgba(244, 63, 94, 0.32), transparent 45%),
+                radial-gradient(circle at 85% 20%, rgba(250, 204, 21, 0.28), transparent 45%),
+                radial-gradient(circle at 50% 80%, rgba(16, 185, 129, 0.25), transparent 50%),
+                radial-gradient(circle at 25% 65%, rgba(168, 85, 247, 0.28), transparent 45%) !important;
+  }
+  body.party-ended-mode .fluid-orb-1 {
+    background: radial-gradient(circle at center, rgba(251, 146, 60, 0.48) 0%, rgba(244, 63, 94, 0.22) 45%, transparent 72%) !important;
+  }
+  body.party-ended-mode .fluid-orb-2 {
+    background: radial-gradient(circle at center, rgba(16, 185, 129, 0.42) 0%, rgba(6, 182, 212, 0.2) 45%, transparent 72%) !important;
+  }
+  body.party-ended-mode .fluid-orb-3 {
+    background: radial-gradient(circle at center, rgba(236, 72, 153, 0.4) 0%, rgba(168, 85, 247, 0.18) 45%, transparent 75%) !important;
+  }
+
+  #partyConfettiCanvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 40;
+  }
+
+  .party-wrapper {
+    position: relative;
+    z-index: 2;
+    padding: 22px 0 64px;
+  }
+
+  .party-ended-banner {
+    position: relative;
+    overflow: hidden;
+    text-align: center;
+    padding: 30px 22px;
+    border-radius: 24px;
+    background: linear-gradient(125deg, #be185d 0%, #7c3aed 38%, #0284c7 72%, #059669 100%);
+    background-size: 220% 220%;
+    animation: partyGradientShift 9s ease infinite;
+    box-shadow: 0 20px 52px rgba(124, 58, 237, 0.42), 0 0 0 2px rgba(253, 224, 71, 0.45);
+    color: #ffffff;
+    margin-bottom: 26px;
+  }
+  @keyframes partyGradientShift {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+
+  .party-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 18px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+    border: 1.5px solid rgba(253, 224, 71, 0.75);
+    color: #fef08a;
+    font-weight: 800;
+    font-size: 0.85rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    backdrop-filter: blur(6px);
+    animation: partyPulse 2.2s ease-in-out infinite;
+  }
+  @keyframes partyPulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.04); }
+  }
+
+  .party-hero-title {
+    margin: 14px 0 8px;
+    font-size: clamp(2rem, 4.6vw, 3.35rem);
+    font-weight: 900;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    background: linear-gradient(90deg, #ffffff 0%, #fef08a 40%, #fbcfe8 70%, #a7f3d0 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    text-shadow: 0 4px 24px rgba(0, 0, 0, 0.2);
+  }
+
+  .party-hero-sub {
+    margin: 0 auto 18px;
+    max-width: 720px;
+    font-size: 1.05rem;
+    line-height: 1.55;
+    color: #fdf4ff;
+    font-weight: 500;
+  }
+
+  .party-btn-confetti {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 22px;
+    border-radius: 999px;
+    border: none;
+    background: linear-gradient(135deg, #facc15 0%, #f97316 100%);
+    color: #1e1b4b;
+    font-weight: 800;
+    font-size: 0.94rem;
+    cursor: pointer;
+    box-shadow: 0 10px 26px rgba(249, 115, 22, 0.45);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .party-btn-confetti:hover {
+    transform: translateY(-2px) scale(1.03);
+    box-shadow: 0 14px 32px rgba(250, 204, 21, 0.55);
+  }
+
+  /* Overall Winner Spotlight */
+  .overall-champions-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 18px;
+    margin-bottom: 30px;
+  }
+  .overall-trophy-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 22px;
+    padding: 26px 22px;
+    background: linear-gradient(145deg, rgba(250, 204, 21, 0.22) 0%, rgba(234, 88, 12, 0.2) 50%, rgba(124, 58, 237, 0.26) 100%);
+    border: 2px solid #facc15;
+    box-shadow: 0 18px 42px rgba(234, 179, 8, 0.28);
+    text-align: center;
+    backdrop-filter: blur(10px);
+  }
+  :root[data-theme="light"] .overall-trophy-card {
+    background: linear-gradient(145deg, #fef9c3 0%, #ffedd5 55%, #fce7f3 100%);
+    box-shadow: 0 14px 36px rgba(234, 179, 8, 0.25);
+  }
+  .overall-runner-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 22px;
+    padding: 26px 22px;
+    background: linear-gradient(145deg, rgba(6, 182, 212, 0.2) 0%, rgba(16, 185, 129, 0.2) 55%, rgba(59, 130, 246, 0.24) 100%);
+    border: 2px solid #22d3ee;
+    box-shadow: 0 16px 38px rgba(6, 182, 212, 0.24);
+    text-align: center;
+    backdrop-filter: blur(10px);
+  }
+  :root[data-theme="light"] .overall-runner-card {
+    background: linear-gradient(145deg, #cffafe 0%, #d1fae5 55%, #e0e7ff 100%);
+  }
+
+  .trophy-float-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 68px;
+    height: 68px;
+    border-radius: 50%;
+    font-size: 2.2rem;
+    background: linear-gradient(135deg, #fde047 0%, #f59e0b 100%);
+    box-shadow: 0 10px 26px rgba(245, 158, 11, 0.45);
+    animation: trophyFloat 3s ease-in-out infinite;
+    margin-bottom: 12px;
+  }
+  .overall-runner-card .trophy-float-icon {
+    background: linear-gradient(135deg, #67e8f9 0%, #10b981 100%);
+    box-shadow: 0 10px 26px rgba(16, 185, 129, 0.4);
+  }
+  @keyframes trophyFloat {
+    0%, 100% { transform: translateY(0px) rotate(-2deg); }
+    50% { transform: translateY(-7px) rotate(2deg); }
+  }
+
+  .overall-lot-badge {
+    display: inline-block;
+    padding: 6px 16px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #facc15 0%, #fb7185 100%);
+    color: #1e1b4b;
+    font-weight: 900;
+    font-size: 0.96rem;
+    letter-spacing: 0.04em;
+    margin: 8px 0 10px;
+    box-shadow: 0 6px 18px rgba(251, 113, 133, 0.35);
+  }
+  .overall-runner-card .overall-lot-badge {
+    background: linear-gradient(135deg, #34d399 0%, #38bdf8 100%);
+  }
+
+  .overall-college-name {
+    font-size: clamp(1.22rem, 2.5vw, 1.65rem);
+    font-weight: 900;
+    line-height: 1.25;
+    margin: 4px 0 6px;
+    color: #ffffff;
+  }
+  :root[data-theme="light"] .overall-college-name {
+    color: #1e1b4b;
+  }
+  .overall-dept-name {
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: #fde68a;
+  }
+  :root[data-theme="light"] .overall-dept-name {
+    color: #9d174d;
+  }
+  .overall-runner-card .overall-dept-name {
+    color: #a7f3d0;
+  }
+  :root[data-theme="light"] .overall-runner-card .overall-dept-name {
+    color: #065f46;
+  }
+
+  /* Event Winners Cards */
+  .party-section-heading {
+    text-align: center;
+    margin: 0 0 20px;
+    font-size: clamp(1.45rem, 3vw, 2.1rem);
+    font-weight: 900;
+    background: linear-gradient(90deg, #f472b6 0%, #facc15 50%, #34d399 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  :root[data-theme="light"] .party-section-heading {
+    background: linear-gradient(90deg, #be185d 0%, #7c3aed 50%, #047857 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .party-events-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+    gap: 18px;
+  }
+  .party-event-card {
+    border-radius: 20px;
+    overflow: hidden;
+    background: rgba(17, 12, 46, 0.78);
+    border: 1.5px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.42);
+    backdrop-filter: blur(10px);
+    transition: transform 0.22s ease, box-shadow 0.22s ease;
+  }
+  .party-event-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 20px 44px rgba(236, 72, 153, 0.28);
+  }
+  :root[data-theme="light"] .party-event-card {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(124, 58, 237, 0.22);
+    box-shadow: 0 12px 30px rgba(124, 58, 237, 0.12);
+  }
+
+  .party-event-head {
+    padding: 14px 18px;
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 1.08rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .party-accent-0 { background: linear-gradient(135deg, #db2777 0%, #9333ea 100%); }
+  .party-accent-1 { background: linear-gradient(135deg, #ea580c 0%, #e11d48 100%); }
+  .party-accent-2 { background: linear-gradient(135deg, #059669 0%, #0284c7 100%); }
+  .party-accent-3 { background: linear-gradient(135deg, #7c3aed 0%, #2563eb 100%); }
+  .party-accent-4 { background: linear-gradient(135deg, #d97706 0%, #db2777 100%); }
+  .party-accent-5 { background: linear-gradient(135deg, #0d9488 0%, #4f46e5 100%); }
+
+  .party-winners-list {
+    padding: 14px 16px;
+    display: grid;
+    gap: 10px;
+  }
+  .party-winner-row {
+    border-radius: 14px;
+    padding: 12px 14px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+  :root[data-theme="light"] .party-winner-row {
+    background: #faf5ff;
+    border-color: rgba(168, 85, 247, 0.22);
+  }
+  .party-winner-row.rank-1 {
+    border-color: rgba(250, 204, 21, 0.7);
+    background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(249, 115, 22, 0.1));
+  }
+  .party-winner-row.rank-2 {
+    border-color: rgba(56, 189, 248, 0.65);
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(168, 85, 247, 0.08));
+  }
+  .party-winner-row.rank-3 {
+    border-color: rgba(251, 146, 60, 0.65);
+    background: linear-gradient(135deg, rgba(251, 146, 60, 0.14), rgba(236, 72, 153, 0.08));
+  }
+  :root[data-theme="light"] .party-winner-row.rank-1 { background: #fefce8; }
+  :root[data-theme="light"] .party-winner-row.rank-2 { background: #f0f9ff; }
+  :root[data-theme="light"] .party-winner-row.rank-3 { background: #fff7ed; }
+
+  .party-rank-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: #1e1b4b;
+    background: #fde047;
+  }
+  .rank-2 .party-rank-pill { background: #bae6fd; }
+  .rank-3 .party-rank-pill { background: #fed7aa; }
+
+  .party-winner-names {
+    margin: 7px 0 3px;
+    font-size: 1.02rem;
+    font-weight: 800;
+    color: #ffffff;
+  }
+  :root[data-theme="light"] .party-winner-names {
+    color: #1e1b4b;
+  }
+  .party-winner-college {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: #f5d0fe;
+  }
+  :root[data-theme="light"] .party-winner-college {
+    color: #4c1d95;
+  }
+  .party-winner-dept {
+    font-size: 0.82rem;
+    color: #cbd5e1;
+  }
+  :root[data-theme="light"] .party-winner-dept {
+    color: #64748b;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<canvas id="partyConfettiCanvas" aria-hidden="true"></canvas>
+
+<div class="party-wrapper">
+  <!-- TOP CELEBRATION BANNER: EYIS ENDED -->
+  <section class="party-ended-banner">
+    <div class="party-status-pill">
+      <span>&#127881;</span>
+      <span>{{ event_title }} Has Ended</span>
+      <span>&#127882;</span>
+    </div>
+    <h2 class="party-hero-title">Congratulations to All {{ event_title }} Champions!</h2>
+    <p class="party-hero-sub">
+      Thank you to every college, department, coordinator, and participant who made <strong>{{ event_title }}</strong>
+      {% if event_date %}({{ event_date }}){% endif %} an unforgettable celebration of talent, technology, and teamwork!
+    </p>
+    <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; align-items: center;">
+      <button type="button" class="party-btn-confetti" id="replayConfettiBtn">
+        <span>&#127881;</span> Celebrate Again (Fireworks &amp; Confetti)
+      </button>
+      {% if feedback_enabled %}
+        <a href="{{ url_for('public_feedback_page') }}" class="btn btn-secondary">Share Event Feedback</a>
+      {% endif %}
+      {% if not team_login_disabled %}
+        {% if logged_in_team %}
+          <a href="{{ url_for('team_dashboard') }}" class="btn btn-secondary">My Team Dashboard</a>
+        {% else %}
+          <a href="{{ url_for('team_login') }}" class="btn btn-secondary">Team Login</a>
+        {% endif %}
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- TOP OF HOME PAGE: OVERALL CHAMPIONS BY LOT NUMBER -->
+  {% if overall_winner or overall_runner %}
+  <section style="margin-bottom: 12px;">
+    <h3 class="party-section-heading">&#127942; {{ event_title }} Overall Championship Winners &#127942;</h3>
+    <div class="overall-champions-grid">
+      {% if overall_winner %}
+      <div class="overall-trophy-card">
+        <div class="trophy-float-icon" aria-hidden="true">&#127942;</div>
+        <div style="font-size: 0.85rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #fde047;">
+          Overall Championship Winner
+        </div>
+        <div>
+          <span class="overall-lot-badge">Lot Number #{{ overall_winner.lot_number }}</span>
+        </div>
+        <div class="overall-college-name">{{ overall_winner.college_name }}</div>
+        <div class="overall-dept-name">{{ overall_winner.department_name }}</div>
+      </div>
+      {% endif %}
+
+      {% if overall_runner %}
+      <div class="overall-runner-card">
+        <div class="trophy-float-icon" aria-hidden="true">&#127894;&#65039;</div>
+        <div style="font-size: 0.85rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #67e8f9;">
+          Overall Championship Runner-Up
+        </div>
+        <div>
+          <span class="overall-lot-badge">Lot Number #{{ overall_runner.lot_number }}</span>
+        </div>
+        <div class="overall-college-name">{{ overall_runner.college_name }}</div>
+        <div class="overall-dept-name">{{ overall_runner.department_name }}</div>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- EVENT-WISE WINNERS SHOWCASE -->
+  <section>
+    <h3 class="party-section-heading">&#10024; Event-Wise Winners of {{ event_title }} &#10024;</h3>
+    <div class="party-events-grid">
+      {% for item in events_with_winners %}
+      {% set ev = item.event %}
+      {% set winners = item.winners %}
+      <article class="party-event-card">
+        <div class="party-event-head party-accent-{{ loop.index0 % 6 }}">
+          <span>{{ ev.name }}</span>
+          <span style="font-size: 0.76rem; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,0.22);">
+            {{ winners|length }} {{ 'Winner' if winners|length == 1 else 'Winners' }}
+          </span>
+        </div>
+        <div class="party-winners-list">
+          {% for w in winners %}
+          <div class="party-winner-row rank-{{ w.winner_rank }}">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span class="party-rank-pill">
+                {% if w.winner_rank == 1 %}&#129351; 1st Place
+                {% elif w.winner_rank == 2 %}&#129352; 2nd Place
+                {% else %}&#129353; 3rd Place{% endif %}
+              </span>
+              <span style="font-size: 0.78rem; font-weight: 800; opacity: 0.9;">Lot #{{ w.lot_number }}</span>
+            </div>
+            <div class="party-winner-names">{{ w.participants | join(", ") }}</div>
+            <div class="party-winner-college">{{ w.college_name }}</div>
+            <div class="party-winner-dept">{{ w.department_name }}</div>
+          </div>
+          {% else %}
+          <div style="text-align: center; padding: 14px; font-size: 0.88rem; opacity: 0.75;">
+            Winners not announced for this event.
+          </div>
+          {% endfor %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    document.body.classList.add("party-ended-mode");
+
+    const canvas = document.getElementById("partyConfettiCanvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+
+    let W = window.innerWidth;
+    let H = window.innerHeight;
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    const COLORS = [
+      "#facc15", "#fb7185", "#34d399", "#38bdf8",
+      "#c084fc", "#fb923c", "#f472b6", "#a3e635"
+    ];
+
+    const particles = [];
+
+    function spawnBurst(cx, cy, count) {
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 2.5 + Math.random() * 7.5;
+        particles.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 2.5,
+          w: 6 + Math.random() * 7,
+          h: 4 + Math.random() * 5,
+          color: COLORS[Math.floor(Math.random() * COLORS.length)],
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.22,
+          life: 1.0,
+          decay: 0.0045 + Math.random() * 0.005,
+          gravity: 0.11,
+        });
+      }
+    }
+
+    function spawnTopRain(count) {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x: Math.random() * W,
+          y: -15 - Math.random() * 80,
+          vx: (Math.random() - 0.5) * 2.2,
+          vy: 1.8 + Math.random() * 3.0,
+          w: 7 + Math.random() * 6,
+          h: 4 + Math.random() * 5,
+          color: COLORS[Math.floor(Math.random() * COLORS.length)],
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.14,
+          life: 1.0,
+          decay: 0.0032 + Math.random() * 0.003,
+          gravity: 0.03,
+        });
+      }
+    }
+
+    function launchCelebration() {
+      spawnBurst(W * 0.22, H * 0.28, 60);
+      spawnBurst(W * 0.78, H * 0.28, 60);
+      spawnBurst(W * 0.5, H * 0.18, 70);
+      spawnTopRain(75);
+    }
+
+    launchCelebration();
+    const ambientTimer = setInterval(() => {
+      if (particles.length < 180) {
+        spawnTopRain(18);
+      }
+    }, 1100);
+
+    const replayBtn = document.getElementById("replayConfettiBtn");
+    if (replayBtn) {
+      replayBtn.addEventListener("click", launchCelebration);
+    }
+
+    function tick() {
+      ctx.clearRect(0, 0, W, H);
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.vx *= 0.992;
+        p.vy += p.gravity;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vRot;
+        p.life -= p.decay;
+        if (p.life <= 0 || p.y > H + 40) {
+          particles.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+
+    window.addEventListener("beforeunload", () => clearInterval(ambientTimer));
+  })();
+</script>
+{% endblock %}

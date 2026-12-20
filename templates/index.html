@@ -17,21 +17,23 @@
 
     <div class="hero-center-col">
       <span class="hero-badge">State Level Technical Symposium</span>
-      <h2 class="event-hero-title">EYIS-2k'27</h2>
+      <h2 class="event-hero-title">{{ event_title }}</h2>
       <p class="event-hero-sub">State Level Inter-Collegiate Meet</p>
 
       <div class="hero-actions">
         <button type="button" id="openRegisterNoticeBtn" class="btn btn-primary btn-lg">
           Register Your Team
         </button>
-        {% if logged_in_team %}
-          <a href="{{ url_for('team_dashboard') }}" class="btn btn-secondary btn-lg">
-            My Team Dashboard
-          </a>
-        {% else %}
-          <a href="{{ url_for('team_login') }}" class="btn btn-secondary btn-lg">
-            Team Login
-          </a>
+        {% if not team_login_disabled %}
+          {% if logged_in_team %}
+            <a href="{{ url_for('team_dashboard') }}" class="btn btn-secondary btn-lg">
+              My Team Dashboard
+            </a>
+          {% else %}
+            <a href="{{ url_for('team_login') }}" class="btn btn-secondary btn-lg">
+              Team Login
+            </a>
+          {% endif %}
         {% endif %}
       </div>
     </div>
@@ -40,10 +42,10 @@
       <div class="hero-emblem-card hero-emblem-eyis">
         <img
           src="{{ url_for('static', filename='images/eyis_logo.png') }}"
-          alt="EYIS-2k'27 Logo"
+          alt="{{ event_title }} Logo"
         />
       </div>
-      <span class="hero-emblem-caption">EYIS-2k'27</span>
+      <span class="hero-emblem-caption">{{ event_title }}</span>
     </div>
   </div>
 </section>

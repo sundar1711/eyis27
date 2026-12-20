@@ -6,12 +6,14 @@ import re
 import threading
 import uuid
 import zipfile
+from datetime import datetime
 from functools import wraps
 
 import pymysql
 from flask import (
     Flask,
     flash,
+    g,
     jsonify,
     redirect,
     render_template,
@@ -21,10 +23,17 @@ from flask import (
     url_for,
 )
 from PIL import Image, ImageOps
+from pypdf import PdfReader
 from werkzeug.utils import secure_filename
 
 from config import Config
-from db import ensure_database_and_tables, get_connection, get_settings_dict
+from db import (
+    CERT_TEMPLATE_CATEGORIES,
+    default_cert_layout_dict,
+    ensure_database_and_tables,
+    get_connection,
+    get_settings_dict,
+)
 from demo_receipt import extract_upi_id, generate_demo_payment_screenshot
 from mailer import (
     _resolve_smtp_config,
@@ -49,6 +58,7 @@ app.config.from_object(Config)
 os.makedirs(Config.RECEIPT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.PPT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.QR_UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(Config.CERT_TEMPLATE_UPLOAD_FOLDER, exist_ok=True)
 
 _db_init_lock = threading.Lock()
 _db_initialized = False
@@ -168,6 +178,138 @@ def _group_registrations_by_event(regs):
     return ordered
 
 
+def _get_event_title(settings=None):
+    val = ((settings or {}).get("event_title") or "").strip()
+    return val or "EYIS-2k'27"
+
+
+def _is_eyis_ended(settings=None):
+    return str((settings or {}).get("eyis_ended", "false")).strip().lower() == "true"
+
+
+def _is_team_login_disabled(settings=None):
+    return str((settings or {}).get("team_login_disabled", "false")).strip().lower() == "true"
+
+
+def _get_request_settings():
+    if hasattr(g, "_cached_settings"):
+        return g._cached_settings
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+    finally:
+        conn.close()
+    g._cached_settings = settings
+    return settings
+
+
+@app.context_processor
+def _inject_global_site_state():
+    if request.endpoint == "static":
+        return {}
+    try:
+        settings = _get_request_settings()
+    except Exception:
+        settings = {}
+    return {
+        "event_title": _get_event_title(settings),
+        "eyis_ended": _is_eyis_ended(settings),
+        "team_login_disabled": _is_team_login_disabled(settings),
+    }
+
+
+def _template_category_for_rank(winner_rank):
+    return {1: "first", 2: "second", 3: "third"}.get(winner_rank, "participation")
+
+
+def _get_active_cert_templates(conn):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT * FROM certificate_templates
+            WHERE is_active = 1
+            ORDER BY id DESC
+            """
+        )
+        rows = cur.fetchall()
+    active = {}
+    for row in rows:
+        cat = row["category"]
+        if cat not in active:
+            active[cat] = row
+    return active
+
+
+def _fetch_events_with_winners(conn):
+    events = _fetch_all_events(conn)
+    events_with_winners = []
+    with conn.cursor() as cur:
+        for ev in events:
+            cur.execute(
+                """
+                SELECT er.winner_rank, er.participant_name, er.team_id,
+                       t.lot_number, t.college_name, t.department_name
+                FROM event_registrations er
+                JOIN teams t ON t.id = er.team_id
+                WHERE er.event_id = %s
+                  AND t.verification_status = 'APPROVED'
+                  AND er.winner_rank IN (1, 2, 3)
+                ORDER BY er.winner_rank ASC, t.lot_number ASC, er.slot_index ASC
+                """,
+                (ev["id"],),
+            )
+            rows = cur.fetchall()
+            grouped = {}
+            ordered = []
+            for r in rows:
+                key = (r["winner_rank"], r["team_id"])
+                if key not in grouped:
+                    entry = {
+                        "winner_rank": r["winner_rank"],
+                        "team_id": r["team_id"],
+                        "lot_number": r["lot_number"],
+                        "college_name": r["college_name"],
+                        "department_name": r["department_name"],
+                        "participants": [],
+                    }
+                    grouped[key] = entry
+                    ordered.append(entry)
+                grouped[key]["participants"].append(r["participant_name"])
+            events_with_winners.append({"event": ev, "winners": ordered})
+    return events_with_winners
+
+
+def _fetch_overall_winners(conn, settings):
+    winner_id_raw = (settings.get("overall_winner_team_id") or "").strip()
+    runner_id_raw = (settings.get("overall_runner_team_id") or "").strip()
+    overall_winner = None
+    overall_runner = None
+    with conn.cursor() as cur:
+        if winner_id_raw.isdigit():
+            cur.execute(
+                """
+                SELECT id, lot_number, college_name, department_name
+                FROM teams
+                WHERE id = %s AND verification_status = 'APPROVED'
+                LIMIT 1
+                """,
+                (int(winner_id_raw),),
+            )
+            overall_winner = cur.fetchone()
+        if runner_id_raw.isdigit() and runner_id_raw != winner_id_raw:
+            cur.execute(
+                """
+                SELECT id, lot_number, college_name, department_name
+                FROM teams
+                WHERE id = %s AND verification_status = 'APPROVED'
+                LIMIT 1
+                """,
+                (int(runner_id_raw),),
+            )
+            overall_runner = cur.fetchone()
+    return overall_winner, overall_runner
+
+
 # ---------------- Public & Team Routes ---------------- #
 
 
@@ -176,7 +318,22 @@ def index():
     conn = get_connection(autocommit=True)
     try:
         settings = get_settings_dict(conn)
+        g._cached_settings = settings
         events = _fetch_all_events(conn)
+        if _is_eyis_ended(settings):
+            events_with_winners = _fetch_events_with_winners(conn)
+            overall_winner, overall_runner = _fetch_overall_winners(conn, settings)
+            return render_template(
+                "index_ended.html",
+                events=events,
+                events_with_winners=events_with_winners,
+                overall_winner=overall_winner,
+                overall_runner=overall_runner,
+                eyis_ended_at=(settings.get("eyis_ended_at") or "").strip(),
+                event_date=(settings.get("event_date") or "").strip(),
+                feedback_enabled=_is_feedback_enabled(settings),
+                logged_in_team=bool(session.get("team_id")),
+            )
     finally:
         conn.close()
     return render_template(
@@ -239,6 +396,22 @@ def serve_demo_payment_screenshot():
 def register_page():
     conn = get_connection(autocommit=True)
     try:
+        settings = get_settings_dict(conn)
+        g._cached_settings = settings
+        if _is_eyis_ended(settings):
+            return render_template(
+                "register.html",
+                registration_closed=True,
+                colleges=[],
+                events=[],
+                fee_per_participant=Config.FEE_PER_PARTICIPANT,
+                payment_instructions="",
+                has_payment_qr=False,
+                qr_version=0,
+                payment_upi_id="",
+                payment_payee_name="",
+                payment_upi_mc="",
+            )
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -266,13 +439,13 @@ def register_page():
             )
             colleges = cur.fetchall()
         events = _fetch_all_events(conn)
-        settings = get_settings_dict(conn)
     finally:
         conn.close()
     has_qr, qr_ver = _payment_qr_info()
     payment_upi_id, payment_payee_name, payment_upi_mc = _resolve_payment_upi(settings)
     return render_template(
         "register.html",
+        registration_closed=False,
         colleges=colleges,
         events=events,
         fee_per_participant=Config.FEE_PER_PARTICIPANT,
@@ -361,6 +534,15 @@ def api_check_email():
 
 @app.route("/api/register", methods=["POST"])
 def api_register_team():
+    settings_check = _get_request_settings()
+    if _is_eyis_ended(settings_check):
+        return jsonify(
+            {
+                "success": False,
+                "error": f"Registrations are closed because {_get_event_title(settings_check)} has ended.",
+            }
+        ), 403
+
     college_id_raw = request.form.get("college_id", "").strip()
     department_id_raw = request.form.get("department_id", "").strip()
     other_college_name = _normalize_name(request.form.get("other_college_name"))
@@ -649,11 +831,17 @@ def api_register_team():
 
 @app.route("/login", methods=["GET", "POST"])
 def team_login():
+    settings = _get_request_settings()
+    if _is_team_login_disabled(settings):
+        if request.method == "POST":
+            flash("Team Login is currently disabled by the Admin.", "error")
+        return render_template("login.html", login_disabled=True)
+
     if request.method == "POST":
         email = (request.form.get("email") or "").strip().lower()
         if not email or not EMAIL_REGEX.match(email):
             flash("Please enter a valid Coordinator / Team Leader email address.", "error")
-            return render_template("login.html")
+            return render_template("login.html", login_disabled=False)
 
         conn = get_connection(autocommit=True)
         try:
@@ -668,7 +856,7 @@ def team_login():
 
         if not team:
             flash("No registration found for that email address. Please verify and try again.", "error")
-            return render_template("login.html")
+            return render_template("login.html", login_disabled=False)
 
         session["team_id"] = team["id"]
         session["team_email"] = team["leader_email"]
@@ -676,7 +864,7 @@ def team_login():
 
     if session.get("team_id"):
         return redirect(url_for("team_dashboard"))
-    return render_template("login.html")
+    return render_template("login.html", login_disabled=False)
 
 
 @app.route("/logout")
@@ -688,6 +876,9 @@ def team_logout():
 
 @app.route("/api/team/status")
 def api_team_status():
+    settings = _get_request_settings()
+    if _is_team_login_disabled(settings):
+        return jsonify({"success": False, "authenticated": False, "login_disabled": True}), 403
     team_id = session.get("team_id")
     if not team_id:
         return jsonify({"success": False, "authenticated": False}), 401
@@ -737,6 +928,10 @@ def _team_has_any_feedback(cur, team_id):
 def team_dashboard():
     conn = get_connection(autocommit=True)
     try:
+        settings = get_settings_dict(conn)
+        g._cached_settings = settings
+        if _is_team_login_disabled(settings):
+            return render_template("login.html", login_disabled=True)
         team, regs = _fetch_team_full(conn, session["team_id"])
         if not team:
             session.pop("team_id", None)
@@ -744,7 +939,6 @@ def team_dashboard():
             flash("Team record not found.", "error")
             return redirect(url_for("team_login"))
         all_events = _fetch_all_events(conn)
-        settings = get_settings_dict(conn)
         feedback_enabled = _is_feedback_enabled(settings)
         feedback_by_event = {}
         general_feedback = None
@@ -1337,6 +1531,9 @@ def admin_dashboard():
     latest_lot = teams[-1]["lot_number"] if teams else "—"
 
     has_qr, qr_ver = _payment_qr_info()
+    events_with_winners_count = sum(
+        1 for ev in events if any(e.get("winner_rank") for e in team_entries_by_event.get(ev["id"], []))
+    )
     return render_template(
         "admin_dashboard.html",
         colleges=colleges,
@@ -1367,6 +1564,7 @@ def admin_dashboard():
             "total_revenue": total_revenue,
             "latest_lot": latest_lot,
             "feedback_count": feedback_count,
+            "events_with_winners_count": events_with_winners_count,
         },
         env_smtp_configured=bool(Config.SMTP_USERNAME and Config.SMTP_PASSWORD),
         has_payment_qr=has_qr,
@@ -2065,6 +2263,7 @@ def admin_bulk_update_events():
 def admin_update_settings():
     data = request.get_json(silent=True) or {}
     allowed_keys = {
+        "event_title",
         "overall_rules",
         "payment_instructions",
         "payment_upi_id",
@@ -2086,7 +2285,15 @@ def admin_update_settings():
         "smtp_use_tls",
         "smtp_security",
         "feedback_enabled",
+        "overall_winner_team_id",
+        "overall_runner_team_id",
     }
+    if "event_title" in data:
+        ev_title = " ".join(str(data.get("event_title") or "").strip().split())
+        if not ev_title or len(ev_title) < 2 or len(ev_title) > 80:
+            return jsonify({"success": False, "error": "Competition / Symposium Title must be 2–80 characters."}), 400
+        data["event_title"] = ev_title
+
     conn = get_connection(autocommit=False)
     try:
         with conn.cursor() as cur:
@@ -2102,6 +2309,162 @@ def admin_update_settings():
                     )
         conn.commit()
         return jsonify({"success": True})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+def _upsert_setting(cur, key, value):
+    cur.execute(
+        """
+        INSERT INTO settings (setting_key, setting_value)
+        VALUES (%s, %s)
+        ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+        """,
+        (key, str(value)),
+    )
+
+
+@app.route("/admin/api/overall-winners", methods=["POST"])
+@admin_required
+def admin_save_overall_winners():
+    data = request.get_json(silent=True) or {}
+    winner_raw = str(data.get("overall_winner_team_id") or "").strip()
+    runner_raw = str(data.get("overall_runner_team_id") or "").strip()
+
+    if winner_raw and not winner_raw.isdigit():
+        return jsonify({"success": False, "error": "Invalid Overall Winner selection."}), 400
+    if runner_raw and not runner_raw.isdigit():
+        return jsonify({"success": False, "error": "Invalid Overall Runner-Up selection."}), 400
+    if winner_raw and runner_raw and winner_raw == runner_raw:
+        return jsonify(
+            {"success": False, "error": "Overall Winner and Overall Runner-Up cannot be the same Lot Number."}
+        ), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            for label, tid in (("Overall Winner", winner_raw), ("Overall Runner-Up", runner_raw)):
+                if tid:
+                    cur.execute(
+                        "SELECT id FROM teams WHERE id = %s AND verification_status = 'APPROVED'",
+                        (int(tid),),
+                    )
+                    if not cur.fetchone():
+                        conn.rollback()
+                        return jsonify({"success": False, "error": f"Selected {label} team is not approved."}), 400
+            _upsert_setting(cur, "overall_winner_team_id", winner_raw)
+            _upsert_setting(cur, "overall_runner_team_id", runner_raw)
+        conn.commit()
+        return jsonify({"success": True})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/team-login-toggle", methods=["POST"])
+@admin_required
+def admin_toggle_team_login():
+    data = request.get_json(silent=True) or {}
+    conn = get_connection(autocommit=False)
+    try:
+        settings = get_settings_dict(conn)
+        current_disabled = _is_team_login_disabled(settings)
+        if "disabled" in data:
+            new_disabled = bool(data["disabled"])
+        else:
+            new_disabled = not current_disabled
+        with conn.cursor() as cur:
+            _upsert_setting(cur, "team_login_disabled", "true" if new_disabled else "false")
+        conn.commit()
+        return jsonify({"success": True, "team_login_disabled": new_disabled})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/symposium/shutdown", methods=["POST"])
+@admin_required
+def admin_shutdown_symposium():
+    data = request.get_json(silent=True) or {}
+    confirm_phrase = (data.get("confirm_phrase") or "").strip().upper()
+    if confirm_phrase != "SHUTDOWN":
+        return jsonify(
+            {
+                "success": False,
+                "error": "Double verification failed. Please type SHUTDOWN exactly to end the competition.",
+            }
+        ), 400
+
+    disable_team_login = bool(data.get("disable_team_login", False))
+    winner_raw = str(data.get("overall_winner_team_id") or "").strip() if "overall_winner_team_id" in data else None
+    runner_raw = str(data.get("overall_runner_team_id") or "").strip() if "overall_runner_team_id" in data else None
+
+    if winner_raw and not winner_raw.isdigit():
+        return jsonify({"success": False, "error": "Invalid Overall Winner selection."}), 400
+    if runner_raw and not runner_raw.isdigit():
+        return jsonify({"success": False, "error": "Invalid Overall Runner-Up selection."}), 400
+    if winner_raw and runner_raw and winner_raw == runner_raw:
+        return jsonify(
+            {"success": False, "error": "Overall Winner and Overall Runner-Up cannot be the same Lot Number."}
+        ), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            if winner_raw is not None:
+                if winner_raw:
+                    cur.execute(
+                        "SELECT id FROM teams WHERE id = %s AND verification_status = 'APPROVED'",
+                        (int(winner_raw),),
+                    )
+                    if not cur.fetchone():
+                        conn.rollback()
+                        return jsonify({"success": False, "error": "Selected Overall Winner is not an approved team."}), 400
+                _upsert_setting(cur, "overall_winner_team_id", winner_raw)
+            if runner_raw is not None:
+                if runner_raw:
+                    cur.execute(
+                        "SELECT id FROM teams WHERE id = %s AND verification_status = 'APPROVED'",
+                        (int(runner_raw),),
+                    )
+                    if not cur.fetchone():
+                        conn.rollback()
+                        return jsonify({"success": False, "error": "Selected Overall Runner-Up is not an approved team."}), 400
+                _upsert_setting(cur, "overall_runner_team_id", runner_raw)
+
+            _upsert_setting(cur, "eyis_ended", "true")
+            _upsert_setting(cur, "eyis_ended_at", datetime.now().strftime("%d %b %Y, %I:%M %p"))
+            if disable_team_login:
+                _upsert_setting(cur, "team_login_disabled", "true")
+        conn.commit()
+        return jsonify({"success": True, "eyis_ended": True, "team_login_disabled": disable_team_login})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/symposium/reopen", methods=["POST"])
+@admin_required
+def admin_reopen_symposium():
+    data = request.get_json(silent=True) or {}
+    enable_team_login = bool(data.get("enable_team_login", True))
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            _upsert_setting(cur, "eyis_ended", "false")
+            if enable_team_login:
+                _upsert_setting(cur, "team_login_disabled", "false")
+        conn.commit()
+        return jsonify({"success": True, "eyis_ended": False})
     except Exception as exc:
         conn.rollback()
         return jsonify({"success": False, "error": str(exc)}), 500
@@ -2304,12 +2667,14 @@ def admin_download_all_ppts():
             arcname = f"Lot_{r['lot_number']}_{_safe_zip_part(r['college_name'])}.{ext}"
             zf.write(r["ppt_path"], arcname=arcname)
 
+    ev_title = _get_event_title(_get_request_settings())
+    ev_slug = _safe_zip_part(ev_title)
     zip_buf.seek(0)
     return send_file(
         zip_buf,
         mimetype="application/zip",
         as_attachment=True,
-        download_name="EYIS-2k27_All_Paper_Presentations.zip",
+        download_name=f"{ev_slug}_All_Paper_Presentations.zip",
     )
 
 
@@ -2322,6 +2687,8 @@ def admin_export_event_pdf():
     event_id_raw = request.args.get("event_id", "all")
     conn = get_connection(autocommit=True)
     try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
         with conn.cursor() as cur:
             if event_id_raw != "all" and event_id_raw.isdigit():
                 cur.execute("SELECT * FROM events WHERE id = %s", (int(event_id_raw),))
@@ -2346,11 +2713,12 @@ def admin_export_event_pdf():
     finally:
         conn.close()
 
-    pdf_buf = generate_staff_event_report_pdf(events_with_rows)
+    ev_slug = _safe_zip_part(ev_title)
+    pdf_buf = generate_staff_event_report_pdf(events_with_rows, event_title=ev_title)
     fname = (
-        f"EYIS-2k27_Event_Report_{events_with_rows[0]['event']['slug']}.pdf"
+        f"{ev_slug}_Event_Report_{events_with_rows[0]['event']['slug']}.pdf"
         if len(events_with_rows) == 1
-        else "EYIS-2k27_All_Events_Staff_Report.pdf"
+        else f"{ev_slug}_All_Events_Staff_Report.pdf"
     )
     return send_file(pdf_buf, mimetype="application/pdf", as_attachment=True, download_name=fname)
 
@@ -2360,49 +2728,19 @@ def admin_export_event_pdf():
 def admin_export_winners_pdf():
     conn = get_connection(autocommit=True)
     try:
-        events = _fetch_all_events(conn)
-        events_with_winners = []
-        with conn.cursor() as cur:
-            for ev in events:
-                cur.execute(
-                    """
-                    SELECT er.winner_rank, er.participant_name, er.team_id,
-                           t.lot_number, t.college_name, t.department_name
-                    FROM event_registrations er
-                    JOIN teams t ON t.id = er.team_id
-                    WHERE er.event_id = %s
-                      AND t.verification_status = 'APPROVED'
-                      AND er.winner_rank IN (1, 2, 3)
-                    ORDER BY er.winner_rank ASC, t.lot_number ASC, er.slot_index ASC
-                    """,
-                    (ev["id"],),
-                )
-                rows = cur.fetchall()
-                grouped = {}
-                ordered = []
-                for r in rows:
-                    key = (r["winner_rank"], r["team_id"])
-                    if key not in grouped:
-                        entry = {
-                            "winner_rank": r["winner_rank"],
-                            "lot_number": r["lot_number"],
-                            "college_name": r["college_name"],
-                            "department_name": r["department_name"],
-                            "participants": [],
-                        }
-                        grouped[key] = entry
-                        ordered.append(entry)
-                    grouped[key]["participants"].append(r["participant_name"])
-                events_with_winners.append({"event": ev, "winners": ordered})
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        events_with_winners = _fetch_events_with_winners(conn)
     finally:
         conn.close()
 
-    pdf_buf = generate_winners_list_pdf(events_with_winners)
+    ev_slug = _safe_zip_part(ev_title)
+    pdf_buf = generate_winners_list_pdf(events_with_winners, event_title=ev_title)
     return send_file(
         pdf_buf,
         mimetype="application/pdf",
         as_attachment=True,
-        download_name="EYIS-2k27_Event_Wise_Winners_List.pdf",
+        download_name=f"{ev_slug}_Event_Wise_Winners_List.pdf",
     )
 
 
@@ -2411,6 +2749,8 @@ def admin_export_winners_pdf():
 def admin_export_participations_pdf():
     conn = get_connection(autocommit=True)
     try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC")
             teams = cur.fetchall()
@@ -2435,12 +2775,13 @@ def admin_export_participations_pdf():
     finally:
         conn.close()
 
-    pdf_buf = generate_team_participations_pdf(teams_with_participations)
+    ev_slug = _safe_zip_part(ev_title)
+    pdf_buf = generate_team_participations_pdf(teams_with_participations, event_title=ev_title)
     return send_file(
         pdf_buf,
         mimetype="application/pdf",
         as_attachment=True,
-        download_name="EYIS-2k27_Team_Wise_Participations_List.pdf",
+        download_name=f"{ev_slug}_Team_Wise_Participations_List.pdf",
     )
 
 
@@ -2449,6 +2790,8 @@ def admin_export_participations_pdf():
 def admin_export_feedback_pdf():
     conn = get_connection(autocommit=True)
     try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -2491,18 +2834,20 @@ def admin_export_feedback_pdf():
         if general_feedback_list
         else None
     )
+    ev_slug = _safe_zip_part(ev_title)
     pdf_buf = generate_detailed_feedback_pdf(
         feedback_list,
         missing_feedback_teams=missing_teams,
         feedback_avg=fb_avg,
         general_feedback_list=general_feedback_list,
         general_avg=gen_avg,
+        event_title=ev_title,
     )
     return send_file(
         pdf_buf,
         mimetype="application/pdf",
         as_attachment=True,
-        download_name="EYIS-2k27_Detailed_Feedback_Report.pdf",
+        download_name=f"{ev_slug}_Detailed_Feedback_Report.pdf",
     )
 
 
@@ -2512,6 +2857,8 @@ def admin_export_team_verification_pdf():
     team_id_raw = request.args.get("team_id", "all")
     conn = get_connection(autocommit=True)
     try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
         with conn.cursor() as cur:
             if team_id_raw != "all" and team_id_raw.isdigit():
                 cur.execute("SELECT * FROM teams WHERE id = %s", (int(team_id_raw),))
@@ -2542,11 +2889,12 @@ def admin_export_team_verification_pdf():
     if not teams_data:
         return "No teams registered yet.", 404
 
-    pdf_buf = generate_team_verification_pdf(teams_data)
+    ev_slug = _safe_zip_part(ev_title)
+    pdf_buf = generate_team_verification_pdf(teams_data, event_title=ev_title)
     fname = (
-        f"EYIS-2k27_Verification_Lot_{teams_data[0]['lot_number']}.pdf"
+        f"{ev_slug}_Verification_Lot_{teams_data[0]['lot_number']}.pdf"
         if len(teams_data) == 1
-        else "EYIS-2k27_All_Teams_Verification_Sheets.pdf"
+        else f"{ev_slug}_All_Teams_Verification_Sheets.pdf"
     )
     return send_file(pdf_buf, mimetype="application/pdf", as_attachment=True, download_name=fname)
 
@@ -2608,11 +2956,26 @@ def admin_preview_certificate():
     rank_raw = request.args.get("rank", "")
     winner_rank = int(rank_raw) if rank_raw in ("1", "2", "3") else None
     reg_id_raw = request.args.get("reg_id", "")
+    tpl_id_raw = request.args.get("template_id", "")
 
     conn = get_connection(autocommit=True)
     try:
         settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        ev_slug = _safe_zip_part(ev_title)
         event_date = settings.get("event_date", "7th January, 2027")
+        active_templates = _get_active_cert_templates(conn)
+
+        override_tpl = None
+        if tpl_id_raw.isdigit():
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM certificate_templates WHERE id = %s", (int(tpl_id_raw),))
+                override_tpl = cur.fetchone()
+                if override_tpl and override_tpl["category"] in ("first", "second", "third"):
+                    winner_rank = {"first": 1, "second": 2, "third": 3}[override_tpl["category"]]
+                elif override_tpl and override_tpl["category"] == "participation":
+                    winner_rank = None
+
         if reg_id_raw.isdigit():
             with conn.cursor() as cur:
                 cur.execute(
@@ -2628,6 +2991,7 @@ def admin_preview_certificate():
                 )
                 row = cur.fetchone()
                 if row:
+                    cat = _template_category_for_rank(row["winner_rank"])
                     buf = generate_certificate_pdf(
                         participant_name=row["participant_name"],
                         college_name=row["college_name"],
@@ -2636,6 +3000,8 @@ def admin_preview_certificate():
                         winner_rank=row["winner_rank"],
                         event_date=event_date,
                         logo_path=LOGO_PATH,
+                        event_title=ev_title,
+                        template_record=override_tpl or active_templates.get(cat),
                     )
                     return send_file(
                         buf,
@@ -2646,6 +3012,7 @@ def admin_preview_certificate():
     finally:
         conn.close()
 
+    cat = _template_category_for_rank(winner_rank)
     buf = generate_certificate_pdf(
         participant_name="Sample Participant",
         college_name="Sample Arts & Science College",
@@ -2654,12 +3021,14 @@ def admin_preview_certificate():
         winner_rank=winner_rank,
         event_date=event_date,
         logo_path=LOGO_PATH,
+        event_title=ev_title,
+        template_record=override_tpl or active_templates.get(cat),
     )
     return send_file(
         buf,
         mimetype="application/pdf",
         as_attachment=False,
-        download_name="EYIS-2k27_Certificate_Preview.pdf",
+        download_name=f"{ev_slug}_Certificate_Preview.pdf",
     )
 
 
@@ -2684,7 +3053,10 @@ def admin_download_certificates_zip():
     conn = get_connection(autocommit=True)
     try:
         settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        ev_slug = _safe_zip_part(ev_title)
         event_date = settings.get("event_date", "7th January, 2027")
+        active_templates = _get_active_cert_templates(conn)
         with conn.cursor() as cur:
             if winners_only:
                 cur.execute(
@@ -2706,6 +3078,7 @@ def admin_download_certificates_zip():
                 zip_buf = io.BytesIO()
                 with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
                     for reg in winner_rows:
+                        cat = _template_category_for_rank(reg["winner_rank"])
                         pdf_buf = generate_certificate_pdf(
                             participant_name=reg["participant_name"],
                             college_name=reg["college_name"],
@@ -2714,10 +3087,12 @@ def admin_download_certificates_zip():
                             winner_rank=reg["winner_rank"],
                             event_date=event_date,
                             logo_path=LOGO_PATH,
+                            event_title=ev_title,
+                            template_record=active_templates.get(cat),
                         )
                         ev_folder = f"{int(reg['display_order']):02d}_{_safe_zip_part(reg['event_name'])}"
                         pdf_name = (
-                            f"EYIS-2k27_Place{reg['winner_rank']}_Lot{reg['lot_number']}"
+                            f"{ev_slug}_Place{reg['winner_rank']}_Lot{reg['lot_number']}"
                             f"_{_safe_zip_part(reg['college_name'])}_{_safe_zip_part(reg['participant_name'])}.pdf"
                         )
                         zf.writestr(f"{ev_folder}/{pdf_name}", pdf_buf.read())
@@ -2727,7 +3102,7 @@ def admin_download_certificates_zip():
                     zip_buf,
                     mimetype="application/zip",
                     as_attachment=True,
-                    download_name="EYIS-2k27_All_Events_Winners_Certificates.zip",
+                    download_name=f"{ev_slug}_All_Events_Winners_Certificates.zip",
                 )
 
             if team_id_raw != "all" and team_id_raw.isdigit():
@@ -2766,6 +3141,7 @@ def admin_download_certificates_zip():
 
                     cert_regs = filter_certificate_registrations(regs)
                     for reg in cert_regs:
+                        cat = _template_category_for_rank(reg.get("winner_rank"))
                         pdf_buf = generate_certificate_pdf(
                             participant_name=reg["participant_name"],
                             college_name=team["college_name"],
@@ -2774,6 +3150,8 @@ def admin_download_certificates_zip():
                             winner_rank=reg.get("winner_rank"),
                             event_date=event_date,
                             logo_path=LOGO_PATH,
+                            event_title=ev_title,
+                            template_record=active_templates.get(cat),
                         )
                         rank_tag = (
                             f"Winner_{reg['winner_rank']}"
@@ -2781,7 +3159,7 @@ def admin_download_certificates_zip():
                             else "Participation"
                         )
                         pdf_name = (
-                            f"EYIS-2k27_Lot{lot_no}_{_safe_zip_part(reg['event_name'])}"
+                            f"{ev_slug}_Lot{lot_no}_{_safe_zip_part(reg['event_name'])}"
                             f"_{_safe_zip_part(reg['participant_name'])}_{rank_tag}.pdf"
                         )
                         arcname = (
@@ -2794,9 +3172,9 @@ def admin_download_certificates_zip():
             zip_buf.seek(0)
             if len(teams) == 1 and team_id_raw != "all":
                 t0 = teams[0]
-                dl_name = f"EYIS-2k27_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_Certificates.zip"
+                dl_name = f"{ev_slug}_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_Certificates.zip"
             else:
-                dl_name = "EYIS-2k27_All_Colleges_Certificates.zip"
+                dl_name = f"{ev_slug}_All_Colleges_Certificates.zip"
 
             return send_file(
                 zip_buf,
@@ -2844,6 +3222,8 @@ def admin_send_certificates():
     smtp_server = None
     try:
         settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        active_templates = _get_active_cert_templates(conn)
         with conn.cursor() as cur:
             if team_id_target and str(team_id_target).isdigit():
                 cur.execute(
@@ -2884,13 +3264,13 @@ def admin_send_certificates():
 
             try:
                 subject, smtp_server = send_team_certificates_email(
-                    team, regs, settings, LOGO_PATH, server=smtp_server
+                    team, regs, settings, LOGO_PATH, server=smtp_server, active_templates=active_templates
                 )
                 status = "SENT"
                 err_msg = None
                 sent_count += 1
             except Exception as exc:
-                subject = f"EYIS-2k'27 Certificates & Payment Receipt | Lot #{team['lot_number']}"
+                subject = f"{ev_title} Certificates & Payment Receipt | Lot #{team['lot_number']}"
                 status = "FAILED"
                 err_msg = str(exc)
                 failed_count += 1
@@ -2927,6 +3307,398 @@ def admin_send_certificates():
                 smtp_server.quit()
             except Exception:
                 pass
+        conn.close()
+
+
+# ---------------- Admin Certificate Templates (Separate Page & History) ---------------- #
+
+
+_CERT_CATEGORY_META = {
+    "first": {"label": "1st Place (First Winner)", "badge": "1st Place"},
+    "second": {"label": "2nd Place (Second Winner)", "badge": "2nd Place"},
+    "third": {"label": "3rd Place (Third Winner)", "badge": "3rd Place"},
+    "participation": {"label": "Participation Certificate", "badge": "Participation"},
+}
+
+
+def _sanitize_layout_payload(raw_layout, category):
+    base = default_cert_layout_dict(category)
+    if not isinstance(raw_layout, dict):
+        return base
+    allowed_fonts = {
+        "Helvetica",
+        "Helvetica-Bold",
+        "Helvetica-Oblique",
+        "Helvetica-BoldOblique",
+        "Times-Roman",
+        "Times-Bold",
+        "Times-Italic",
+        "Times-BoldItalic",
+        "Courier",
+        "Courier-Bold",
+    }
+    for key, defaults in base.items():
+        incoming = raw_layout.get(key)
+        if not isinstance(incoming, dict):
+            continue
+        defaults["enabled"] = bool(incoming.get("enabled", defaults["enabled"]))
+        try:
+            defaults["x_pct"] = max(0.0, min(100.0, round(float(incoming.get("x_pct", defaults["x_pct"])), 2)))
+        except (TypeError, ValueError):
+            pass
+        try:
+            defaults["y_pct"] = max(0.0, min(100.0, round(float(incoming.get("y_pct", defaults["y_pct"])), 2)))
+        except (TypeError, ValueError):
+            pass
+        try:
+            defaults["font_size"] = max(8, min(72, int(round(float(incoming.get("font_size", defaults["font_size"]))))))
+        except (TypeError, ValueError):
+            pass
+        try:
+            defaults["max_width_pct"] = max(
+                20.0, min(96.0, round(float(incoming.get("max_width_pct", defaults["max_width_pct"])), 1))
+            )
+        except (TypeError, ValueError):
+            pass
+        font_family = str(incoming.get("font_family") or defaults["font_family"])
+        if font_family in allowed_fonts:
+            defaults["font_family"] = font_family
+        col = str(incoming.get("color") or defaults["color"]).strip()
+        if re.match(r"^#[0-9A-Fa-f]{6}$", col):
+            defaults["color"] = col
+        align = str(incoming.get("align") or defaults["align"]).strip().lower()
+        if align in ("left", "center", "right"):
+            defaults["align"] = align
+        defaults["prefix"] = str(incoming.get("prefix") or "")[:40]
+        defaults["suffix"] = str(incoming.get("suffix") or "")[:40]
+    return base
+
+
+@app.route("/admin/certificate-templates")
+@admin_required
+def admin_certificate_templates():
+    selected_cat = (request.args.get("category") or "first").strip().lower()
+    if selected_cat not in CERT_TEMPLATE_CATEGORIES:
+        selected_cat = "first"
+
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT * FROM certificate_templates
+                ORDER BY FIELD(category, 'first', 'second', 'third', 'participation'), version_number DESC, id DESC
+                """
+            )
+            all_rows = cur.fetchall()
+    finally:
+        conn.close()
+
+    history_by_cat = {c: [] for c in CERT_TEMPLATE_CATEGORIES}
+    active_by_cat = {}
+    for row in all_rows:
+        item = dict(row)
+        try:
+            item["layout"] = _sanitize_layout_payload(json.loads(item.get("layout_json") or "{}"), item["category"])
+        except (TypeError, ValueError):
+            item["layout"] = default_cert_layout_dict(item["category"])
+        cat = item["category"]
+        if cat in history_by_cat:
+            history_by_cat[cat].append(item)
+            if item["is_active"] and cat not in active_by_cat:
+                active_by_cat[cat] = item
+
+    return render_template(
+        "admin_cert_templates.html",
+        selected_cat=selected_cat,
+        category_meta=_CERT_CATEGORY_META,
+        categories=CERT_TEMPLATE_CATEGORIES,
+        history_by_cat=history_by_cat,
+        active_by_cat=active_by_cat,
+        event_date=(settings.get("event_date") or "7th January, 2027").strip(),
+    )
+
+
+@app.route("/admin/certificate-templates/file/<int:tpl_id>")
+@admin_required
+def admin_serve_cert_template_file(tpl_id):
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT template_type, file_path, original_filename FROM certificate_templates WHERE id = %s",
+                (tpl_id,),
+            )
+            row = cur.fetchone()
+    finally:
+        conn.close()
+
+    if not row or row["template_type"] == "builtin" or not row["file_path"] or not os.path.exists(row["file_path"]):
+        return "Template file not found.", 404
+    resp = send_file(row["file_path"], as_attachment=False, download_name=row["original_filename"] or "template")
+    resp.headers["Cache-Control"] = "no-store, max-age=0"
+    return resp
+
+
+@app.route("/admin/api/certificate-templates/upload", methods=["POST"])
+@admin_required
+def admin_upload_cert_template():
+    category = (request.form.get("category") or "").strip().lower()
+    if category not in CERT_TEMPLATE_CATEGORIES:
+        return jsonify({"success": False, "error": "Invalid certificate category."}), 400
+
+    tpl_file = request.files.get("template_file")
+    if not tpl_file or not tpl_file.filename:
+        return jsonify({"success": False, "error": "Please select a certificate template file (PNG, JPG, WEBP, or PDF)."}), 400
+    if not _allowed_file(tpl_file.filename, Config.ALLOWED_CERT_TEMPLATE_EXTENSIONS):
+        return jsonify(
+            {"success": False, "error": "Certificate template must be a PNG, JPG, JPEG, WEBP, or PDF file."}
+        ), 400
+
+    orig_name = secure_filename(tpl_file.filename)
+    ext = orig_name.rsplit(".", 1)[1].lower()
+    tpl_name = " ".join((request.form.get("template_name") or "").strip().split())
+    if not tpl_name:
+        tpl_name = os.path.splitext(orig_name)[0][:140] or f"Custom {category.title()} Template"
+    notes = (request.form.get("notes") or "").strip()[:250] or f"Uploaded {ext.upper()} template"
+
+    disk_name = f"{category}_{uuid.uuid4().hex}_{orig_name}"
+    disk_path = os.path.join(Config.CERT_TEMPLATE_UPLOAD_FOLDER, disk_name)
+    tpl_file.save(disk_path)
+
+    try:
+        if ext == "pdf":
+            reader = PdfReader(disk_path)
+            if not reader.pages:
+                raise ValueError("Uploaded PDF has no pages.")
+            p0 = reader.pages[0]
+            page_w = float(p0.mediabox.width)
+            page_h = float(p0.mediabox.height)
+            tpl_type = "pdf"
+        else:
+            with Image.open(disk_path) as raw_im:
+                im = ImageOps.exif_transpose(raw_im)
+                if im.size != raw_im.size or ext == "webp":
+                    norm_path = os.path.splitext(disk_path)[0] + "_norm.png"
+                    im.save(norm_path, format="PNG")
+                    if os.path.exists(disk_path):
+                        os.remove(disk_path)
+                    disk_path = norm_path
+                iw, ih = im.size
+            if iw >= ih:
+                page_w = 841.89
+                page_h = page_w * (float(ih) / float(max(1, iw)))
+            else:
+                page_h = 841.89
+                page_w = page_h * (float(iw) / float(max(1, ih)))
+            tpl_type = "image"
+    except Exception as exc:
+        if os.path.exists(disk_path):
+            try:
+                os.remove(disk_path)
+            except OSError:
+                pass
+        return jsonify({"success": False, "error": f"Invalid template file: {exc}"}), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COALESCE(MAX(version_number), 0) AS max_ver FROM certificate_templates WHERE category = %s",
+                (category,),
+            )
+            next_ver = int(cur.fetchone()["max_ver"]) + 1
+
+            cur.execute(
+                """
+                SELECT template_type, layout_json FROM certificate_templates
+                WHERE category = %s AND is_active = 1
+                ORDER BY id DESC LIMIT 1
+                """,
+                (category,),
+            )
+            prev_row = cur.fetchone()
+            layout_dict = default_cert_layout_dict(category)
+            if prev_row and prev_row["template_type"] in ("image", "pdf"):
+                try:
+                    layout_dict = _sanitize_layout_payload(json.loads(prev_row["layout_json"] or "{}"), category)
+                except (TypeError, ValueError):
+                    pass
+
+            cur.execute("UPDATE certificate_templates SET is_active = 0 WHERE category = %s", (category,))
+            cur.execute(
+                """
+                INSERT INTO certificate_templates (
+                  category, version_number, template_name, template_type,
+                  file_path, original_filename, page_width, page_height,
+                  layout_json, eyis_title_snapshot, is_active, notes
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, %s)
+                """,
+                (
+                    category,
+                    next_ver,
+                    tpl_name[:180],
+                    tpl_type,
+                    disk_path,
+                    orig_name[:255],
+                    round(page_w, 2),
+                    round(page_h, 2),
+                    json.dumps(layout_dict),
+                    ev_title,
+                    notes,
+                ),
+            )
+            new_id = cur.lastrowid
+        conn.commit()
+        return jsonify({"success": True, "template_id": new_id, "version_number": next_ver, "category": category})
+    except Exception as exc:
+        conn.rollback()
+        if os.path.exists(disk_path):
+            try:
+                os.remove(disk_path)
+            except OSError:
+                pass
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/certificate-templates/<int:tpl_id>/layout", methods=["PUT"])
+@admin_required
+def admin_save_cert_template_layout(tpl_id):
+    data = request.get_json(silent=True) or {}
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM certificate_templates WHERE id = %s FOR UPDATE", (tpl_id,))
+            row = cur.fetchone()
+            if not row:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Template version not found."}), 404
+            sanitized = _sanitize_layout_payload(data.get("layout"), row["category"])
+            tpl_name = " ".join((data.get("template_name") or row["template_name"]).strip().split())[:180]
+            if not tpl_name:
+                tpl_name = row["template_name"]
+            cur.execute(
+                """
+                UPDATE certificate_templates
+                SET layout_json = %s, template_name = %s
+                WHERE id = %s
+                """,
+                (json.dumps(sanitized), tpl_name, tpl_id),
+            )
+        conn.commit()
+        return jsonify({"success": True, "layout": sanitized})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/certificate-templates/<int:tpl_id>/revert", methods=["POST"])
+@admin_required
+def admin_revert_cert_template(tpl_id):
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM certificate_templates WHERE id = %s FOR UPDATE", (tpl_id,))
+            row = cur.fetchone()
+            if not row:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Template version not found."}), 404
+            if row["template_type"] in ("image", "pdf") and (not row["file_path"] or not os.path.exists(row["file_path"])):
+                conn.rollback()
+                return jsonify(
+                    {"success": False, "error": "The uploaded file for this older version is no longer on disk."}
+                ), 400
+            cur.execute("UPDATE certificate_templates SET is_active = 0 WHERE category = %s", (row["category"],))
+            cur.execute("UPDATE certificate_templates SET is_active = 1 WHERE id = %s", (tpl_id,))
+        conn.commit()
+        return jsonify(
+            {
+                "success": True,
+                "category": row["category"],
+                "version_number": row["version_number"],
+                "template_name": row["template_name"],
+            }
+        )
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/certificate-templates/revert-all-builtin", methods=["POST"])
+@admin_required
+def admin_revert_all_cert_templates_builtin():
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            for cat in CERT_TEMPLATE_CATEGORIES:
+                cur.execute(
+                    """
+                    SELECT id FROM certificate_templates
+                    WHERE category = %s AND template_type = 'builtin'
+                    ORDER BY version_number ASC, id ASC LIMIT 1
+                    """,
+                    (cat,),
+                )
+                builtin_row = cur.fetchone()
+                if builtin_row:
+                    cur.execute("UPDATE certificate_templates SET is_active = 0 WHERE category = %s", (cat,))
+                    cur.execute("UPDATE certificate_templates SET is_active = 1 WHERE id = %s", (builtin_row["id"],))
+        conn.commit()
+        return jsonify({"success": True})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/certificate-templates/<int:tpl_id>/copy-layout", methods=["POST"])
+@admin_required
+def admin_copy_cert_template_layout(tpl_id):
+    data = request.get_json(silent=True) or {}
+    source_cat = (data.get("source_category") or "").strip().lower()
+    if source_cat not in CERT_TEMPLATE_CATEGORIES:
+        return jsonify({"success": False, "error": "Invalid source category."}), 400
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM certificate_templates WHERE id = %s FOR UPDATE", (tpl_id,))
+            target = cur.fetchone()
+            if not target:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Target template not found."}), 404
+            cur.execute(
+                """
+                SELECT layout_json FROM certificate_templates
+                WHERE category = %s AND is_active = 1
+                ORDER BY id DESC LIMIT 1
+                """,
+                (source_cat,),
+            )
+            src = cur.fetchone()
+            if not src:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Source template not found."}), 404
+            sanitized = _sanitize_layout_payload(json.loads(src["layout_json"] or "{}"), target["category"])
+            cur.execute(
+                "UPDATE certificate_templates SET layout_json = %s WHERE id = %s",
+                (json.dumps(sanitized), tpl_id),
+            )
+        conn.commit()
+        return jsonify({"success": True, "layout": sanitized})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
         conn.close()
 
 

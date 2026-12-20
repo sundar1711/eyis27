@@ -120,3 +120,21 @@ CREATE TABLE IF NOT EXISTS `general_feedback` (
   CONSTRAINT `fk_gfb_team` FOREIGN KEY (`team_id`)
     REFERENCES `teams`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `certificate_templates` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `category` VARCHAR(24) NOT NULL,
+  `version_number` INT NOT NULL DEFAULT 1,
+  `template_name` VARCHAR(180) NOT NULL,
+  `template_type` VARCHAR(24) NOT NULL DEFAULT 'builtin',
+  `file_path` VARCHAR(500) NULL,
+  `original_filename` VARCHAR(255) NULL,
+  `page_width` DOUBLE NOT NULL DEFAULT 841.89,
+  `page_height` DOUBLE NOT NULL DEFAULT 595.27,
+  `layout_json` TEXT NOT NULL,
+  `eyis_title_snapshot` VARCHAR(150) NOT NULL DEFAULT '',
+  `is_active` TINYINT(1) NOT NULL DEFAULT 0,
+  `notes` VARCHAR(255) NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY `idx_cert_tpl_cat_active` (`category`, `is_active`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

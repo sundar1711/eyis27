@@ -1439,4 +1439,241 @@
       btn.disabled = false;
     }
   };
+
+  // ---------------- Competition Title, Overall Winners, Team Login & Shutdown ----------------
+  window.saveEventTitle = async function (btn) {
+    const inp = document.getElementById("settingEventTitle");
+    if (!inp) return;
+    const title = inp.value.trim();
+    if (!title || title.length < 2) {
+      showAdminToast("Please enter a valid Competition Title (at least 2 characters).", true);
+      return;
+    }
+    const orig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Saving...";
+    }
+    try {
+      const resp = await fetch("/admin/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event_title: title }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to update competition title.", true);
+        return;
+      }
+      showAdminToast(`Competition Title updated to "${title}"! Reloading...`, false);
+      setTimeout(() => window.location.reload(), 650);
+    } catch (_) {
+      showAdminToast("Network error while saving competition title.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+  };
+
+  window.syncOverallSelects = function (changedEl) {
+    if (!changedEl) return;
+    if (changedEl.classList.contains("overall-winner-sync")) {
+      document.querySelectorAll(".overall-winner-sync").forEach((el) => {
+        if (el !== changedEl) el.value = changedEl.value;
+      });
+    } else if (changedEl.classList.contains("overall-runner-sync")) {
+      document.querySelectorAll(".overall-runner-sync").forEach((el) => {
+        if (el !== changedEl) el.value = changedEl.value;
+      });
+    }
+  };
+
+  function getSelectedOverallIds() {
+    const wEl = document.getElementById("ctrlOverallWinnerSelect") || document.getElementById("certOverallWinnerSelect");
+    const rEl = document.getElementById("ctrlOverallRunnerSelect") || document.getElementById("certOverallRunnerSelect");
+    return {
+      winnerId: wEl ? wEl.value : "",
+      runnerId: rEl ? rEl.value : "",
+      winnerText: wEl && wEl.selectedIndex >= 0 && wEl.value ? wEl.options[wEl.selectedIndex].textContent.trim() : "None selected",
+      runnerText: rEl && rEl.selectedIndex >= 0 && rEl.value ? rEl.options[rEl.selectedIndex].textContent.trim() : "None selected",
+    };
+  }
+
+  window.saveOverallWinners = async function () {
+    const { winnerId, runnerId } = getSelectedOverallIds();
+    if (winnerId && runnerId && winnerId === runnerId) {
+      showAdminToast("Overall Championship Winner and Overall Runner-Up cannot be the same Lot Number.", true);
+      return false;
+    }
+    try {
+      const resp = await fetch("/admin/api/overall-winners", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          overall_winner_team_id: winnerId,
+          overall_runner_team_id: runnerId,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to save overall winners.", true);
+        return false;
+      }
+      showAdminToast("Overall Championship Winner selection saved.", false);
+      return true;
+    } catch (_) {
+      showAdminToast("Network error while saving overall winners.", true);
+      return false;
+    }
+  };
+
+  window.toggleTeamLogin = async function (btn) {
+    const curDisabled = btn.dataset.disabled === "true";
+    const nextDisabled = !curDisabled;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Updating...";
+    try {
+      const resp = await fetch("/admin/api/team-login-toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ disabled: nextDisabled }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Could not update Team Login setting.", true);
+        btn.textContent = orig;
+        return;
+      }
+      const isDisabled = !!data.team_login_disabled;
+      btn.dataset.disabled = isDisabled ? "true" : "false";
+      btn.className = "btn " + (isDisabled ? "btn-success" : "btn-danger");
+      btn.textContent = isDisabled ? "Enable Team Login" : "Disable Team Login";
+
+      const badge = document.getElementById("teamLoginStatusBadge");
+      if (badge) {
+        badge.textContent = isDisabled ? "Team Login: DISABLED" : "Team Login: ENABLED";
+        badge.className = "event-badge " + (isDisabled ? "badge-danger" : "badge-success");
+      }
+      showAdminToast(
+        isDisabled ? "Team Login is now DISABLED." : "Team Login is now ENABLED.",
+        false
+      );
+    } catch (_) {
+      showAdminToast("Network error while toggling Team Login.", true);
+      btn.textContent = orig;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  window.openShutdownStep1 = function () {
+    const { winnerId, runnerId, winnerText, runnerText } = getSelectedOverallIds();
+    if (winnerId && runnerId && winnerId === runnerId) {
+      showAdminToast("Overall Winner and Runner-Up cannot be the same Lot Number. Please fix before shutting down.", true);
+      return;
+    }
+    const titleInp = document.getElementById("settingEventTitle");
+    const curTitle = titleInp ? titleInp.value.trim() : "EYIS";
+    const summaryBox = document.getElementById("shutdownSummaryBox");
+    if (summaryBox) {
+      summaryBox.innerHTML = `
+        <div><strong>Competition:</strong> ${escapeHtmlText(curTitle)}</div>
+        <div><strong>Overall Winner:</strong> ${escapeHtmlText(winnerText)}</div>
+        <div><strong>Overall Runner-Up:</strong> ${escapeHtmlText(runnerText)}</div>
+        <div style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 4px;">
+          Note: Make sure all event winners and Overall Winner by Lot Number are saved before confirming.
+        </div>
+      `;
+    }
+    const chk = document.getElementById("shutdownDisableLoginChk");
+    const loginBtn = document.getElementById("toggleTeamLoginBtn");
+    if (chk && loginBtn) {
+      chk.checked = loginBtn.dataset.disabled === "true";
+    }
+    document.getElementById("shutdownStep1Modal").classList.add("open");
+  };
+
+  window.proceedToShutdownStep2 = function () {
+    closeModal("shutdownStep1Modal");
+    document.getElementById("confirmShutdownPhrase").value = "";
+    document.getElementById("shutdownErrorBox").style.display = "none";
+    document.getElementById("shutdownStep2Modal").classList.add("open");
+  };
+
+  window.executeShutdownSymposium = async function () {
+    const phrase = document.getElementById("confirmShutdownPhrase").value.trim().toUpperCase();
+    const errBox = document.getElementById("shutdownErrorBox");
+    const btn = document.getElementById("executeShutdownBtn");
+    if (phrase !== "SHUTDOWN") {
+      errBox.textContent = "Please type SHUTDOWN exactly to confirm ending the competition.";
+      errBox.style.display = "block";
+      return;
+    }
+    errBox.style.display = "none";
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Shutting down...";
+
+    const { winnerId, runnerId } = getSelectedOverallIds();
+    const disableLoginChk = document.getElementById("shutdownDisableLoginChk");
+    try {
+      const resp = await fetch("/admin/api/symposium/shutdown", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          confirm_phrase: phrase,
+          overall_winner_team_id: winnerId,
+          overall_runner_team_id: runnerId,
+          disable_team_login: disableLoginChk ? disableLoginChk.checked : false,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        errBox.textContent = data.error || "Shutdown failed.";
+        errBox.style.display = "block";
+        return;
+      }
+      closeModal("shutdownStep2Modal");
+      showAdminToast("Competition shut down! Celebration Home Page is now live. Reloading...", false);
+      setTimeout(() => window.location.reload(), 700);
+    } catch (_) {
+      errBox.textContent = "Network error while shutting down.";
+      errBox.style.display = "block";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  };
+
+  window.reopenSymposium = async function (btn) {
+    if (!confirm("Return the portal back to Normal Mode? This will restore the regular landing page, re-open registrations, and re-enable Team Login.")) {
+      return;
+    }
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Restoring...";
+    try {
+      const resp = await fetch("/admin/api/symposium/reopen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enable_team_login: true }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Could not restore normal mode.", true);
+        btn.disabled = false;
+        btn.textContent = orig;
+        return;
+      }
+      showAdminToast("Returned to Normal Mode! Reloading...", false);
+      setTimeout(() => window.location.reload(), 650);
+    } catch (_) {
+      showAdminToast("Network error while restoring normal mode.", true);
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  };
 })();

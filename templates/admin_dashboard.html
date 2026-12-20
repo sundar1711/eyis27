@@ -1,15 +1,21 @@
 {% extends "base.html" %}
 
-{% block title %}Admin Panel — EYIS-2k'27 | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
+{% block title %}Admin Panel — {{ event_title }} | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
 
 {% block sub_topbar %}
 <div class="team-topbar">
   <div class="team-topbar-inner">
     <div class="team-identity">
       <span class="lot-pill">Admin Panel</span>
-      <span style="font-size: 0.92rem;" class="text-primary">EYIS-2k'27 — Department of Information Technology</span>
+      <span style="font-size: 0.92rem;" class="text-primary">{{ event_title }} — Department of Information Technology</span>
+      {% if eyis_ended %}
+        <span class="event-badge badge-warning">Competition Ended (Celebration Mode)</span>
+      {% else %}
+        <span class="event-badge badge-success">Live Mode</span>
+      {% endif %}
     </div>
-    <div style="display: flex; gap: 10px;">
+    <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+      <a href="{{ url_for('admin_certificate_templates') }}" class="btn btn-primary btn-sm">Certificate Templates</a>
       <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">Public Home</a>
       <a href="{{ url_for('admin_logout') }}" class="btn btn-danger btn-sm">Logout</a>
     </div>
@@ -63,6 +69,9 @@
     <button type="button" class="tab-btn" data-tab="tab-reports">Staff B&amp;W PDF Reports</button>
     <button type="button" class="tab-btn" data-tab="tab-certificates">Certificates &amp; Mail</button>
     <button type="button" class="tab-btn" data-tab="tab-feedback">Feedback &amp; Permission ({{ stats.feedback_count }})</button>
+    <button type="button" class="tab-btn" data-tab="tab-control">
+      Competition Control &amp; Shutdown{% if eyis_ended %} (ENDED){% endif %}
+    </button>
   </div>
 
   <!-- TAB 0: VERIFICATION DESK -->
@@ -879,6 +888,20 @@
 
   <!-- TAB 5: CERTIFICATES, WINNERS & MAIL MODULE -->
   <section id="tab-certificates" class="tab-panel">
+    <div class="card" style="margin-bottom: 20px; border-color: var(--border-strong);">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
+        <div>
+          <h3 class="card-title" style="margin: 0;">Custom Certificate Templates (1st, 2nd, 3rd &amp; Participation)</h3>
+          <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
+            Upload separate certificate templates for 1st, 2nd, 3rd &amp; Participation, visually position participant names &amp; the latest <strong>{{ event_title }}</strong> title, and manage template history / revert to old formats.
+          </p>
+        </div>
+        <a href="{{ url_for('admin_certificate_templates') }}" class="btn btn-primary">
+          Open Certificate Templates Page &rarr;
+        </a>
+      </div>
+    </div>
+
     <div class="card" style="margin-bottom: 20px;">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
         <div>
@@ -951,6 +974,45 @@
           <button type="button" class="btn btn-primary" onclick="openPublishStep1()">Publish &amp; Email Certificates + Receipts</button>
         </div>
       </div>
+
+      {% if teams %}
+      <hr style="border: none; border-top: 1px solid var(--border-subtle); margin: 22px 0;" />
+      <div class="sub-panel-box" style="padding: 16px;">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px;">
+          <div>
+            <h4 style="margin: 0; font-size: 1.04rem;" class="text-strong">Overall Championship Winners (By Lot Number)</h4>
+            <p style="margin: 4px 0 0; font-size: 0.84rem; color: var(--text-secondary);">
+              Choose the Overall Winner (and optional Overall Runner-Up) by Lot Number after entering all event winners. Displayed at the top of the Home Page only after clicking <strong>Shutdown {{ event_title }}</strong>.
+            </p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="saveOverallWinners('cert')">Save Overall Winners</button>
+        </div>
+        <div class="form-grid" style="margin-top: 10px;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="certOverallWinnerSelect">Overall Championship Winner (Lot No.)</label>
+            <select id="certOverallWinnerSelect" class="form-control overall-winner-sync" onchange="syncOverallSelects(this)">
+              <option value="">-- Select Overall Winner Lot --</option>
+              {% for t in teams %}
+                <option value="{{ t.id }}" {% if settings.get('overall_winner_team_id') == (t.id|string) %}selected{% endif %}>
+                  Lot #{{ t.lot_number }} — {{ t.college_name }} ({{ t.department_name }})
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="certOverallRunnerSelect">Overall Runner-Up (Optional Lot No.)</label>
+            <select id="certOverallRunnerSelect" class="form-control overall-runner-sync" onchange="syncOverallSelects(this)">
+              <option value="">-- None Selected --</option>
+              {% for t in teams %}
+                <option value="{{ t.id }}" {% if settings.get('overall_runner_team_id') == (t.id|string) %}selected{% endif %}>
+                  Lot #{{ t.lot_number }} — {{ t.college_name }} ({{ t.department_name }})
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+      </div>
+      {% endif %}
       {% if teams %}
       <p style="margin: 10px 0 0; font-size: 0.83rem; color: var(--text-secondary);">
         Note: Downloaded ZIPs automatically save your current winner selections and include <strong>1st, 2nd &amp; 3rd Place Merit Certificates</strong> (<code>_Winner_1/2/3.pdf</code>) for winners, and <strong>Participation Certificates</strong> (<code>_Participation.pdf</code>) only for non-winning participants.
@@ -985,7 +1047,7 @@
         </div>
         <div class="form-group">
           <label class="form-label">Sender Display Name</label>
-          <input type="text" id="smtpFromName" class="form-control" value="{{ settings.get('smtp_from_name', '') }}" placeholder="EYIS-2k'27 - Department of Information Technology, VHNSN College" />
+          <input type="text" id="smtpFromName" class="form-control" value="{{ settings.get('smtp_from_name', '') }}" placeholder="{{ event_title }} - Department of Information Technology, VHNSN College" />
         </div>
       </div>
 
@@ -1412,6 +1474,186 @@ function doPost(e) {
       </div>
     </div>
   </section>
+
+  <!-- TAB 7: COMPETITION CONTROL, TITLE, OVERALL WINNERS & SHUTDOWN -->
+  <section id="tab-control" class="tab-panel">
+    <!-- Edit Symposium Name for Future Competitions -->
+    <div class="card" style="margin-bottom: 20px;">
+      <h3 class="card-title">1. Edit Competition Title (For Future EYIS Editions)</h3>
+      <p style="margin: -6px 0 14px; font-size: 0.88rem; color: var(--text-secondary);">
+        Update the competition title (e.g., <code>EYIS-2k'27</code> &rarr; <code>EYIS-2k'28</code>). This updates the home page, registration, login, emails, PDF reports, and generated certificates dynamically.
+      </p>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+        <input
+          type="text"
+          id="settingEventTitle"
+          class="form-control"
+          style="flex: 1 1 280px; max-width: 420px; font-weight: 700;"
+          value="{{ event_title }}"
+          maxlength="80"
+          placeholder="e.g., EYIS-2k'27"
+        />
+        <button type="button" class="btn btn-primary" onclick="saveEventTitle(this)">
+          Save Competition Title
+        </button>
+      </div>
+    </div>
+
+    <!-- Team Login Toggle -->
+    <div class="card" style="margin-bottom: 20px;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
+        <div>
+          <h3 class="card-title" style="margin: 0 0 6px;">2. Team Login Access Control</h3>
+          <p style="margin: 0; font-size: 0.88rem; color: var(--text-secondary);">
+            Disable or enable Team Login (<code>/login</code> and Team Dashboard). When disabled, teams cannot log in or view the team dashboard until re-enabled.
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
+          <span
+            id="teamLoginStatusBadge"
+            class="event-badge {{ 'badge-danger' if team_login_disabled else 'badge-success' }}"
+          >
+            {{ 'Team Login: DISABLED' if team_login_disabled else 'Team Login: ENABLED' }}
+          </span>
+          <button
+            type="button"
+            id="toggleTeamLoginBtn"
+            class="btn {{ 'btn-success' if team_login_disabled else 'btn-danger' }}"
+            data-disabled="{{ 'true' if team_login_disabled else 'false' }}"
+            onclick="toggleTeamLogin(this)"
+          >
+            {{ 'Enable Team Login' if team_login_disabled else 'Disable Team Login' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Overall Winners Selection -->
+    <div class="card" style="margin-bottom: 20px;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
+        <div>
+          <h3 class="card-title" style="margin: 0 0 4px;">3. Overall Championship Winners (By Lot Number)</h3>
+          <p style="margin: 0; font-size: 0.86rem; color: var(--text-secondary);">
+            Select the Overall Winner after entering all event winners ({{ stats.events_with_winners_count }} of {{ events|length }} events currently have winners). Shown at the top of the Home Page <strong>only after clicking Shutdown</strong>.
+          </p>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="saveOverallWinners('control')">
+          Save Overall Winners
+        </button>
+      </div>
+      {% if teams %}
+      <div class="form-grid">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="ctrlOverallWinnerSelect">Overall Championship Winner (Lot Number) *</label>
+          <select id="ctrlOverallWinnerSelect" class="form-control overall-winner-sync" onchange="syncOverallSelects(this)">
+            <option value="">-- Select Overall Winner Lot --</option>
+            {% for t in teams %}
+              <option value="{{ t.id }}" {% if settings.get('overall_winner_team_id') == (t.id|string) %}selected{% endif %}>
+                Lot #{{ t.lot_number }} — {{ t.college_name }} ({{ t.department_name }})
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="ctrlOverallRunnerSelect">Overall Runner-Up (Optional Lot Number)</label>
+          <select id="ctrlOverallRunnerSelect" class="form-control overall-runner-sync" onchange="syncOverallSelects(this)">
+            <option value="">-- None Selected --</option>
+            {% for t in teams %}
+              <option value="{{ t.id }}" {% if settings.get('overall_runner_team_id') == (t.id|string) %}selected{% endif %}>
+                Lot #{{ t.lot_number }} — {{ t.college_name }} ({{ t.department_name }})
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      {% else %}
+      <div class="alert alert-info" style="margin: 0;">No approved teams available yet to assign Overall Winner.</div>
+      {% endif %}
+    </div>
+
+    <!-- Shutdown / Return to Normal Mode -->
+    <div class="card" style="border-color: {{ 'rgba(34, 197, 94, 0.5)' if eyis_ended else 'rgba(239, 68, 68, 0.5)' }};">
+      {% if eyis_ended %}
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
+        <div>
+          <span class="event-badge badge-warning" style="margin-bottom: 8px;">Ended / Celebration Mode Active</span>
+          <h3 class="card-title" style="margin: 0 0 6px;">{{ event_title }} Has Been Shut Down</h3>
+          <p style="margin: 0; font-size: 0.9rem; color: var(--text-secondary);">
+            The public Home Page is currently displaying the colorful celebration page with <strong>{{ event_title }} Ended</strong>, the <strong>Overall Championship Winner</strong>, and all <strong>Event Winners</strong>. Registrations are closed.
+            {% if settings.get('eyis_ended_at') %}<br />Ended at: <strong>{{ settings.get('eyis_ended_at') }}</strong>{% endif %}
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+          <a href="{{ url_for('index') }}" target="_blank" class="btn btn-secondary">View Celebration Home Page</a>
+          <button type="button" class="btn btn-success" onclick="reopenSymposium(this)">
+            Return Back to Normal Mode
+          </button>
+        </div>
+      </div>
+      {% else %}
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
+        <div>
+          <span class="event-badge badge-danger" style="margin-bottom: 8px;">End-of-Event Action (Double Verified)</span>
+          <h3 class="card-title" style="margin: 0 0 6px;">Shutdown {{ event_title }} (End Competition for This Year)</h3>
+          <p style="margin: 0; font-size: 0.9rem; color: var(--text-secondary);">
+            Clicking Shutdown will close registrations, end {{ event_title }}, and transform the Public Home Page into a colorful celebration page showcasing the <strong>Overall Winner</strong> (with College/Dept &amp; Lot No.) and all <strong>Event-Wise Winners</strong>. You can return to normal mode anytime.
+          </p>
+        </div>
+        <button type="button" class="btn btn-danger btn-lg" onclick="openShutdownStep1()">
+          Shutdown {{ event_title }}
+        </button>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<!-- Shutdown Step 1 Modal (Double Verification 1/2) -->
+<div class="modal-backdrop" id="shutdownStep1Modal">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title">Verification 1 of 2: End {{ event_title }}</h3>
+      <button type="button" class="modal-close" onclick="closeModal('shutdownStep1Modal')">&times;</button>
+    </div>
+    <div class="alert alert-warning">
+      <strong>Please review before shutting down {{ event_title }}:</strong>
+    </div>
+    <div id="shutdownSummaryBox" class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 0.92rem; display: grid; gap: 6px;"></div>
+    <label class="notice-agree-box" for="shutdownDisableLoginChk" style="margin-top: 8px;">
+      <input type="checkbox" id="shutdownDisableLoginChk" class="notice-agree-checkbox" />
+      <span style="font-size: 0.9rem; font-weight: 600; color: var(--text-primary);">
+        Also disable Team Login when shutting down {{ event_title }}
+      </span>
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('shutdownStep1Modal')">Cancel</button>
+      <button type="button" class="btn btn-danger" onclick="proceedToShutdownStep2()">Continue to Final Verification &rarr;</button>
+    </div>
+  </div>
+</div>
+
+<!-- Shutdown Step 2 Modal (Double Verification 2/2) -->
+<div class="modal-backdrop" id="shutdownStep2Modal">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title">Verification 2 of 2: Confirm Shutdown</h3>
+      <button type="button" class="modal-close" onclick="closeModal('shutdownStep2Modal')">&times;</button>
+    </div>
+    <div class="alert alert-error">
+      <strong>Final Check:</strong> The Home Page will switch to the colorful <strong>{{ event_title }} Ended &amp; Winners Celebration</strong> view and team registrations will close.
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="confirmShutdownPhrase">Type <code>SHUTDOWN</code> below to confirm:</label>
+      <input type="text" id="confirmShutdownPhrase" class="form-control" placeholder="SHUTDOWN" autocomplete="off" />
+    </div>
+    <div id="shutdownErrorBox" class="alert alert-error" style="display: none;"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('shutdownStep2Modal')">Cancel</button>
+      <button type="button" class="btn btn-danger" id="executeShutdownBtn" onclick="executeShutdownSymposium()">
+        Confirm &amp; Shutdown {{ event_title }}
+      </button>
+    </div>
+  </div>
 </div>
 
 <!-- Edit All Event Rules Modal -->

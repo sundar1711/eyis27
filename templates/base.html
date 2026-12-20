@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{% block title %}EYIS-2k'27 — Department Of Information Technology | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}</title>
+  <title>{% block title %}{{ event_title }} — Department Of Information Technology | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/eyis_favicon.png') }}" />
   <link rel="shortcut icon" type="image/png" href="{{ url_for('static', filename='images/eyis_favicon.png') }}" />
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='images/eyis_favicon.png') }}" />
@@ -58,7 +58,7 @@
     </div>
     <div class="header-grid">
       <div class="logo-box logo-box-col">
-        <a href="{{ url_for('index') }}" title="EYIS-2k'27 Home">
+        <a href="{{ url_for('index') }}" title="{{ event_title }} Home">
           <img
             src="{{ url_for('static', filename='images/college_logo.png') }}"
             alt="Virudhunagar Hindu Nadars' Senthikumara Nadar College Logo"
@@ -92,11 +92,11 @@
   {% block eyis_brand_bar %}
   <div class="eyis-brand-bar">
     <div class="eyis-brand-bar-inner">
-      <a href="{{ url_for('index') }}" class="eyis-brand-pill" title="EYIS-2k'27 Home">
+      <a href="{{ url_for('index') }}" class="eyis-brand-pill" title="{{ event_title }} Home">
         <span class="eyis-inline-logo-wrap eyis-inline-eyis-wrap">
           <img
             src="{{ url_for('static', filename='images/eyis_logo.png') }}"
-            alt="EYIS-2k'27 Logo"
+            alt="{{ event_title }} Logo"
             class="eyis-inline-logo"
           />
         </span>
@@ -127,13 +127,15 @@
 
   <footer class="site-footer">
     <div class="container">
-      <span>EYIS-2k'27 — State Level Inter-Collegiate Meet | Department Of Information Technology, Virudhunagar Hindu Nadars&rsquo; Senthikumara Nadar College (Autonomous), Virudhunagar – 626001</span>
+      <span>{{ event_title }} — State Level Inter-Collegiate Meet | Department Of Information Technology, Virudhunagar Hindu Nadars&rsquo; Senthikumara Nadar College (Autonomous), Virudhunagar – 626001</span>
       &nbsp;|&nbsp;
       <a href="{{ url_for('index') }}">Home</a>
       &nbsp;&middot;&nbsp;
       <a href="{{ url_for('public_feedback_page') }}">Feedback</a>
+      {% if not team_login_disabled %}
       &nbsp;&middot;&nbsp;
       <a href="{{ url_for('team_login') }}">Team Login</a>
+      {% endif %}
       &nbsp;&middot;&nbsp;
       <a href="{{ url_for('admin_login') }}">Admin Panel</a>
     </div>

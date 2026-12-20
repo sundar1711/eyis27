@@ -1,6 +1,119 @@
+import json
 import pymysql
 from pymysql.cursors import DictCursor
 from config import Config
+
+CERT_TEMPLATE_CATEGORIES = ("first", "second", "third", "participation")
+
+
+def default_cert_layout_dict(category="participation"):
+    """Default percentage-based field layout for uploaded certificate templates."""
+    return {
+        "eyis_title": {
+            "label": "Latest EYIS Title",
+            "enabled": True,
+            "x_pct": 50.0,
+            "y_pct": 31.0,
+            "font_size": 24,
+            "font_family": "Times-BoldItalic",
+            "color": "#B91C1C",
+            "align": "center",
+            "max_width_pct": 60.0,
+            "prefix": "",
+            "suffix": "",
+        },
+        "participant_name": {
+            "label": "Participant Name",
+            "enabled": True,
+            "x_pct": 50.0,
+            "y_pct": 47.0,
+            "font_size": 26,
+            "font_family": "Times-Bold",
+            "color": "#0B4C8C",
+            "align": "center",
+            "max_width_pct": 72.0,
+            "prefix": "",
+            "suffix": "",
+        },
+        "college_and_dept": {
+            "label": "Department & College",
+            "enabled": True,
+            "x_pct": 50.0,
+            "y_pct": 55.0,
+            "font_size": 15,
+            "font_family": "Times-Bold",
+            "color": "#162447",
+            "align": "center",
+            "max_width_pct": 78.0,
+            "prefix": "",
+            "suffix": "",
+        },
+        "college_name": {
+            "label": "College Name Only",
+            "enabled": False,
+            "x_pct": 50.0,
+            "y_pct": 59.0,
+            "font_size": 15,
+            "font_family": "Times-Bold",
+            "color": "#162447",
+            "align": "center",
+            "max_width_pct": 76.0,
+            "prefix": "",
+            "suffix": "",
+        },
+        "department_name": {
+            "label": "Department Name Only",
+            "enabled": False,
+            "x_pct": 50.0,
+            "y_pct": 63.0,
+            "font_size": 14,
+            "font_family": "Times-Italic",
+            "color": "#162447",
+            "align": "center",
+            "max_width_pct": 70.0,
+            "prefix": "",
+            "suffix": "",
+        },
+        "event_name": {
+            "label": "Event Name",
+            "enabled": True,
+            "x_pct": 50.0,
+            "y_pct": 63.0,
+            "font_size": 18,
+            "font_family": "Times-Bold",
+            "color": "#0B4C8C",
+            "align": "center",
+            "max_width_pct": 72.0,
+            "prefix": "",
+            "suffix": "",
+        },
+        "prize_label": {
+            "label": "Place / Award Label",
+            "enabled": category in ("first", "second", "third"),
+            "x_pct": 50.0,
+            "y_pct": 70.0,
+            "font_size": 17,
+            "font_family": "Times-Bold",
+            "color": "#B91C1C",
+            "align": "center",
+            "max_width_pct": 60.0,
+            "prefix": "",
+            "suffix": "",
+        },
+        "event_date": {
+            "label": "Symposium Date",
+            "enabled": True,
+            "x_pct": 50.0,
+            "y_pct": 76.5,
+            "font_size": 14,
+            "font_family": "Times-Bold",
+            "color": "#162447",
+            "align": "center",
+            "max_width_pct": 50.0,
+            "prefix": "",
+            "suffix": "",
+        },
+    }
 
 DEFAULT_COLLEGES = [
     "Kaleeshwari College, Sivakasi",
@@ -200,6 +313,12 @@ DEFAULT_SETTINGS = {
     "smtp_from_name": "",
     "smtp_use_tls": "true",
     "feedback_enabled": "false",
+    "event_title": "EYIS-2k'27",
+    "eyis_ended": "false",
+    "eyis_ended_at": "",
+    "overall_winner_team_id": "",
+    "overall_runner_team_id": "",
+    "team_login_disabled": "false",
 }
 
 
@@ -446,6 +565,51 @@ def ensure_database_and_tables():
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """
             )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS `certificate_templates` (
+                  `id` INT AUTO_INCREMENT PRIMARY KEY,
+                  `category` VARCHAR(24) NOT NULL,
+                  `version_number` INT NOT NULL DEFAULT 1,
+                  `template_name` VARCHAR(180) NOT NULL,
+                  `template_type` VARCHAR(24) NOT NULL DEFAULT 'builtin',
+                  `file_path` VARCHAR(500) NULL,
+                  `original_filename` VARCHAR(255) NULL,
+                  `page_width` DOUBLE NOT NULL DEFAULT 841.89,
+                  `page_height` DOUBLE NOT NULL DEFAULT 595.27,
+                  `layout_json` TEXT NOT NULL,
+                  `eyis_title_snapshot` VARCHAR(150) NOT NULL DEFAULT '',
+                  `is_active` TINYINT(1) NOT NULL DEFAULT 0,
+                  `notes` VARCHAR(255) NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  KEY `idx_cert_tpl_cat_active` (`category`, `is_active`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """
+            )
+
+            # Seed built-in certificate template v1 per category if missing
+            for cat in CERT_TEMPLATE_CATEGORIES:
+                cur.execute(
+                    "SELECT COUNT(*) AS cnt FROM certificate_templates WHERE category = %s",
+                    (cat,),
+                )
+                if cur.fetchone()["cnt"] == 0:
+                    cur.execute(
+                        """
+                        INSERT INTO certificate_templates (
+                          category, version_number, template_name, template_type,
+                          file_path, original_filename, page_width, page_height,
+                          layout_json, eyis_title_snapshot, is_active, notes
+                        ) VALUES (%s, 1, %s, 'builtin', NULL, NULL, 841.89, 595.27, %s, %s, 1, %s)
+                        """,
+                        (
+                            cat,
+                            "Default Built-in EYIS Design",
+                            json.dumps(default_cert_layout_dict(cat)),
+                            DEFAULT_SETTINGS["event_title"],
+                            "Initial built-in certificate layout",
+                        ),
+                    )
 
             # Seed colleges if empty
             cur.execute("SELECT COUNT(*) AS cnt FROM colleges")

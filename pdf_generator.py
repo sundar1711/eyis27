@@ -1,6 +1,8 @@
 import io
+import json
 import os
 import re
+from pypdf import PdfReader, PdfWriter
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
@@ -109,11 +111,12 @@ def _esc(val):
     )
 
 
-def generate_staff_event_report_pdf(events_with_rows):
+def generate_staff_event_report_pdf(events_with_rows, event_title="EYIS-2k'27"):
     """
     Generates a pure Black & White, print-aligned PDF report for staff coordinators.
     events_with_rows: list of dicts {event: {...}, rows: [{lot_number, participant_name, college_name, department_name}]}
     """
+    ev_title = (event_title or "EYIS-2k'27").strip()
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -122,7 +125,7 @@ def generate_staff_event_report_pdf(events_with_rows):
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS-2k'27 Event Attendance Report",
+        title=f"{ev_title} Event Attendance Report",
     )
     st = _bw_styles()
     story = []
@@ -136,7 +139,7 @@ def generate_staff_event_report_pdf(events_with_rows):
 
         story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
         story.append(Paragraph("Department Of Information Technology", st["dept"]))
-        story.append(Paragraph("EYIS-2k'27 — STATE LEVEL INTER-COLLEGIATE MEET | EVENT PARTICIPANTS &amp; SIGNATURE SHEET", st["sub"]))
+        story.append(Paragraph(f"{_esc(ev_title)} — STATE LEVEL INTER-COLLEGIATE MEET | EVENT PARTICIPANTS &amp; SIGNATURE SHEET", st["sub"]))
         story.append(Spacer(1, 10))
 
         coord_display = (ev.get("coordinator_name") or "").strip()
@@ -300,12 +303,13 @@ def _hollow_checkbox(size=13):
     return d
 
 
-def generate_team_verification_pdf(teams_data):
+def generate_team_verification_pdf(teams_data, event_title="EYIS-2k'27"):
     """
     Generates pure Black & White verification sheet(s) for team leaders
     containing Lot No., College, Department, Event Participants, and verification tick boxes.
     teams_data: list of team dicts, each containing 'events': [{event_name, participants: [str]}]
     """
+    ev_title = (event_title or "EYIS-2k'27").strip()
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -314,7 +318,7 @@ def generate_team_verification_pdf(teams_data):
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS-2k'27 Team Verification Sheet",
+        title=f"{ev_title} Team Verification Sheet",
     )
     st = _bw_styles()
     story = []
@@ -325,7 +329,7 @@ def generate_team_verification_pdf(teams_data):
 
         story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
         story.append(Paragraph("Department Of Information Technology", st["dept"]))
-        story.append(Paragraph("EYIS-2k'27 — STATE LEVEL INTER-COLLEGIATE MEET | TEAM VERIFICATION SHEET", st["sub"]))
+        story.append(Paragraph(f"{_esc(ev_title)} — STATE LEVEL INTER-COLLEGIATE MEET | TEAM VERIFICATION SHEET", st["sub"]))
         story.append(Spacer(1, 10))
 
         info_rows = [
@@ -454,11 +458,12 @@ def generate_team_verification_pdf(teams_data):
     return buffer
 
 
-def generate_winners_list_pdf(events_with_winners):
+def generate_winners_list_pdf(events_with_winners, event_title="EYIS-2k'27"):
     """
     Generates an event-wise Winners List PDF containing Place, Lot No., Participant Name(s),
     College Name, and Department Name.
     """
+    ev_title = (event_title or "EYIS-2k'27").strip()
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -467,14 +472,14 @@ def generate_winners_list_pdf(events_with_winners):
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS-2k'27 Event-Wise Winners List",
+        title=f"{ev_title} Event-Wise Winners List",
     )
     st = _bw_styles()
     story = []
 
     story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
     story.append(Paragraph("Department Of Information Technology", st["dept"]))
-    story.append(Paragraph("EYIS-2k'27 — STATE LEVEL INTER-COLLEGIATE MEET | EVENT-WISE WINNERS LIST", st["sub"]))
+    story.append(Paragraph(f"{_esc(ev_title)} — STATE LEVEL INTER-COLLEGIATE MEET | EVENT-WISE WINNERS LIST", st["sub"]))
     story.append(Spacer(1, 12))
 
     rank_labels = {1: "1st Place", 2: "2nd Place", 3: "3rd Place"}
@@ -544,11 +549,12 @@ def generate_winners_list_pdf(events_with_winners):
     return buffer
 
 
-def generate_team_participations_pdf(teams_with_participations):
+def generate_team_participations_pdf(teams_with_participations, event_title="EYIS-2k'27"):
     """
     Generates a separate Team-Wise Participations List PDF (non-winning participants eligible for
     Participation Certificates), grouped by Team / Lot Number.
     """
+    ev_title = (event_title or "EYIS-2k'27").strip()
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -557,14 +563,14 @@ def generate_team_participations_pdf(teams_with_participations):
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS-2k'27 Team-Wise Participations List",
+        title=f"{ev_title} Team-Wise Participations List",
     )
     st = _bw_styles()
     story = []
 
     story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
     story.append(Paragraph("Department Of Information Technology", st["dept"]))
-    story.append(Paragraph("EYIS-2k'27 — STATE LEVEL INTER-COLLEGIATE MEET | TEAM-WISE PARTICIPATIONS LIST", st["sub"]))
+    story.append(Paragraph(f"{_esc(ev_title)} — STATE LEVEL INTER-COLLEGIATE MEET | TEAM-WISE PARTICIPATIONS LIST", st["sub"]))
     story.append(Spacer(1, 12))
 
     if not teams_with_participations:
@@ -661,12 +667,14 @@ def generate_detailed_feedback_pdf(
     feedback_avg=None,
     general_feedback_list=None,
     general_avg=None,
+    event_title="EYIS-2k'27",
 ):
     """
     Generates a single printable PDF report containing General Symposium Feedback,
     detailed Event-Wise Feedback submitted by teams, and a list of approved teams
     that have not yet submitted feedback.
     """
+    ev_title = (event_title or "EYIS-2k'27").strip()
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -675,14 +683,14 @@ def generate_detailed_feedback_pdf(
         rightMargin=36,
         topMargin=32,
         bottomMargin=32,
-        title="EYIS-2k'27 Detailed Team Feedback Report",
+        title=f"{ev_title} Detailed Team Feedback Report",
     )
     st = _bw_styles()
     story = []
 
     story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
     story.append(Paragraph("Department of Information Technology", st["dept"]))
-    story.append(Paragraph("EYIS-2k'27 — STATE LEVEL INTER-COLLEGIATE MEET | DETAILED TEAM FEEDBACK REPORT", st["sub"]))
+    story.append(Paragraph(f"{_esc(ev_title)} — STATE LEVEL INTER-COLLEGIATE MEET | DETAILED TEAM FEEDBACK REPORT", st["sub"]))
     story.append(Spacer(1, 10))
 
     missing_list = missing_feedback_teams or []
@@ -1128,6 +1136,226 @@ def _draw_certificate_border(c, width, height):
     c.rect(band + 8.5, band + 8.5, width - 2 * (band + 8.5), height - 2 * (band + 8.5), fill=0, stroke=1)
 
 
+_ALLOWED_CERT_FONTS = {
+    "Helvetica",
+    "Helvetica-Bold",
+    "Helvetica-Oblique",
+    "Helvetica-BoldOblique",
+    "Times-Roman",
+    "Times-Bold",
+    "Times-Italic",
+    "Times-BoldItalic",
+    "Courier",
+    "Courier-Bold",
+}
+
+
+def _safe_hex_color(val, default="#162447"):
+    s = (val or "").strip()
+    if re.match(r"^#[0-9A-Fa-f]{6}$", s):
+        return colors.HexColor(s)
+    return colors.HexColor(default)
+
+
+def _get_cached_full_template_image(path):
+    """Caches high-resolution uploaded certificate template images (up to 2400px) as JPEG bytes."""
+    if not path or not os.path.exists(path):
+        return None, 841.89, 595.27
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        mtime = 0
+    key = ("full_tpl", path, mtime)
+    cached = _CERT_IMAGE_CACHE.get(key)
+    if cached is None:
+        with PILImage.open(path) as im:
+            im = im.convert("RGBA")
+            orig_w, orig_h = im.size
+            max_dim = 2400
+            scale = min(1.0, float(max_dim) / float(max(orig_w, orig_h)))
+            if scale < 1.0:
+                im = im.resize(
+                    (max(1, int(round(orig_w * scale))), max(1, int(round(orig_h * scale)))),
+                    PILImage.Resampling.LANCZOS,
+                )
+            white_bg = PILImage.new("RGB", im.size, (255, 255, 255))
+            white_bg.paste(im, mask=im.split()[3])
+            out = io.BytesIO()
+            white_bg.save(out, format="JPEG", quality=93, optimize=True)
+            cached = (out.getvalue(), orig_w, orig_h)
+            _CERT_IMAGE_CACHE[key] = cached
+    img_bytes, orig_w, orig_h = cached
+    return ImageReader(io.BytesIO(img_bytes)), orig_w, orig_h
+
+
+def _wrap_text_to_width(c, text, font_name, font_size, max_width):
+    words = (text or "").split()
+    if not words:
+        return [""]
+    lines = []
+    cur = words[0]
+    for w in words[1:]:
+        test = f"{cur} {w}"
+        if c.stringWidth(test, font_name, font_size) <= max_width:
+            cur = test
+        else:
+            lines.append(cur)
+            cur = w
+    lines.append(cur)
+    return lines
+
+
+def _draw_custom_template_fields(c, page_w, page_h, layout_dict, values_dict):
+    """
+    Renders enabled certificate fields onto a ReportLab canvas using percentage coordinates
+    from top-left (matching the interactive web preview placer).
+    """
+    if not isinstance(layout_dict, dict):
+        return
+    ordered_keys = (
+        "eyis_title",
+        "participant_name",
+        "college_and_dept",
+        "college_name",
+        "department_name",
+        "event_name",
+        "prize_label",
+        "event_date",
+    )
+    for key in ordered_keys:
+        cfg = layout_dict.get(key)
+        if not isinstance(cfg, dict) or not cfg.get("enabled"):
+            continue
+        raw_val = (values_dict.get(key) or "").strip()
+        if not raw_val:
+            continue
+        prefix = str(cfg.get("prefix") or "")
+        suffix = str(cfg.get("suffix") or "")
+        text = f"{prefix}{raw_val}{suffix}".strip()
+        if not text:
+            continue
+
+        font_name = cfg.get("font_family") or "Times-Bold"
+        if font_name not in _ALLOWED_CERT_FONTS:
+            font_name = "Times-Bold"
+        try:
+            font_size = max(6.0, min(96.0, float(cfg.get("font_size") or 18)))
+        except (TypeError, ValueError):
+            font_size = 18.0
+        try:
+            x_pct = max(0.0, min(100.0, float(cfg.get("x_pct") if cfg.get("x_pct") is not None else 50.0)))
+        except (TypeError, ValueError):
+            x_pct = 50.0
+        try:
+            y_pct = max(0.0, min(100.0, float(cfg.get("y_pct") if cfg.get("y_pct") is not None else 50.0)))
+        except (TypeError, ValueError):
+            y_pct = 50.0
+        try:
+            max_w_pct = max(15.0, min(96.0, float(cfg.get("max_width_pct") or 75.0)))
+        except (TypeError, ValueError):
+            max_w_pct = 75.0
+
+        align = (cfg.get("align") or "center").strip().lower()
+        if align not in ("left", "center", "right"):
+            align = "center"
+        fill_col = _safe_hex_color(cfg.get("color"))
+
+        max_w = page_w * (max_w_pct / 100.0)
+        eff_size = font_size
+        text_w = c.stringWidth(text, font_name, eff_size)
+        min_size = max(7.0, font_size * 0.62)
+        while text_w > max_w and eff_size > min_size:
+            eff_size -= 0.5
+            text_w = c.stringWidth(text, font_name, eff_size)
+
+        lines = [text]
+        if c.stringWidth(text, font_name, eff_size) > max_w:
+            lines = _wrap_text_to_width(c, text, font_name, eff_size, max_w)
+
+        x = page_w * (x_pct / 100.0)
+        center_y = page_h - (page_h * (y_pct / 100.0))
+        leading = eff_size * 1.25
+        total_h = (len(lines) - 1) * leading
+        first_baseline_y = center_y + (total_h / 2.0) - (eff_size * 0.35)
+
+        c.setFillColor(fill_col)
+        c.setFont(font_name, eff_size)
+        for idx, line in enumerate(lines):
+            line_y = first_baseline_y - (idx * leading)
+            if align == "left":
+                c.drawString(x, line_y, line)
+            elif align == "right":
+                c.drawRightString(x, line_y, line)
+            else:
+                c.drawCentredString(x, line_y, line)
+
+
+def _generate_custom_template_certificate_pdf(
+    template_record,
+    values_dict,
+    event_title,
+    participant_name,
+):
+    tpl_type = (template_record.get("template_type") or "").strip().lower()
+    file_path = template_record.get("file_path")
+    if not file_path or not os.path.exists(file_path):
+        return None
+
+    try:
+        layout_dict = json.loads(template_record.get("layout_json") or "{}")
+    except (TypeError, ValueError):
+        layout_dict = {}
+
+    if tpl_type == "image":
+        img_reader, orig_w, orig_h = _get_cached_full_template_image(file_path)
+        if img_reader is None:
+            return None
+        # Normalize page size cleanly around A4 max dimension (841.89 pt) while preserving exact aspect ratio
+        if orig_w >= orig_h:
+            page_w = 841.89
+            page_h = page_w * (float(orig_h) / float(max(1, orig_w)))
+        else:
+            page_h = 841.89
+            page_w = page_h * (float(orig_w) / float(max(1, orig_h)))
+
+        buffer = io.BytesIO()
+        c = canvas.Canvas(buffer, pagesize=(page_w, page_h))
+        c.setTitle(f"{event_title} Certificate - {participant_name}")
+        c.drawImage(img_reader, 0, 0, width=page_w, height=page_h)
+        _draw_custom_template_fields(c, page_w, page_h, layout_dict, values_dict)
+        c.showPage()
+        c.save()
+        buffer.seek(0)
+        return buffer
+
+    if tpl_type == "pdf":
+        reader = PdfReader(file_path)
+        if not reader.pages:
+            return None
+        base_page = reader.pages[0]
+        page_w = float(base_page.mediabox.width)
+        page_h = float(base_page.mediabox.height)
+
+        overlay_buf = io.BytesIO()
+        c = canvas.Canvas(overlay_buf, pagesize=(page_w, page_h))
+        c.setTitle(f"{event_title} Certificate - {participant_name}")
+        _draw_custom_template_fields(c, page_w, page_h, layout_dict, values_dict)
+        c.showPage()
+        c.save()
+        overlay_buf.seek(0)
+
+        overlay_reader = PdfReader(overlay_buf)
+        writer = PdfWriter()
+        writer.add_page(base_page)
+        writer.pages[0].merge_page(overlay_reader.pages[0])
+        out_buf = io.BytesIO()
+        writer.write(out_buf)
+        out_buf.seek(0)
+        return out_buf
+
+    return None
+
+
 def generate_certificate_pdf(
     participant_name,
     college_name,
@@ -1136,21 +1364,44 @@ def generate_certificate_pdf(
     winner_rank=None,
     event_date="7th January, 2027",
     logo_path=None,
+    event_title="EYIS-2k'27",
+    template_record=None,
 ):
     """
-    Generates a high-resolution Landscape A4 certificate PDF matching the official
-    EYIS-2k'27 Winner / Participation certificate template:
-    - Geometric blue/red/grey frame with double inner border
-    - Latest VHNSNC webpage header details, College crest, IT Dept globe logo, and 80-Year (1947-2027) logo
-    - Crimson EYIS-2k'27 pill & arched 'Certificate' heading
-    - Subtle centered EYIS ribbon watermark
-    - Clean aligned serif-italic certificate body with competition date
-    - HOD (Mr. Z. Ramya Sushil) and Principal (Dr. A. Sarathi) signatures only
+    Generates a high-resolution certificate PDF.
+    - When template_record specifies an uploaded 'image' or 'pdf' template, overlays the
+      configured dynamic fields (participant name, latest EYIS title, college/dept, event, date)
+      directly onto the uploaded template.
+    - Otherwise uses the official built-in EYIS Landscape A4 design with the latest event_title.
     """
+    ev_title = (event_title or "EYIS-2k'27").strip()
+    rank_labels_custom = {1: "First Prize", 2: "Second Prize", 3: "Third Prize"}
+    display_date = (event_date or "").strip() or "7th January, 2027"
+
+    if template_record and template_record.get("template_type") in ("image", "pdf"):
+        values_dict = {
+            "eyis_title": ev_title,
+            "participant_name": str(participant_name or "").strip(),
+            "college_and_dept": f"{department_name}, {college_name}".strip(", "),
+            "college_name": str(college_name or "").strip(),
+            "department_name": str(department_name or "").strip(),
+            "event_name": str(event_name or "").strip(),
+            "prize_label": rank_labels_custom.get(winner_rank, "Participation"),
+            "event_date": display_date,
+        }
+        custom_buf = _generate_custom_template_certificate_pdf(
+            template_record=template_record,
+            values_dict=values_dict,
+            event_title=ev_title,
+            participant_name=participant_name,
+        )
+        if custom_buf is not None:
+            return custom_buf
+
     buffer = io.BytesIO()
     width, height = landscape(A4)  # 841.89 x 595.27 pt
     c = canvas.Canvas(buffer, pagesize=landscape(A4))
-    c.setTitle(f"EYIS-2k'27 Certificate - {participant_name}")
+    c.setTitle(f"{ev_title} Certificate - {participant_name}")
 
     _draw_certificate_border(c, width, height)
 
@@ -1243,8 +1494,12 @@ def generate_certificate_pdf(
     c.setFont("Helvetica-Bold", 20.0)
     c.drawCentredString(cx, height - 150, "Department of Information Technology")
 
-    # Centered EYIS-2k'27 pill with IT Department Globe Logo on the left-center side (generous spacing)
-    pill_w = 224.0
+    # Centered EYIS title pill with IT Department Globe Logo on the left-center side
+    pill_title = ev_title.replace("'", "\u2019")
+    pill_font_size = 26.5
+    while pill_font_size > 15.0 and c.stringWidth(pill_title, "Times-BoldItalic", pill_font_size) > 200.0:
+        pill_font_size -= 0.5
+    pill_w = max(224.0, c.stringWidth(pill_title, "Times-BoldItalic", pill_font_size) + 56.0)
     pill_h = 38.0
     pill_x = cx - pill_w / 2.0
     pill_y = height - 210.0
@@ -1263,13 +1518,13 @@ def generate_certificate_pdf(
         except Exception:
             pass
 
-    # Crimson pill with crisp white EYIS-2k'27 title
+    # Crimson pill with crisp white EYIS title
     c.setFillColor(colors.HexColor("#DD1E45"))
     c.roundRect(pill_x, pill_y, pill_w, pill_h, 16, fill=1, stroke=0)
 
     c.setFillColor(colors.white)
-    c.setFont("Times-BoldItalic", 26.5)
-    c.drawCentredString(cx, pill_y + 9.5, "EYIS-2k\u201927")
+    c.setFont("Times-BoldItalic", pill_font_size)
+    c.drawCentredString(cx, pill_y + 9.5, pill_title)
 
     # Arched navy 'Certificate' heading below the pill
     _draw_arched_certificate_title(

@@ -31,11 +31,13 @@ class Config:
     RECEIPT_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "receipts")
     PPT_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "ppts")
     QR_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "qr")
+    CERT_TEMPLATE_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "cert_templates")
     PAYMENT_QR_PATH = os.path.join(QR_UPLOAD_FOLDER, "payment_qr.png")
 
     ALLOWED_PPT_EXTENSIONS = {"ppt", "pptx", "pdf"}
     ALLOWED_RECEIPT_EXTENSIONS = {"png", "jpg", "jpeg", "pdf"}
     ALLOWED_QR_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+    ALLOWED_CERT_TEMPLATE_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "pdf"}
 
     ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
     ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "eyis27")
