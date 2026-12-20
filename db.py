@@ -341,6 +341,8 @@ def ensure_database_and_tables():
                   `verification_status` VARCHAR(24) NOT NULL DEFAULT 'PENDING',
                   `verified_at` TIMESTAMP NULL,
                   `rejection_reason` VARCHAR(255) NULL,
+                  `receipt_verified` TINYINT(1) NOT NULL DEFAULT 0,
+                  `receipt_verified_at` TIMESTAMP NULL,
                   `college_id` INT NULL,
                   `college_name` VARCHAR(255) NOT NULL,
                   `department_id` INT NULL,
@@ -386,6 +388,14 @@ def ensure_database_and_tables():
             if "rejection_reason" not in team_cols:
                 cur.execute(
                     "ALTER TABLE `teams` ADD COLUMN `rejection_reason` VARCHAR(255) NULL AFTER `verified_at`"
+                )
+            if "receipt_verified" not in team_cols:
+                cur.execute(
+                    "ALTER TABLE `teams` ADD COLUMN `receipt_verified` TINYINT(1) NOT NULL DEFAULT 0 AFTER `rejection_reason`"
+                )
+            if "receipt_verified_at" not in team_cols:
+                cur.execute(
+                    "ALTER TABLE `teams` ADD COLUMN `receipt_verified_at` TIMESTAMP NULL AFTER `receipt_verified`"
                 )
             cur.execute(
                 """

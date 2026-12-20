@@ -1374,7 +1374,8 @@ def admin_dashboard():
             cur.execute(
                 """
                 SELECT er.*, e.name AS event_name, e.display_order,
-                       t.lot_number, t.college_name, t.department_name, t.leader_email, t.verification_status
+                       t.lot_number, t.college_name, t.department_name, t.leader_email,
+                       t.verification_status, t.total_amount, t.receipt_verified
                 FROM event_registrations er
                 JOIN events e ON e.id = er.event_id
                 JOIN teams t ON t.id = er.team_id
@@ -1482,6 +1483,8 @@ def admin_dashboard():
                     "college_name": r["college_name"],
                     "department_name": r["department_name"],
                     "leader_email": r["leader_email"],
+                    "total_amount": r["total_amount"],
+                    "receipt_verified": bool(r.get("receipt_verified")),
                     "participants": [],
                     "regs": [],
                     "winner_rank": r["winner_rank"],
@@ -1503,6 +1506,8 @@ def admin_dashboard():
     total_unique_participants = sum(t["unique_participant_count"] for t in teams)
     total_revenue = sum(t["total_amount"] for t in teams)
     latest_lot = teams[-1]["lot_number"] if teams else "—"
+    receipt_verified_count = sum(1 for t in teams if t.get("receipt_verified"))
+    receipt_unverified_count = total_teams - receipt_verified_count
 
     has_qr, qr_ver = _payment_qr_info()
     events_with_winners_count = sum(
@@ -1537,6 +1542,8 @@ def admin_dashboard():
             "total_unique_participants": total_unique_participants,
             "total_revenue": total_revenue,
             "latest_lot": latest_lot,
+            "receipt_verified_count": receipt_verified_count,
+            "receipt_unverified_count": receipt_unverified_count,
             "feedback_count": feedback_count,
             "events_with_winners_count": events_with_winners_count,
         },
@@ -1550,6 +1557,9 @@ def admin_dashboard():
 @admin_required
 def admin_verify_team(team_id):
     """Approves a pending/rejected team, assigns the next sequential Lot Number, and unlocks events."""
+    data = request.get_json(silent=True) or {}
+    mark_receipt_verified = 1 if bool(data.get("receipt_verified")) else 0
+
     conn = get_connection(autocommit=False)
     try:
         with conn.cursor() as cur:
@@ -1561,7 +1571,13 @@ def admin_verify_team(team_id):
 
             if team["verification_status"] == "APPROVED" and team["lot_number"] is not None:
                 conn.commit()
-                return jsonify({"success": True, "lot_number": team["lot_number"]})
+                return jsonify(
+                    {
+                        "success": True,
+                        "lot_number": team["lot_number"],
+                        "receipt_verified": bool(team.get("receipt_verified")),
+                    }
+                )
 
             cur.execute(
                 """
@@ -1614,13 +1630,66 @@ def admin_verify_team(team_id):
                 SET lot_number = %s,
                     verification_status = 'APPROVED',
                     verified_at = NOW(),
-                    rejection_reason = NULL
+                    rejection_reason = NULL,
+                    receipt_verified = %s,
+                    receipt_verified_at = CASE WHEN %s = 1 THEN NOW() ELSE NULL END
                 WHERE id = %s
                 """,
-                (lot_number, team_id),
+                (lot_number, mark_receipt_verified, mark_receipt_verified, team_id),
             )
         conn.commit()
-        return jsonify({"success": True, "lot_number": lot_number})
+        return jsonify(
+            {
+                "success": True,
+                "lot_number": lot_number,
+                "receipt_verified": bool(mark_receipt_verified),
+            }
+        )
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/teams/<int:team_id>/receipt-verify", methods=["POST"])
+@admin_required
+def admin_double_verify_receipt(team_id):
+    """Marks an approved team's payment receipt as double-verified or not verified."""
+    data = request.get_json(silent=True) or {}
+    if "verified" not in data:
+        return jsonify({"success": False, "error": "Missing 'verified' flag."}), 400
+    verified = bool(data.get("verified"))
+    flag_val = 1 if verified else 0
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, verification_status FROM teams WHERE id = %s FOR UPDATE", (team_id,))
+            team = cur.fetchone()
+            if not team:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Team not found."}), 404
+            if team["verification_status"] != "APPROVED":
+                conn.rollback()
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": "Only approved teams can have their receipt double-verification status updated.",
+                    }
+                ), 400
+
+            cur.execute(
+                """
+                UPDATE teams
+                SET receipt_verified = %s,
+                    receipt_verified_at = CASE WHEN %s = 1 THEN NOW() ELSE NULL END
+                WHERE id = %s
+                """,
+                (flag_val, flag_val, team_id),
+            )
+        conn.commit()
+        return jsonify({"success": True, "team_id": team_id, "receipt_verified": verified})
     except Exception as exc:
         conn.rollback()
         return jsonify({"success": False, "error": str(exc)}), 500
@@ -2604,6 +2673,126 @@ def admin_download_ppt(team_id):
         row["ppt_path"],
         as_attachment=True,
         download_name=dl_name,
+    )
+
+
+@app.route("/admin/files/download-all-receipts")
+@admin_required
+def admin_download_all_receipts():
+    """
+    Packages uploaded payment receipts into a single ZIP archive.
+    - scope=approved (default): Approved teams' receipts named Lot_<lot>_<College>_<Dept>.<ext>.
+    - scope=pending: Pending teams' receipts named Pending_Team_<id>_<College>_<Dept>.<ext>.
+    - scope=all: All teams' receipts grouped into 01_Approved/, 02_Pending/, and 03_Rejected/ folders.
+    """
+    scope = (request.args.get("scope") or "approved").strip().lower()
+    if scope not in ("approved", "pending", "all"):
+        scope = "approved"
+
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            if scope == "approved":
+                cur.execute(
+                    """
+                    SELECT id, lot_number, verification_status, college_name, department_name,
+                           payment_receipt_path, payment_receipt_original_name
+                    FROM teams
+                    WHERE verification_status = 'APPROVED' AND payment_receipt_path IS NOT NULL
+                    ORDER BY lot_number ASC, id ASC
+                    """
+                )
+            elif scope == "pending":
+                cur.execute(
+                    """
+                    SELECT id, lot_number, verification_status, college_name, department_name,
+                           payment_receipt_path, payment_receipt_original_name
+                    FROM teams
+                    WHERE verification_status = 'PENDING' AND payment_receipt_path IS NOT NULL
+                    ORDER BY created_at ASC, id ASC
+                    """
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT id, lot_number, verification_status, college_name, department_name,
+                           payment_receipt_path, payment_receipt_original_name
+                    FROM teams
+                    WHERE payment_receipt_path IS NOT NULL
+                    ORDER BY
+                        CASE verification_status
+                            WHEN 'APPROVED' THEN 1
+                            WHEN 'PENDING' THEN 2
+                            ELSE 3
+                        END ASC,
+                        lot_number ASC,
+                        id ASC
+                    """
+                )
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+
+    valid_rows = [r for r in rows if r["payment_receipt_path"] and os.path.exists(r["payment_receipt_path"])]
+    if not valid_rows:
+        if scope == "pending":
+            return "No payment receipt files found for pending teams.", 404
+        if scope == "all":
+            return "No payment receipt files have been uploaded yet.", 404
+        return "No payment receipt files found for approved teams yet.", 404
+
+    zip_buf = io.BytesIO()
+    used_arcnames = set()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for r in valid_rows:
+            orig = r["payment_receipt_original_name"] or os.path.basename(r["payment_receipt_path"])
+            if "." in orig:
+                ext = orig.rsplit(".", 1)[1].lower()
+            elif "." in r["payment_receipt_path"]:
+                ext = r["payment_receipt_path"].rsplit(".", 1)[1].lower()
+            else:
+                ext = "bin"
+
+            college_part = _safe_zip_part(r["college_name"])
+            dept_part = _safe_zip_part(r["department_name"])
+            status = (r.get("verification_status") or "").upper()
+
+            if status == "APPROVED" and r["lot_number"] is not None:
+                base_name = f"Lot_{r['lot_number']}_{college_part}_{dept_part}"
+            elif status == "PENDING":
+                base_name = f"Pending_Team_{r['id']}_{college_part}_{dept_part}"
+            else:
+                base_name = f"Rejected_Team_{r['id']}_{college_part}_{dept_part}"
+
+            if scope == "all":
+                folder = (
+                    "01_Approved"
+                    if status == "APPROVED"
+                    else ("02_Pending" if status == "PENDING" else "03_Rejected")
+                )
+                arcname = f"{folder}/{base_name}.{ext}"
+            else:
+                arcname = f"{base_name}.{ext}"
+
+            if arcname in used_arcnames:
+                prefix, suffix = arcname.rsplit(".", 1)
+                arcname = f"{prefix}_ID{r['id']}.{suffix}"
+            used_arcnames.add(arcname)
+            zf.write(r["payment_receipt_path"], arcname=arcname)
+
+    ev_title = _get_event_title(_get_request_settings())
+    ev_slug = _safe_zip_part(ev_title)
+    dl_suffix = (
+        "Pending_Team_Receipts.zip"
+        if scope == "pending"
+        else ("All_Team_Receipts.zip" if scope == "all" else "Approved_Team_Receipts.zip")
+    )
+    zip_buf.seek(0)
+    return send_file(
+        zip_buf,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=f"{ev_slug}_{dl_suffix}",
     )
 
 

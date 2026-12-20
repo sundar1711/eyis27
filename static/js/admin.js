@@ -45,17 +45,31 @@
     }
   };
 
+  function escapeHtmlText(text) {
+    const div = document.createElement("div");
+    div.textContent = text == null ? "" : String(text);
+    return div.innerHTML;
+  }
+
   function applyApprovedTeamsFilters() {
     const searchInput = document.getElementById("teamSearchInput");
     const eventFilter = document.getElementById("approvedEventFilter");
+    const receiptFilter = document.getElementById("approvedReceiptFilter");
     const q = searchInput ? searchInput.value.trim().toLowerCase() : "";
     const evId = eventFilter ? eventFilter.value : "all";
+    const rcFilter = receiptFilter ? receiptFilter.value : "all";
+
+    function matchesReceipt(row) {
+      if (rcFilter === "all") return true;
+      const isVerified = row.dataset.receiptVerified === "1";
+      return rcFilter === "verified" ? isVerified : !isVerified;
+    }
 
     // Filter By-Lot rows
     document.querySelectorAll(".team-row").forEach((row) => {
       const matchesQuery = !q || row.dataset.search.includes(q);
       const matchesEvent = evId === "all" || (row.dataset.eventIds || "").includes("," + evId + ",");
-      row.style.display = matchesQuery && matchesEvent ? "" : "none";
+      row.style.display = matchesQuery && matchesEvent && matchesReceipt(row) ? "" : "none";
     });
 
     // Filter By-Event cards & rows
@@ -67,7 +81,8 @@
       }
       card.style.display = "block";
       card.querySelectorAll(".approved-ev-row").forEach((row) => {
-        row.style.display = !q || row.dataset.search.includes(q) ? "" : "none";
+        const matchesQuery = !q || row.dataset.search.includes(q);
+        row.style.display = matchesQuery && matchesReceipt(row) ? "" : "none";
       });
     });
   }
@@ -79,6 +94,10 @@
   const approvedEventFilter = document.getElementById("approvedEventFilter");
   if (approvedEventFilter) {
     approvedEventFilter.addEventListener("change", applyApprovedTeamsFilters);
+  }
+  const approvedReceiptFilter = document.getElementById("approvedReceiptFilter");
+  if (approvedReceiptFilter) {
+    approvedReceiptFilter.addEventListener("change", applyApprovedTeamsFilters);
   }
 
   // Edit participant name
@@ -115,24 +134,84 @@
     showAdminToast("Participant name updated successfully.", false);
   };
 
-  // Verification Desk actions
-  window.verifyPendingTeam = async function (arg1, collegeNameArg, totalAmountArg) {
+  // Verification Desk actions (2-Step Confirmation Modal Flow)
+  let pendingApproveTeamInfo = null;
+
+  window.verifyPendingTeam = function (arg1, collegeNameArg, totalAmountArg) {
     const isBtn = arg1 && arg1.dataset;
     const teamId = isBtn ? arg1.dataset.teamId : arg1;
     const collegeName = isBtn ? arg1.dataset.college : collegeNameArg;
+    const deptName = isBtn ? (arg1.dataset.dept || "") : "";
+    const email = isBtn ? (arg1.dataset.email || "") : "";
     const totalAmount = isBtn ? arg1.dataset.amount : totalAmountArg;
+    const pax = isBtn ? (arg1.dataset.pax || "") : "";
+    const receiptUrl = isBtn ? (arg1.dataset.receiptUrl || `/admin/files/receipt/${encodeURIComponent(teamId)}`) : `/admin/files/receipt/${encodeURIComponent(teamId)}`;
 
-    if (!confirm(`Verify and approve "${collegeName}" (Fee: ₹${totalAmount})? This will assign the next Lot Number and add the team to all selected events.`)) {
+    pendingApproveTeamInfo = {
+      teamId,
+      collegeName,
+      deptName,
+      email,
+      totalAmount,
+      pax,
+      receiptUrl,
+    };
+
+    const step1Modal = document.getElementById("approveTeamStep1Modal");
+    if (!step1Modal) return;
+
+    document.getElementById("approveTeamTargetId").value = teamId;
+    document.getElementById("approveTeamDetailsBox").innerHTML = `
+      <div><strong>College:</strong> ${escapeHtmlText(collegeName)}</div>
+      ${deptName ? `<div><strong>Department:</strong> ${escapeHtmlText(deptName)}</div>` : ""}
+      ${email ? `<div><strong>Team Leader Email:</strong> ${escapeHtmlText(email)}</div>` : ""}
+      <div><strong>Fee Amount:</strong> ₹${escapeHtmlText(totalAmount)}${pax ? ` (${escapeHtmlText(pax)} pax)` : ""}</div>
+    `;
+    document.getElementById("approveTeamReceiptLink").href = receiptUrl;
+    document.getElementById("approveTeamCheckReceipt").checked = false;
+    document.getElementById("approveStep1ErrorBox").style.display = "none";
+    step1Modal.classList.add("open");
+  };
+
+  window.proceedToApproveTeamStep2 = function () {
+    const errBox = document.getElementById("approveStep1ErrorBox");
+    const checked = document.getElementById("approveTeamCheckReceipt").checked;
+    if (!checked) {
+      errBox.textContent = "Please confirm that you have reviewed the payment receipt and participant details before continuing.";
+      errBox.style.display = "block";
       return;
     }
+    errBox.style.display = "none";
+    closeModal("approveTeamStep1Modal");
 
-    const origText = isBtn ? arg1.textContent : "";
-    if (isBtn) {
-      arg1.disabled = true;
-      arg1.textContent = "Verifying...";
-    }
+    const info = pendingApproveTeamInfo || {};
+    document.getElementById("approveTeamStep2Summary").innerHTML = `
+      <div><strong>College:</strong> ${escapeHtmlText(info.collegeName || "")}</div>
+      ${info.deptName ? `<div><strong>Department:</strong> ${escapeHtmlText(info.deptName)}</div>` : ""}
+      <div><strong>Fee Amount:</strong> ₹${escapeHtmlText(info.totalAmount || "0")}</div>
+    `;
+    document.getElementById("approveTeamMarkReceiptVerified").checked = false;
+    document.getElementById("approveStep2ErrorBox").style.display = "none";
+    document.getElementById("approveTeamStep2Modal").classList.add("open");
+  };
+
+  window.executeApproveTeam = async function () {
+    const teamId = document.getElementById("approveTeamTargetId").value;
+    const markReceiptVerified = document.getElementById("approveTeamMarkReceiptVerified").checked;
+    const errBox = document.getElementById("approveStep2ErrorBox");
+    const btn = document.getElementById("executeApproveTeamBtn");
+
+    errBox.style.display = "none";
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Approving...";
+
     try {
-      const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}/verify`, { method: "POST" });
+      const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ receipt_verified: markReceiptVerified }),
+      });
       let data = {};
       try {
         data = await resp.json();
@@ -140,18 +219,125 @@
         data = { success: false, error: `Server returned status ${resp.status}. Please refresh and try again.` };
       }
       if (!resp.ok || !data.success) {
-        showAdminToast(data.error || "Verification failed.", true);
+        errBox.textContent = data.error || "Verification failed.";
+        errBox.style.display = "block";
         return;
       }
+      closeModal("approveTeamStep2Modal");
       alert(`Team Verified & Approved! Assigned Lot Number: ${data.lot_number}`);
       window.location.reload();
     } catch (err) {
-      showAdminToast("Network error while verifying team. Please try again.", true);
+      errBox.textContent = "Network error while verifying team. Please try again.";
+      errBox.style.display = "block";
     } finally {
-      if (isBtn) {
-        arg1.disabled = false;
-        arg1.textContent = origText;
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  };
+
+  // Approved Team Receipt Double-Verification Modal Flow
+  window.openDoubleVerifyReceiptModal = function (btn) {
+    if (!btn || !btn.dataset) return;
+    const teamId = btn.dataset.teamId;
+    const lotNo = btn.dataset.lot || "";
+    const collegeName = btn.dataset.college || "";
+    const deptName = btn.dataset.dept || "";
+    const totalAmount = btn.dataset.amount || "0";
+    const receiptUrl = btn.dataset.receiptUrl || `/admin/files/receipt/${encodeURIComponent(teamId)}`;
+    const isVerified = btn.dataset.verified === "1";
+
+    document.getElementById("doubleVerifyTeamId").value = teamId;
+    document.getElementById("doubleVerifyDetailsBox").innerHTML = `
+      <div><strong>Lot Number:</strong> ${escapeHtmlText(lotNo)}</div>
+      <div><strong>College:</strong> ${escapeHtmlText(collegeName)}</div>
+      <div><strong>Department:</strong> ${escapeHtmlText(deptName)}</div>
+      <div><strong>Fee Amount:</strong> ₹${escapeHtmlText(totalAmount)}</div>
+    `;
+    document.getElementById("doubleVerifyReceiptLink").href = receiptUrl;
+
+    const statusBadge = document.getElementById("doubleVerifyCurrentStatusBadge");
+    statusBadge.textContent = isVerified ? "Current Status: Receipt Verified" : "Current Status: Not Verified";
+    statusBadge.className = "event-badge " + (isVerified ? "badge-success" : "badge-warning");
+
+    document.getElementById("doubleVerifyErrorBox").style.display = "none";
+    document.getElementById("doubleVerifyReceiptModal").classList.add("open");
+  };
+
+  function updateReceiptVerifySummary() {
+    const badge = document.getElementById("receiptVerifySummaryBadge");
+    if (!badge) return;
+    const rows = document.querySelectorAll(".team-row");
+    let verifiedCount = 0;
+    let totalCount = rows.length;
+    rows.forEach((r) => {
+      if (r.dataset.receiptVerified === "1") verifiedCount += 1;
+    });
+    const unverifiedCount = Math.max(0, totalCount - verifiedCount);
+    badge.textContent = `Receipt Double-Check: ${verifiedCount} Verified · ${unverifiedCount} Not Verified`;
+    badge.className = "event-badge " + (unverifiedCount === 0 ? "badge-success" : "badge-warning");
+  }
+
+  window.submitDoubleVerifyReceipt = async function (verified) {
+    const teamId = document.getElementById("doubleVerifyTeamId").value;
+    const errBox = document.getElementById("doubleVerifyErrorBox");
+    const verifyBtn = document.getElementById("markReceiptVerifiedBtn");
+    const unverifyBtn = document.getElementById("markReceiptUnverifiedBtn");
+
+    errBox.style.display = "none";
+    verifyBtn.disabled = true;
+    unverifyBtn.disabled = true;
+
+    try {
+      const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}/receipt-verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ verified: !!verified }),
+      });
+      let data = {};
+      try {
+        data = await resp.json();
+      } catch (_) {
+        data = { success: false, error: `Server returned status ${resp.status}.` };
       }
+      if (!resp.ok || !data.success) {
+        errBox.textContent = data.error || "Failed to update receipt verification status.";
+        errBox.style.display = "block";
+        return;
+      }
+
+      const flagStr = data.receipt_verified ? "1" : "0";
+      document.querySelectorAll(`[data-team-id="${teamId}"].team-row, [data-team-id="${teamId}"].approved-ev-row`).forEach((row) => {
+        row.dataset.receiptVerified = flagStr;
+      });
+      document.querySelectorAll(`[data-receipt-badge="${teamId}"]`).forEach((b) => {
+        b.textContent = data.receipt_verified ? "Receipt Verified" : "Not Verified";
+        b.className = "event-badge " + (data.receipt_verified ? "badge-success" : "badge-warning");
+      });
+      document.querySelectorAll(`[data-receipt-btn="${teamId}"]`).forEach((b) => {
+        b.dataset.verified = flagStr;
+        b.className = "btn " + (data.receipt_verified ? "btn-secondary" : "btn-success") + " btn-sm";
+        if (b.closest("#teamsByLotView")) {
+          b.textContent = data.receipt_verified ? "Re-verify Receipt" : "Double Verify";
+        } else {
+          b.textContent = data.receipt_verified ? "Re-verify Receipt" : "Double Verify Receipt";
+        }
+      });
+
+      updateReceiptVerifySummary();
+      applyApprovedTeamsFilters();
+      closeModal("doubleVerifyReceiptModal");
+      showAdminToast(
+        data.receipt_verified
+          ? "Approved team receipt marked as Receipt Verified."
+          : "Approved team receipt marked as Not Verified.",
+        false
+      );
+    } catch (err) {
+      errBox.textContent = "Network error while updating receipt verification status.";
+      errBox.style.display = "block";
+    } finally {
+      verifyBtn.disabled = false;
+      unverifyBtn.disabled = false;
     }
   };
 
@@ -199,12 +385,6 @@
   };
 
   // Remove Approved Team (Double Confirmation Modal Flow)
-  function escapeHtmlText(text) {
-    const div = document.createElement("div");
-    div.textContent = text;
-    return div.innerHTML;
-  }
-
   window.openRemoveApprovedTeamModal = function (arg1, lotArg, collegeArg, deptArg, emailArg) {
     const isBtn = arg1 && arg1.dataset;
     const teamId = isBtn ? arg1.dataset.teamId : arg1;
