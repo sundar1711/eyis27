@@ -450,6 +450,74 @@
     }
   };
 
+  // Delete All Teams (Dual Verification Modal Flow)
+  window.openDeleteAllTeamsModal = function () {
+    const chk = document.getElementById("deleteAllTeamsAckChk");
+    const err1 = document.getElementById("deleteAllTeamsStep1Error");
+    if (chk) chk.checked = false;
+    if (err1) err1.style.display = "none";
+    document.getElementById("deleteAllTeamsStep1Modal").classList.add("open");
+  };
+
+  window.proceedToDeleteAllTeamsStep2 = function () {
+    const chk = document.getElementById("deleteAllTeamsAckChk");
+    const err1 = document.getElementById("deleteAllTeamsStep1Error");
+    if (!chk || !chk.checked) {
+      if (err1) {
+        err1.textContent = "Please check the acknowledgement box to continue to Verification 2.";
+        err1.style.display = "block";
+      }
+      return;
+    }
+    if (err1) err1.style.display = "none";
+    closeModal("deleteAllTeamsStep1Modal");
+    document.getElementById("confirmDeleteAllTeamsPhrase").value = "";
+    document.getElementById("deleteAllTeamsErrorBox").style.display = "none";
+    document.getElementById("deleteAllTeamsStep2Modal").classList.add("open");
+  };
+
+  window.executeDeleteAllTeams = async function () {
+    const phrase = document.getElementById("confirmDeleteAllTeamsPhrase").value.trim().toUpperCase();
+    const errBox = document.getElementById("deleteAllTeamsErrorBox");
+    const btn = document.getElementById("executeDeleteAllTeamsBtn");
+
+    if (phrase !== "DELETE ALL TEAMS") {
+      errBox.textContent = "Please type DELETE ALL TEAMS exactly to confirm permanent deletion.";
+      errBox.style.display = "block";
+      return;
+    }
+
+    errBox.style.display = "none";
+    btn.disabled = true;
+    btn.textContent = "Deleting All Teams...";
+
+    try {
+      const resp = await fetch("/admin/api/teams/delete-all", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          confirm_acknowledged: true,
+          confirm_phrase: phrase,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        errBox.textContent = data.error || "Failed to delete all teams.";
+        errBox.style.display = "block";
+        return;
+      }
+      closeModal("deleteAllTeamsStep2Modal");
+      showAdminToast(`Deleted ${data.deleted_count} team(s) successfully. Reloading...`, false);
+      setTimeout(() => window.location.reload(), 800);
+    } catch (e) {
+      errBox.textContent = "Network error while deleting teams.";
+      errBox.style.display = "block";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Permanently Delete All Teams";
+    }
+  };
+
   // Save global settings & WhatsApp group link
   function syncWhatsappLinkInputs(val, badge) {
     const inp1 = document.getElementById("verificationWhatsappLinkInput");

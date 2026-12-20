@@ -1775,6 +1775,54 @@ def admin_delete_team(team_id):
         conn.close()
 
 
+@app.route("/admin/api/teams/delete-all", methods=["DELETE", "POST"])
+@admin_required
+def admin_delete_all_teams():
+    data = request.get_json(silent=True) or {}
+    acknowledged = bool(data.get("confirm_acknowledged"))
+    confirm_phrase = (data.get("confirm_phrase") or "").strip().upper()
+    if not acknowledged or confirm_phrase != "DELETE ALL TEAMS":
+        return jsonify(
+            {
+                "success": False,
+                "error": "Dual verification required. Please acknowledge Step 1 and type DELETE ALL TEAMS in Step 2.",
+            }
+        ), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, payment_receipt_path, ppt_path FROM teams FOR UPDATE")
+            rows = cur.fetchall()
+            if not rows:
+                conn.rollback()
+                return jsonify({"success": False, "error": "No teams found to delete."}), 404
+
+            deleted_count = len(rows)
+            cur.execute("DELETE FROM teams")
+            cur.execute(
+                """
+                UPDATE settings
+                SET setting_value = ''
+                WHERE setting_key IN ('overall_winner_team_id', 'overall_runner_team_id')
+                """
+            )
+        conn.commit()
+        for row in rows:
+            for p in (row.get("payment_receipt_path"), row.get("ppt_path")):
+                if p and os.path.exists(p):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+        return jsonify({"success": True, "deleted_count": deleted_count})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
 @app.route("/admin/api/qr-detect", methods=["POST"])
 @admin_required
 def admin_detect_qr():
