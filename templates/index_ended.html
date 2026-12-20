@@ -5,6 +5,7 @@
 {% block eyis_brand_bar %}{% endblock %}
 
 {% block head_extra %}
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800;900&family=Outfit:wght@600;700;800;900&display=swap" rel="stylesheet" />
 <style>
   /* Distinct Colorful Winning Showcase Theme (Apart from standard EYIS theme) */
   body.party-ended-mode {
@@ -39,6 +40,15 @@
     height: 100%;
     pointer-events: none;
     z-index: 40;
+    transition: opacity 1s ease-out;
+  }
+  body.party-settled .party-ended-banner::before,
+  body.party-settled .party-ended-banner::after,
+  body.party-settled .overall-trophy-card::before,
+  body.party-settled .overall-runner-card::before,
+  body.party-settled .overall-trophy-card::after,
+  body.party-settled .party-event-head::after {
+    animation: none !important;
   }
 
   .party-wrapper {
@@ -159,16 +169,39 @@
   }
 
   .party-hero-title {
-    margin: 16px 0 10px;
-    font-size: clamp(2rem, 4.7vw, 3.45rem);
+    margin: 10px 0 14px;
+    font-family: "Outfit", "Inter", sans-serif;
+    font-size: clamp(1.9rem, 4.4vw, 3.25rem);
     font-weight: 900;
-    line-height: 1.08;
-    letter-spacing: -0.025em;
-    background: linear-gradient(90deg, #ffffff 0%, #fef08a 34%, #fbcfe8 68%, #99f6e4 100%);
+    line-height: 1.18;
+    letter-spacing: 0.01em;
+    word-spacing: 0.08em;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 14px;
+    filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.28));
+  }
+  .party-hero-title-text {
+    background: linear-gradient(90deg, #ffffff 0%, #fef08a 38%, #fbcfe8 72%, #99f6e4 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.28));
+  }
+  .party-hero-event-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 20px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.55) 0%, rgba(88, 28, 135, 0.65) 100%);
+    border: 2px solid rgba(253, 224, 71, 0.9);
+    color: #fef08a;
+    font-family: "Cinzel", "Outfit", serif;
+    font-size: 0.88em;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   }
 
   .party-hero-sub {
@@ -340,6 +373,30 @@
   }
 
   /* Section Headings with Decorative Vector Lines */
+  .party-overall-heading-block {
+    text-align: center;
+    margin: 0 0 22px;
+  }
+  .party-overall-eyebrow {
+    display: inline-block;
+    margin-bottom: 8px;
+    padding: 5px 18px;
+    border-radius: 999px;
+    font-family: "Outfit", "Inter", sans-serif;
+    font-size: 0.84rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #fef08a;
+    background: linear-gradient(135deg, rgba(250, 204, 21, 0.18), rgba(168, 85, 247, 0.26));
+    border: 1.5px solid rgba(250, 204, 21, 0.65);
+    box-shadow: 0 4px 16px rgba(234, 179, 8, 0.18);
+  }
+  :root[data-theme="light"] .party-overall-eyebrow {
+    color: #7c2d12;
+    background: linear-gradient(135deg, rgba(253, 224, 71, 0.45), rgba(251, 146, 60, 0.22));
+    border-color: rgba(180, 83, 9, 0.5);
+  }
   .party-heading-wrap {
     display: flex;
     align-items: center;
@@ -351,27 +408,49 @@
     height: 2px;
     width: 64px;
     border-radius: 999px;
-    background: linear-gradient(90deg, transparent, #facc15, #f472b6);
+    background: linear-gradient(90deg, transparent, #facc15, #f59e0b);
   }
   .party-heading-line.right {
-    background: linear-gradient(90deg, #34d399, #facc15, transparent);
+    background: linear-gradient(90deg, #f59e0b, #facc15, transparent);
   }
   .party-section-heading {
     text-align: center;
     margin: 0;
+    font-family: "Outfit", "Inter", sans-serif;
     font-size: clamp(1.42rem, 3vw, 2.08rem);
     font-weight: 900;
-    letter-spacing: -0.01em;
+    letter-spacing: 0.015em;
+    word-spacing: 0.08em;
     background: linear-gradient(90deg, #f472b6 0%, #facc15 50%, #34d399 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
+  }
+  .party-overall-heading {
+    font-family: "Cinzel", "Outfit", Georgia, serif;
+    font-size: clamp(1.5rem, 3.2vw, 2.3rem);
+    font-weight: 900;
+    letter-spacing: 0.045em;
+    word-spacing: 0.12em;
+    text-transform: uppercase;
+    background: linear-gradient(90deg, #fffbeb 0%, #fde047 32%, #f59e0b 68%, #fef08a 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 3px 14px rgba(250, 204, 21, 0.35));
   }
   :root[data-theme="light"] .party-section-heading {
     background: linear-gradient(90deg, #be185d 0%, #7c3aed 50%, #047857 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
+  }
+  :root[data-theme="light"] .party-overall-heading {
+    background: linear-gradient(90deg, #7c2d12 0%, #b45309 45%, #9d174d 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 2px 8px rgba(180, 83, 9, 0.18));
   }
 
   /* Event-Wise Winners Cards */
@@ -524,7 +603,11 @@
   <!-- TOP WINNERS BANNER -->
   <section class="party-ended-banner">
     <div class="party-banner-inner">
-      <h2 class="party-hero-title">Congratulations to All {{ event_title }} Champions!</h2>
+      <h2 class="party-hero-title">
+        <span class="party-hero-title-text">Congratulations to All</span>
+        <span class="party-hero-event-pill">{{ event_title }}</span>
+        <span class="party-hero-title-text">Champions!</span>
+      </h2>
       <p class="party-hero-sub">
         Thank you to every college, department, coordinator, and participant who made <strong>{{ event_title }}</strong>
         {% if event_date %}({{ event_date }}){% endif %} an unforgettable showcase of talent, technology, and teamwork.
@@ -549,10 +632,13 @@
   <!-- TOP OF HOME PAGE: OVERALL CHAMPIONS BY LOT NUMBER -->
   {% if overall_winner or overall_runner %}
   <section class="overall-stage-section">
-    <div class="party-heading-wrap">
-      <span class="party-heading-line" aria-hidden="true"></span>
-      <h3 class="party-section-heading">{{ event_title }} Overall Championship Winners</h3>
-      <span class="party-heading-line right" aria-hidden="true"></span>
+    <div class="party-overall-heading-block">
+      <div class="party-overall-eyebrow">{{ event_title }}</div>
+      <div class="party-heading-wrap" style="margin-bottom: 0;">
+        <span class="party-heading-line" aria-hidden="true"></span>
+        <h3 class="party-section-heading party-overall-heading">Overall Championship Winners</h3>
+        <span class="party-heading-line right" aria-hidden="true"></span>
+      </div>
     </div>
     <div class="overall-champions-grid">
       {% if overall_winner %}
@@ -616,7 +702,7 @@
   <section>
     <div class="party-heading-wrap">
       <span class="party-heading-line" aria-hidden="true"></span>
-      <h3 class="party-section-heading">Event-Wise Winners of {{ event_title }}</h3>
+      <h3 class="party-section-heading">Event-Wise Winners &mdash; {{ event_title }}</h3>
       <span class="party-heading-line right" aria-hidden="true"></span>
     </div>
     <div class="party-events-grid">
@@ -670,6 +756,20 @@
     const canvas = document.getElementById("partyConfettiCanvas");
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const prefersReducedMotion =
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReducedMotion) {
+      canvas.style.display = "none";
+      document.body.classList.add("party-settled");
+      return;
+    }
+
+    const SPAWN_STOP_MS = 26500;
+    const FADE_START_MS = 29000;
+    const STOP_MS = 30000;
+    const startTime = performance.now();
 
     let W = window.innerWidth;
     let H = window.innerHeight;
@@ -688,29 +788,34 @@
     const confetti = [];
     const rockets = [];
     const sparks = [];
+    let spawningActive = true;
+    let stopped = false;
+    let rafId = null;
 
     function spawnFireworkBurst(cx, cy, paletteColor) {
-      const count = 46;
+      const count = 34;
       const baseColor = paletteColor || COLORS[Math.floor(Math.random() * COLORS.length)];
       for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.25;
-        const speed = 1.8 + Math.random() * 5.6;
+        const speed = 1.8 + Math.random() * 5.4;
         sparks.push({
           x: cx,
           y: cy,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed,
           color: i % 3 === 0 ? "#ffffff" : (i % 2 === 0 ? baseColor : COLORS[Math.floor(Math.random() * COLORS.length)]),
-          radius: 1.6 + Math.random() * 2.2,
+          radius: 1.6 + Math.random() * 2.0,
           life: 1.0,
-          decay: 0.013 + Math.random() * 0.01,
+          decay: 0.015 + Math.random() * 0.01,
           gravity: 0.055,
-          trail: [],
+          px: cx,
+          py: cy,
         });
       }
     }
 
     function launchRocket(targetX, targetY) {
+      if (!spawningActive || stopped) return;
       const startX = (targetX || W * (0.15 + Math.random() * 0.7));
       const destY = targetY || H * (0.14 + Math.random() * 0.34);
       const color = COLORS[Math.floor(Math.random() * COLORS.length)];
@@ -728,85 +833,140 @@
     function spawnConfettiBurst(cx, cy, count) {
       for (let i = 0; i < count; i++) {
         const angle = Math.random() * Math.PI * 2;
-        const speed = 2.4 + Math.random() * 7.5;
+        const speed = 2.4 + Math.random() * 7.2;
         confetti.push({
           x: cx,
           y: cy,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed - 2.6,
-          w: 7 + Math.random() * 7,
-          h: 4 + Math.random() * 5,
+          w: 7 + Math.random() * 6,
+          h: 4 + Math.random() * 4,
           color: COLORS[Math.floor(Math.random() * COLORS.length)],
           rot: Math.random() * Math.PI * 2,
           vRot: (Math.random() - 0.5) * 0.22,
           life: 1.0,
-          decay: 0.0042 + Math.random() * 0.004,
+          decay: 0.0048 + Math.random() * 0.004,
           gravity: 0.1,
         });
       }
     }
 
     function spawnTopRain(count) {
+      if (!spawningActive || stopped) return;
       for (let i = 0; i < count; i++) {
         confetti.push({
           x: Math.random() * W,
           y: -15 - Math.random() * 80,
-          vx: (Math.random() - 0.5) * 2.2,
-          vy: 1.7 + Math.random() * 2.9,
-          w: 7 + Math.random() * 6,
-          h: 4 + Math.random() * 5,
+          vx: (Math.random() - 0.5) * 2.0,
+          vy: 1.8 + Math.random() * 2.8,
+          w: 7 + Math.random() * 5,
+          h: 4 + Math.random() * 4,
           color: COLORS[Math.floor(Math.random() * COLORS.length)],
           rot: Math.random() * Math.PI * 2,
           vRot: (Math.random() - 0.5) * 0.14,
           life: 1.0,
-          decay: 0.003 + Math.random() * 0.0028,
-          gravity: 0.028,
+          decay: 0.0035 + Math.random() * 0.0028,
+          gravity: 0.03,
         });
       }
     }
 
     // Opening multi-stage winning animation
-    spawnConfettiBurst(W * 0.2, H * 0.28, 55);
-    spawnConfettiBurst(W * 0.8, H * 0.28, 55);
+    spawnConfettiBurst(W * 0.2, H * 0.28, 40);
+    spawnConfettiBurst(W * 0.8, H * 0.28, 40);
     spawnFireworkBurst(W * 0.24, H * 0.22, "#facc15");
     spawnFireworkBurst(W * 0.76, H * 0.22, "#fb7185");
-    setTimeout(() => spawnFireworkBurst(W * 0.5, H * 0.17, "#38bdf8"), 280);
-    setTimeout(() => launchRocket(W * 0.35, H * 0.2), 450);
-    setTimeout(() => launchRocket(W * 0.65, H * 0.18), 750);
-    spawnTopRain(75);
+    const introT1 = setTimeout(() => {
+      if (spawningActive && !stopped) spawnFireworkBurst(W * 0.5, H * 0.17, "#38bdf8");
+    }, 280);
+    const introT2 = setTimeout(() => launchRocket(W * 0.35, H * 0.2), 450);
+    const introT3 = setTimeout(() => launchRocket(W * 0.65, H * 0.18), 750);
+    spawnTopRain(50);
 
     const rocketTimer = setInterval(() => {
-      if (rockets.length < 4 && sparks.length < 240) {
+      if (!spawningActive || stopped || document.hidden) return;
+      if (rockets.length < 3 && sparks.length < 160) {
         launchRocket();
       }
-    }, 1350);
+    }, 1500);
 
     const rainTimer = setInterval(() => {
-      if (confetti.length < 160) {
-        spawnTopRain(16);
+      if (!spawningActive || stopped || document.hidden) return;
+      if (confetti.length < 110) {
+        spawnTopRain(12);
       }
-    }, 1150);
+    }, 1250);
 
-    function tick() {
+    function stopPoppers() {
+      if (stopped) return;
+      stopped = true;
+      spawningActive = false;
+      clearTimeout(introT1);
+      clearTimeout(introT2);
+      clearTimeout(introT3);
+      clearTimeout(spawnStopTimer);
+      clearTimeout(fadeTimer);
+      clearTimeout(hardStopTimer);
+      clearInterval(rocketTimer);
+      clearInterval(rainTimer);
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      window.removeEventListener("resize", resize);
+      rockets.length = 0;
+      sparks.length = 0;
+      confetti.length = 0;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      canvas.style.display = "none";
+      document.body.classList.add("party-settled");
+    }
+
+    const spawnStopTimer = setTimeout(() => {
+      spawningActive = false;
+      clearInterval(rocketTimer);
+      clearInterval(rainTimer);
+    }, SPAWN_STOP_MS);
+
+    const fadeTimer = setTimeout(() => {
+      if (!stopped) {
+        canvas.style.opacity = "0";
+      }
+    }, FADE_START_MS);
+
+    const hardStopTimer = setTimeout(stopPoppers, STOP_MS);
+
+    function tick(now) {
+      if (stopped) return;
+      if (now - startTime >= STOP_MS) {
+        stopPoppers();
+        return;
+      }
+      if (document.hidden) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, W, H);
 
       // Update rockets
       for (let i = rockets.length - 1; i >= 0; i--) {
         const r = rockets[i];
         r.trail.push({ x: r.x, y: r.y });
-        if (r.trail.length > 7) r.trail.shift();
+        if (r.trail.length > 6) r.trail.shift();
         r.x += r.vx;
         r.y += r.vy;
         r.vy += 0.06;
 
+        ctx.fillStyle = r.color;
         for (let t = 0; t < r.trail.length; t++) {
-          ctx.save();
-          ctx.globalAlpha = (t + 1) / r.trail.length * 0.7;
-          ctx.fillStyle = r.color;
+          ctx.globalAlpha = ((t + 1) / r.trail.length) * 0.7;
           ctx.beginPath();
           ctx.arc(r.trail[t].x, r.trail[t].y, 2.2, 0, Math.PI * 2);
           ctx.fill();
-          ctx.restore();
         }
 
         if (r.y <= r.destY || r.vy >= -1.2) {
@@ -818,8 +978,8 @@
       // Update firework sparks
       for (let i = sparks.length - 1; i >= 0; i--) {
         const s = sparks[i];
-        s.trail.push({ x: s.x, y: s.y });
-        if (s.trail.length > 5) s.trail.shift();
+        s.px = s.x;
+        s.py = s.y;
         s.vx *= 0.975;
         s.vy = s.vy * 0.975 + s.gravity;
         s.x += s.vx;
@@ -829,21 +989,17 @@
           sparks.splice(i, 1);
           continue;
         }
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, s.life));
+        ctx.globalAlpha = s.life > 1 ? 1 : s.life;
         ctx.strokeStyle = s.color;
+        ctx.fillStyle = s.color;
         ctx.lineWidth = s.radius;
         ctx.beginPath();
-        if (s.trail.length) {
-          ctx.moveTo(s.trail[0].x, s.trail[0].y);
-          ctx.lineTo(s.x, s.y);
-        }
+        ctx.moveTo(s.px, s.py);
+        ctx.lineTo(s.x, s.y);
         ctx.stroke();
-        ctx.fillStyle = s.color;
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
       }
 
       // Update confetti ribbons
@@ -859,23 +1015,27 @@
           confetti.splice(i, 1);
           continue;
         }
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rot);
+        const cos = Math.cos(p.rot);
+        const sin = Math.sin(p.rot);
+        ctx.setTransform(cos, sin, -sin, cos, p.x, p.y);
+        ctx.globalAlpha = p.life > 1 ? 1 : p.life;
         ctx.fillStyle = p.color;
         ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
-        ctx.restore();
       }
 
-      requestAnimationFrame(tick);
-    }
-    requestAnimationFrame(tick);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
 
-    window.addEventListener("beforeunload", () => {
-      clearInterval(rocketTimer);
-      clearInterval(rainTimer);
-    });
+      if (!spawningActive && rockets.length === 0 && sparks.length === 0 && confetti.length === 0) {
+        stopPoppers();
+        return;
+      }
+
+      rafId = requestAnimationFrame(tick);
+    }
+    rafId = requestAnimationFrame(tick);
+
+    window.addEventListener("beforeunload", stopPoppers);
   })();
 </script>
 {% endblock %}
