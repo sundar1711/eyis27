@@ -134,6 +134,82 @@
     showAdminToast("Participant name updated successfully.", false);
   };
 
+  // Edit team college & department name
+  window.openEditTeamCollegeDeptModal = function (btn) {
+    if (!btn || !btn.dataset) return;
+    document.getElementById("editCollegeDeptTeamId").value = btn.dataset.teamId || "";
+    document.getElementById("editTeamCollegeNameInput").value = btn.dataset.college || "";
+    document.getElementById("editTeamDeptNameInput").value = btn.dataset.dept || "";
+    const errBox = document.getElementById("editCollegeDeptErrorBox");
+    if (errBox) {
+      errBox.style.display = "none";
+      errBox.textContent = "";
+    }
+    document.getElementById("editTeamCollegeDeptModal").classList.add("open");
+  };
+
+  window.submitTeamCollegeDeptEdit = async function () {
+    const teamId = document.getElementById("editCollegeDeptTeamId").value;
+    const collegeName = document.getElementById("editTeamCollegeNameInput").value.trim().replace(/\s+/g, " ");
+    const deptName = document.getElementById("editTeamDeptNameInput").value.trim().replace(/\s+/g, " ");
+    const errBox = document.getElementById("editCollegeDeptErrorBox");
+    const saveBtn = document.getElementById("saveTeamCollegeDeptBtn");
+
+    if (collegeName.length < 3 || collegeName.length > 255) {
+      errBox.textContent = "College name must be between 3 and 255 characters.";
+      errBox.style.display = "block";
+      return;
+    }
+    if (deptName.length < 2 || deptName.length > 255) {
+      errBox.textContent = "Department name must be between 2 and 255 characters.";
+      errBox.style.display = "block";
+      return;
+    }
+
+    errBox.style.display = "none";
+    const origText = saveBtn ? saveBtn.textContent : "Save Changes";
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving...";
+    }
+
+    try {
+      const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}/college-department`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          college_name: collegeName,
+          department_name: deptName,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        errBox.textContent = data.error || "Failed to update college and department name.";
+        errBox.style.display = "block";
+        return;
+      }
+
+      document.querySelectorAll(`[data-team-college="${teamId}"]`).forEach((el) => {
+        el.textContent = data.college_name;
+      });
+      document.querySelectorAll(`[data-team-dept="${teamId}"]`).forEach((el) => {
+        el.textContent = data.department_name;
+      });
+
+      closeModal("editTeamCollegeDeptModal");
+      showAdminToast("College and department name updated successfully! Reloading...", false);
+      setTimeout(() => window.location.reload(), 700);
+    } catch (_) {
+      errBox.textContent = "Network error while updating college and department name.";
+      errBox.style.display = "block";
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = origText;
+      }
+    }
+  };
+
   // Verification Desk actions (2-Step Confirmation Modal Flow)
   let pendingApproveTeamInfo = null;
 

@@ -146,8 +146,21 @@
             <tr>
               <td style="font-size: 0.82rem; color: var(--text-secondary);">{{ t.created_at }}</td>
               <td>
-                <strong>{{ t.college_name }}</strong><br />
-                <span style="font-size: 0.84rem;" class="text-accent">{{ t.department_name }}</span>
+                <strong data-team-college="{{ t.id }}">{{ t.college_name }}</strong><br />
+                <span style="font-size: 0.84rem;" class="text-accent" data-team-dept="{{ t.id }}">{{ t.department_name }}</span>
+                <div style="margin-top: 6px;">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    style="padding: 3px 8px; font-size: 0.75rem;"
+                    data-team-id="{{ t.id }}"
+                    data-college="{{ t.college_name }}"
+                    data-dept="{{ t.department_name }}"
+                    onclick="openEditTeamCollegeDeptModal(this)"
+                  >
+                    Edit College / Dept
+                  </button>
+                </div>
               </td>
               <td style="word-break: break-word;">{{ t.leader_email }}</td>
               <td>
@@ -241,7 +254,23 @@
           <tbody>
             {% for t in rejected_teams %}
             <tr>
-              <td><strong>{{ t.college_name }}</strong><br /><span style="font-size: 0.82rem;" class="text-accent">{{ t.department_name }}</span></td>
+              <td>
+                <strong data-team-college="{{ t.id }}">{{ t.college_name }}</strong><br />
+                <span style="font-size: 0.82rem;" class="text-accent" data-team-dept="{{ t.id }}">{{ t.department_name }}</span>
+                <div style="margin-top: 6px;">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    style="padding: 3px 8px; font-size: 0.75rem;"
+                    data-team-id="{{ t.id }}"
+                    data-college="{{ t.college_name }}"
+                    data-dept="{{ t.department_name }}"
+                    onclick="openEditTeamCollegeDeptModal(this)"
+                  >
+                    Edit College / Dept
+                  </button>
+                </div>
+              </td>
               <td>{{ t.leader_email }}</td>
               <td style="color: var(--danger);">{{ t.rejection_reason }}</td>
               <td><a href="{{ url_for('admin_download_receipt', team_id=t.id) }}" target="_blank" class="btn btn-secondary btn-sm">View Receipt</a></td>
@@ -373,8 +402,21 @@
                     </div>
                   </td>
                   <td>
-                    <strong>{{ entry.college_name }}</strong><br />
-                    <span style="font-size: 0.84rem;" class="text-accent">{{ entry.department_name }}</span>
+                    <strong data-team-college="{{ entry.team_id }}">{{ entry.college_name }}</strong><br />
+                    <span style="font-size: 0.84rem;" class="text-accent" data-team-dept="{{ entry.team_id }}">{{ entry.department_name }}</span>
+                    <div style="margin-top: 6px;">
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        style="padding: 3px 8px; font-size: 0.75rem;"
+                        data-team-id="{{ entry.team_id }}"
+                        data-college="{{ entry.college_name }}"
+                        data-dept="{{ entry.department_name }}"
+                        onclick="openEditTeamCollegeDeptModal(this)"
+                      >
+                        Edit College / Dept
+                      </button>
+                    </div>
                   </td>
                   <td style="word-break: break-word;">{{ entry.leader_email }}</td>
                   <td>
@@ -477,8 +519,21 @@
             <tr class="team-row" data-team-id="{{ t.id }}" data-receipt-verified="{{ '1' if t.receipt_verified else '0' }}" data-event-ids=",{{ t_ev_ids | join(',') }}," data-search="{{ t.lot_number }} {{ t.college_name|lower }} {{ t.department_name|lower }} {{ t.leader_email|lower }} {% for g in t_groups %}{{ g.event_name|lower }} {% for reg in g.regs %}{{ reg.participant_name|lower }} {% endfor %}{% endfor %}">
               <td><span class="lot-pill">{{ t.lot_number }}</span></td>
               <td>
-                <strong>{{ t.college_name }}</strong><br />
-                <span style="font-size: 0.84rem;" class="text-accent">{{ t.department_name }}</span>
+                <strong data-team-college="{{ t.id }}">{{ t.college_name }}</strong><br />
+                <span style="font-size: 0.84rem;" class="text-accent" data-team-dept="{{ t.id }}">{{ t.department_name }}</span>
+                <div style="margin-top: 6px;">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    style="padding: 3px 8px; font-size: 0.75rem;"
+                    data-team-id="{{ t.id }}"
+                    data-college="{{ t.college_name }}"
+                    data-dept="{{ t.department_name }}"
+                    onclick="openEditTeamCollegeDeptModal(this)"
+                  >
+                    Edit College / Dept
+                  </button>
+                </div>
               </td>
               <td style="word-break: break-word;">{{ t.leader_email }}</td>
               <td>
@@ -1817,6 +1872,30 @@ function doPost(e) {
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" onclick="closeModal('editParticipantModal')">Cancel</button>
       <button type="button" class="btn btn-primary" onclick="submitParticipantEdit()">Save Name</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Team College & Department Modal -->
+<div class="modal-backdrop" id="editTeamCollegeDeptModal">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title">Update College &amp; Department Name</h3>
+      <button type="button" class="modal-close" onclick="closeModal('editTeamCollegeDeptModal')">&times;</button>
+    </div>
+    <input type="hidden" id="editCollegeDeptTeamId" />
+    <div class="form-group">
+      <label class="form-label" for="editTeamCollegeNameInput">College Name *</label>
+      <input type="text" id="editTeamCollegeNameInput" class="form-control" maxlength="255" placeholder="Enter college name" />
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="editTeamDeptNameInput">Department Name *</label>
+      <input type="text" id="editTeamDeptNameInput" class="form-control" maxlength="255" placeholder="Enter department name" />
+    </div>
+    <div id="editCollegeDeptErrorBox" class="alert alert-error" style="display: none;"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('editTeamCollegeDeptModal')">Cancel</button>
+      <button type="button" class="btn btn-primary" id="saveTeamCollegeDeptBtn" onclick="submitTeamCollegeDeptEdit()">Save Changes</button>
     </div>
   </div>
 </div>

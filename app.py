@@ -2676,6 +2676,116 @@ def admin_update_participant_name(reg_id):
         conn.close()
 
 
+@app.route("/admin/api/teams/<int:team_id>/college-department", methods=["PUT"])
+@admin_required
+def admin_update_team_college_dept(team_id):
+    data = request.get_json(silent=True) or {}
+    college_name = _normalize_name(data.get("college_name"))
+    department_name = _normalize_name(data.get("department_name"))
+
+    if not college_name or len(college_name) < 3 or len(college_name) > 255:
+        return jsonify(
+            {"success": False, "error": "College name must be between 3 and 255 characters."}
+        ), 400
+    if not department_name or len(department_name) < 2 or len(department_name) > 255:
+        return jsonify(
+            {"success": False, "error": "Department name must be between 2 and 255 characters."}
+        ), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, verification_status FROM teams WHERE id = %s FOR UPDATE",
+                (team_id,),
+            )
+            team = cur.fetchone()
+            if not team:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Team not found."}), 404
+
+            cur.execute(
+                "SELECT id FROM colleges WHERE LOWER(TRIM(name)) = %s LIMIT 1",
+                (college_name.lower(),),
+            )
+            matched_college = cur.fetchone()
+            new_college_id = matched_college["id"] if matched_college else None
+            new_dept_id = None
+            if new_college_id is not None:
+                cur.execute(
+                    """
+                    SELECT id FROM departments
+                    WHERE college_id = %s AND LOWER(TRIM(name)) = %s
+                    LIMIT 1
+                    """,
+                    (new_college_id, department_name.lower()),
+                )
+                matched_dept = cur.fetchone()
+                if matched_dept:
+                    new_dept_id = matched_dept["id"]
+
+            if team["verification_status"] == "APPROVED":
+                cur.execute(
+                    """
+                    SELECT id, lot_number FROM teams
+                    WHERE verification_status = 'APPROVED'
+                      AND id != %s
+                      AND (
+                          (%s IS NOT NULL AND %s IS NOT NULL AND college_id = %s AND department_id = %s)
+                          OR (LOWER(TRIM(college_name)) = %s AND LOWER(TRIM(department_name)) = %s)
+                      )
+                    LIMIT 1
+                    """,
+                    (
+                        team_id,
+                        new_college_id,
+                        new_dept_id,
+                        new_college_id,
+                        new_dept_id,
+                        college_name.lower(),
+                        department_name.lower(),
+                    ),
+                )
+                conflict = cur.fetchone()
+                if conflict:
+                    conn.rollback()
+                    return jsonify(
+                        {
+                            "success": False,
+                            "error": (
+                                f"{college_name} ({department_name}) is already registered and approved "
+                                f"under Lot #{conflict['lot_number']}."
+                            ),
+                        }
+                    ), 409
+
+            cur.execute(
+                """
+                UPDATE teams
+                SET college_id = %s,
+                    college_name = %s,
+                    department_id = %s,
+                    department_name = %s
+                WHERE id = %s
+                """,
+                (new_college_id, college_name, new_dept_id, department_name, team_id),
+            )
+        conn.commit()
+        return jsonify(
+            {
+                "success": True,
+                "team_id": team_id,
+                "college_name": college_name,
+                "department_name": department_name,
+            }
+        )
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
 @app.route("/admin/files/receipt/<int:team_id>")
 @admin_required
 def admin_download_receipt(team_id):
