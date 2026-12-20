@@ -935,6 +935,9 @@
           <button type="button" class="btn btn-primary" onclick="downloadAllWinnersCertsZip()">
             Download All Events Winners Certificates (ZIP)
           </button>
+          <button type="button" class="btn btn-secondary" onclick="downloadAllParticipationCertsZip()">
+            Download Only Participation Certificates (ZIP)
+          </button>
           <button type="button" class="btn btn-secondary" onclick="downloadAllCertsZip()">
             Download All Colleges Certificates (ZIP)
           </button>
@@ -945,6 +948,9 @@
           </select>
           <button type="button" class="btn btn-secondary btn-sm" onclick="downloadSelectedTeamZip()">
             Download Team ZIP
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadSelectedTeamParticipationZip()">
+            Download Team Participation ZIP
           </button>
           {% endif %}
         </div>
@@ -1000,7 +1006,7 @@
       {% endif %}
       {% if teams %}
       <p style="margin: 10px 0 0; font-size: 0.83rem; color: var(--text-secondary);">
-        Note: Downloaded ZIPs automatically save your current winner selections and include <strong>1st, 2nd &amp; 3rd Place Merit Certificates</strong> (<code>_Winner_1/2/3.pdf</code>) for winners, and <strong>Participation Certificates</strong> (<code>_Participation.pdf</code>) only for non-winning participants.
+        Note: Downloaded ZIPs automatically save your current winner selections and include <strong>1st, 2nd &amp; 3rd Place Merit Certificates</strong> (<code>_Winner_1/2/3.pdf</code>) for winners, and <strong>Participation Certificates</strong> (<code>_Participation.pdf</code>) only for non-winning participants. Use <strong>Download Only Participation Certificates (ZIP)</strong> or <strong>Download Team Participation ZIP</strong> to download only participation certificates.
       </p>
       {% endif %}
     </div>
@@ -1127,7 +1133,7 @@ function doPost(e) {
               <td>{{ log.college_name }}</td>
               <td>{{ log.recipient_email }}</td>
               <td>
-                <span class="event-badge {{ 'badge-success' if log.status == 'SENT' else 'badge-danger' }}">
+                <span class="event-badge {{ 'badge-success' if log.status == 'SENT' else ('badge-warning' if log.status == 'SKIPPED' else 'badge-danger') }}">
                   {{ log.status }}
                 </span>
               </td>
@@ -1689,12 +1695,19 @@ function doPost(e) {
       <h3 class="modal-title">Step 1 of 2: Review Certificate &amp; Receipt Dispatch</h3>
       <button type="button" class="modal-close" onclick="closeModal('publishStep1Modal')">&times;</button>
     </div>
-    <div class="alert alert-info">
+    <div class="alert alert-info" id="publishStep1Summary">
       First, your latest winner selections will be saved. Each registered Team Leader will receive an email with:
       <ul style="margin: 8px 0 0; padding-left: 18px;">
         <li>Official <strong>Certificate of Merit</strong> (1st / 2nd / 3rd Place winners only) &amp; <strong>Certificate of Participation</strong> (non-winning participants only)</li>
         <li>Their submitted <strong>Payment Receipt</strong> attached</li>
       </ul>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="publishCertScope">Certificate Publication Option</label>
+      <select id="publishCertScope" class="form-control" onchange="updatePublishScopePreview()">
+        <option value="all">All Certificates (Merit + Participation) &amp; Payment Receipt</option>
+        <option value="participation">Only Publish Participation Certificates (Non-Winners Only) &amp; Payment Receipt</option>
+      </select>
     </div>
     <div class="form-group">
       <label class="form-label" for="publishTargetTeam">Target Recipients</label>
@@ -1719,7 +1732,7 @@ function doPost(e) {
       <h3 class="modal-title">Step 2 of 2: Final Confirmation to Email Certificates</h3>
       <button type="button" class="modal-close" onclick="closeModal('publishStep2Modal')">&times;</button>
     </div>
-    <div class="alert alert-warning">
+    <div class="alert alert-warning" id="publishStep2Summary">
       <strong>Confirm Dispatch:</strong> This will generate PDF certificates and send emails with payment receipts to the selected Team Leader email address(es).
     </div>
     <div class="form-group">

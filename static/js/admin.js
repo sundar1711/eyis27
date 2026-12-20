@@ -835,6 +835,12 @@
     window.location.href = "/admin/certificates/download-zip?team_id=all&type=winners";
   };
 
+  window.downloadAllParticipationCertsZip = async function () {
+    const ok = await window.saveWinners(true);
+    if (!ok) return;
+    window.location.href = "/admin/certificates/download-zip?team_id=all&type=participation";
+  };
+
   window.downloadAllCertsZip = async function () {
     const ok = await window.saveWinners(true);
     if (!ok) return;
@@ -847,6 +853,14 @@
     const ok = await window.saveWinners(true);
     if (!ok) return;
     window.location.href = "/admin/certificates/download-zip?team_id=" + encodeURIComponent(sel.value);
+  };
+
+  window.downloadSelectedTeamParticipationZip = async function () {
+    const sel = document.getElementById("zipTeamSelect");
+    if (!sel || !sel.value) return;
+    const ok = await window.saveWinners(true);
+    if (!ok) return;
+    window.location.href = "/admin/certificates/download-zip?team_id=" + encodeURIComponent(sel.value) + "&type=participation";
   };
 
   window.downloadWinnersListPdf = async function () {
@@ -959,13 +973,47 @@
     }
   };
 
+  window.updatePublishScopePreview = function () {
+    const scopeEl = document.getElementById("publishCertScope");
+    const step1Box = document.getElementById("publishStep1Summary");
+    const step2Box = document.getElementById("publishStep2Summary");
+    const btn = document.getElementById("executePublishBtn");
+    const participationOnly = scopeEl && scopeEl.value === "participation";
+
+    if (step1Box) {
+      step1Box.innerHTML = participationOnly
+        ? `First, your latest winner selections will be saved. Each selected Team Leader with non-winning participants will receive an email with:
+           <ul style="margin: 8px 0 0; padding-left: 18px;">
+             <li><strong>Only Certificate of Participation</strong> (non-winning participants only; 1st / 2nd / 3rd Place Merit certificates are excluded)</li>
+             <li>Their submitted <strong>Payment Receipt</strong> attached (teams with only winners are skipped)</li>
+           </ul>`
+        : `First, your latest winner selections will be saved. Each registered Team Leader will receive an email with:
+           <ul style="margin: 8px 0 0; padding-left: 18px;">
+             <li>Official <strong>Certificate of Merit</strong> (1st / 2nd / 3rd Place winners only) &amp; <strong>Certificate of Participation</strong> (non-winning participants only)</li>
+             <li>Their submitted <strong>Payment Receipt</strong> attached</li>
+           </ul>`;
+    }
+    if (step2Box) {
+      step2Box.innerHTML = participationOnly
+        ? `<strong>Confirm Dispatch (Only Participation Certificates):</strong> This will generate <strong>ONLY Participation Certificate</strong> PDFs (excluding Merit/Winner certificates) and send emails with payment receipts to the selected Team Leader email address(es). Teams with no non-winning participants will be skipped.`
+        : `<strong>Confirm Dispatch:</strong> This will generate PDF certificates and send emails with payment receipts to the selected Team Leader email address(es).`;
+    }
+    if (btn) {
+      btn.textContent = participationOnly
+        ? "Send Participation Certificates & Receipts Now"
+        : "Send Certificates & Receipts Now";
+    }
+  };
+
   window.openPublishStep1 = function () {
+    window.updatePublishScopePreview();
     document.getElementById("publishStep1Modal").classList.add("open");
   };
 
   window.proceedToPublishStep2 = async function () {
     const saved = await saveWinners();
     if (!saved) return;
+    window.updatePublishScopePreview();
     closeModal("publishStep1Modal");
     document.getElementById("confirmPublishPhrase").value = "";
     document.getElementById("publishStatusOutput").style.display = "none";
@@ -975,6 +1023,11 @@
   window.executePublishCertificates = async function () {
     const phrase = document.getElementById("confirmPublishPhrase").value.trim().toUpperCase();
     const targetTeam = document.getElementById("publishTargetTeam").value;
+    const scopeEl = document.getElementById("publishCertScope");
+    const certScope = scopeEl ? scopeEl.value : "all";
+    const defaultBtnText = certScope === "participation"
+      ? "Send Participation Certificates & Receipts Now"
+      : "Send Certificates & Receipts Now";
     const statusBox = document.getElementById("publishStatusOutput");
     const btn = document.getElementById("executePublishBtn");
 
@@ -993,7 +1046,7 @@
       const resp = await fetch("/admin/api/send-certificates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ team_id: targetTeam, confirm_phrase: phrase }),
+        body: JSON.stringify({ team_id: targetTeam, cert_scope: certScope, confirm_phrase: phrase }),
       });
       const data = await resp.json();
       if (!resp.ok) {
@@ -1002,8 +1055,13 @@
         statusBox.style.display = "block";
         return;
       }
-      statusBox.className = data.failed_count === 0 ? "alert alert-success" : "alert alert-warning";
-      statusBox.textContent = `Completed: ${data.sent_count} sent, ${data.failed_count} failed. Reloading logs...`;
+      const skippedCount = Number(data.skipped_count || 0);
+      statusBox.className = (data.failed_count === 0 && (data.sent_count > 0 || skippedCount === 0))
+        ? "alert alert-success"
+        : "alert alert-warning";
+      statusBox.textContent = skippedCount > 0
+        ? `Completed: ${data.sent_count} sent, ${skippedCount} skipped, ${data.failed_count} failed. Reloading logs...`
+        : `Completed: ${data.sent_count} sent, ${data.failed_count} failed. Reloading logs...`;
       statusBox.style.display = "block";
       setTimeout(() => window.location.reload(), 1600);
     } catch (e) {
@@ -1012,7 +1070,7 @@
       statusBox.style.display = "block";
     } finally {
       btn.disabled = false;
-      btn.textContent = "Send Certificates & Receipts Now";
+      btn.textContent = defaultBtnText;
     }
   };
 

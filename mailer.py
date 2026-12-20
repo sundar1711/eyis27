@@ -275,7 +275,7 @@ def _safe_filename(text):
     return "_".join(filter(None, cleaned.split("_"))) or "file"
 
 
-def _prepare_team_email_data(team, registrations, settings, logo_path):
+def _prepare_team_email_data(team, registrations, settings, logo_path, participation_only=False):
     ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
     ev_slug = _safe_filename(ev_title)
     event_date = settings.get("event_date", "7th January, 2027")
@@ -284,24 +284,36 @@ def _prepare_team_email_data(team, registrations, settings, logo_path):
     department_name = team["department_name"]
     recipient = team["leader_email"]
 
-    subject = f"{ev_title} Certificates & Payment Receipt | Lot #{lot_no} – {college_name}"
-    cert_regs = filter_certificate_registrations(registrations)
+    cert_label = "Participation Certificates" if participation_only else "Certificates"
+    subject = f"{ev_title} {cert_label} & Payment Receipt | Lot #{lot_no} – {college_name}"
+    cert_regs = filter_certificate_registrations(registrations, participation_only=participation_only)
 
     rank_map = {1: "First Place", 2: "Second Place", 3: "Third Place"}
     summary_lines = []
     for reg in cert_regs:
-        r_label = rank_map.get(reg.get("winner_rank"), "Participation")
+        r_label = "Participation" if participation_only else rank_map.get(reg.get("winner_rank"), "Participation")
         summary_lines.append(f"  - {reg['participant_name']} ({reg['event_name']}) : {r_label}")
+
+    cert_intro = (
+        "Please find attached the digital participation certificates for your team along with your submitted payment receipt:\n\n"
+        if participation_only
+        else "Please find attached the digital certificates for your team along with your submitted payment receipt:\n\n"
+    )
+    cert_attachment_line = (
+        "  1. Participation Certificate(s) (non-winning participants) (PDF)\n"
+        if participation_only
+        else "  1. Merit Certificate(s) (1st / 2nd / 3rd Place) & Participation Certificate(s) (non-winning participants) (PDF)\n"
+    )
 
     body = (
         f"Dear Coordinator / Team Leader ({college_name} – {department_name}),\n\n"
         f"Greetings from the Department of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar!\n\n"
         f"Thank you for participating in {ev_title} — State Level Inter-Collegiate Meet (Lot Number: {lot_no}).\n"
-        f"Please find attached the digital certificates for your team along with your submitted payment receipt:\n\n"
+        + cert_intro
         + "\n".join(summary_lines)
         + "\n\nAttached Files:\n"
-        "  1. Merit Certificate(s) (1st / 2nd / 3rd Place) & Participation Certificate(s) (non-winning participants) (PDF)\n"
-        "  2. Submitted Registration Payment Receipt\n\n"
+        + cert_attachment_line
+        + "  2. Submitted Registration Payment Receipt\n\n"
         "Warm regards,\n"
         f"Organizing Committee — {ev_title}\n"
         "Department of Information Technology\n"
@@ -357,9 +369,9 @@ def _prepare_team_email_data(team, registrations, settings, logo_path):
     return recipient, subject, body, attachments
 
 
-def build_team_certificates_message(team, registrations, settings, logo_path, smtp_cfg):
+def build_team_certificates_message(team, registrations, settings, logo_path, smtp_cfg, participation_only=False):
     recipient, subject, body, attachments = _prepare_team_email_data(
-        team, registrations, settings, logo_path
+        team, registrations, settings, logo_path, participation_only=participation_only
     )
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -454,10 +466,10 @@ def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, att
         return
 
 
-def send_team_certificates_email(team, registrations, settings, logo_path, server=None):
+def send_team_certificates_email(team, registrations, settings, logo_path, server=None, participation_only=False):
     """
-    Generates all winner/participation certificates for the team,
-    attaches them alongside the team's uploaded payment receipt,
+    Generates winner/participation certificates (or only participation certificates when participation_only=True)
+    for the team, attaches them alongside the team's uploaded payment receipt,
     and emails them to team['leader_email'] via SMTP or HTTPS transport.
     """
     smtp_cfg = _resolve_smtp_config(settings)
@@ -465,14 +477,14 @@ def send_team_certificates_email(team, registrations, settings, logo_path, serve
 
     if transport in ("brevo", "resend", "webhook"):
         recipient, subject, body, attachments = _prepare_team_email_data(
-            team, registrations, settings, logo_path
+            team, registrations, settings, logo_path, participation_only=participation_only
         )
         _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, attachments)
         active = server if server is not None else {"_https_transport": transport, "cfg": smtp_cfg}
         return (subject, active) if server is not None else subject
 
     msg, subject = build_team_certificates_message(
-        team, registrations, settings, logo_path, smtp_cfg
+        team, registrations, settings, logo_path, smtp_cfg, participation_only=participation_only
     )
 
     own_server = server is None

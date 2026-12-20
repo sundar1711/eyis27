@@ -3003,10 +3003,13 @@ def admin_download_certificates_zip():
     - team_id=<id>: ZIP containing that team's certificate PDFs.
     - team_id=all&type=all: ZIP containing one folder per team/college with their certificate PDFs.
     - team_id=all&type=winners: ZIP containing ONLY 1st/2nd/3rd place winner certificates across all events.
+    - team_id=all&type=participation: ZIP containing ONLY non-winning participation certificates across all teams.
+    - team_id=<id>&type=participation: ZIP containing ONLY non-winning participation certificates for that team.
     """
     team_id_raw = request.args.get("team_id", "all")
     cert_type = (request.args.get("type") or "all").strip().lower()
     winners_only = cert_type == "winners"
+    participation_only = cert_type == "participation"
 
     conn = get_connection(autocommit=True)
     try:
@@ -3074,6 +3077,7 @@ def admin_download_certificates_zip():
                 return "No registered teams found.", 404
 
             zip_buf = io.BytesIO()
+            cert_count = 0
             with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
                 single_team = len(teams) == 1 and team_id_raw != "all"
                 for team in teams:
@@ -3094,7 +3098,9 @@ def admin_download_certificates_zip():
                     lot_no = team["lot_number"]
                     college_slug = _safe_zip_part(team["college_name"])
 
-                    cert_regs = filter_certificate_registrations(regs)
+                    cert_regs = filter_certificate_registrations(regs, participation_only=participation_only)
+                    if not cert_regs:
+                        continue
                     for reg in cert_regs:
                         pdf_buf = generate_certificate_pdf(
                             participant_name=reg["participant_name"],
@@ -3121,13 +3127,24 @@ def admin_download_certificates_zip():
                             else f"Lot_{lot_no}_{college_slug}/{pdf_name}"
                         )
                         zf.writestr(arcname, pdf_buf.read())
+                        cert_count += 1
+
+            if cert_count == 0:
+                if participation_only:
+                    return "No participation certificates found (all registered participants are event winners or no registrations exist).", 404
+                return "No certificates found for the selected team(s).", 404
 
             zip_buf.seek(0)
             if len(teams) == 1 and team_id_raw != "all":
                 t0 = teams[0]
-                dl_name = f"{ev_slug}_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_Certificates.zip"
+                suffix = "Participation_Certificates" if participation_only else "Certificates"
+                dl_name = f"{ev_slug}_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_{suffix}.zip"
             else:
-                dl_name = f"{ev_slug}_All_Colleges_Certificates.zip"
+                dl_name = (
+                    f"{ev_slug}_All_Colleges_Participation_Certificates.zip"
+                    if participation_only
+                    else f"{ev_slug}_All_Colleges_Certificates.zip"
+                )
 
             return send_file(
                 zip_buf,
@@ -3162,6 +3179,10 @@ def admin_test_smtp():
 def admin_send_certificates():
     data = request.get_json(silent=True) or {}
     team_id_target = data.get("team_id")  # None/"all" or specific team_id
+    cert_scope = (data.get("cert_scope") or "all").strip().lower()
+    if cert_scope not in ("all", "participation"):
+        return jsonify({"success": False, "error": "Invalid certificate publication option."}), 400
+    participation_only = cert_scope == "participation"
     confirm_phrase = (data.get("confirm_phrase") or "").strip().upper()
     if confirm_phrase != "PUBLISH":
         return jsonify(
@@ -3198,6 +3219,7 @@ def admin_send_certificates():
 
         results = []
         sent_count = 0
+        skipped_count = 0
         failed_count = 0
 
         for team in teams:
@@ -3214,15 +3236,50 @@ def admin_send_certificates():
                 )
                 regs = cur.fetchall()
 
+            if participation_only:
+                part_regs = filter_certificate_registrations(regs, participation_only=True)
+                if not part_regs:
+                    subject = f"{ev_title} Participation Certificates & Payment Receipt | Lot #{team['lot_number']}"
+                    status = "SKIPPED"
+                    err_msg = "Skipped (Participation Only): no non-winning participants in this team"
+                    skipped_count += 1
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            INSERT INTO email_logs (team_id, recipient_email, subject, status, error_message)
+                            VALUES (%s, %s, %s, %s, %s)
+                            """,
+                            (team["id"], team["leader_email"], subject, status, err_msg),
+                        )
+                    results.append(
+                        {
+                            "lot_number": team["lot_number"],
+                            "email": team["leader_email"],
+                            "status": status,
+                            "error": err_msg,
+                        }
+                    )
+                    continue
+
             try:
                 subject, smtp_server = send_team_certificates_email(
-                    team, regs, settings, LOGO_PATH, server=smtp_server
+                    team,
+                    regs,
+                    settings,
+                    LOGO_PATH,
+                    server=smtp_server,
+                    participation_only=participation_only,
                 )
                 status = "SENT"
-                err_msg = None
+                err_msg = (
+                    "Participation certificates & payment receipt delivered"
+                    if participation_only
+                    else None
+                )
                 sent_count += 1
             except Exception as exc:
-                subject = f"{ev_title} Certificates & Payment Receipt | Lot #{team['lot_number']}"
+                cert_label = "Participation Certificates" if participation_only else "Certificates"
+                subject = f"{ev_title} {cert_label} & Payment Receipt | Lot #{team['lot_number']}"
                 status = "FAILED"
                 err_msg = str(exc)
                 failed_count += 1
@@ -3249,7 +3306,9 @@ def admin_send_certificates():
             {
                 "success": failed_count == 0,
                 "sent_count": sent_count,
+                "skipped_count": skipped_count,
                 "failed_count": failed_count,
+                "cert_scope": cert_scope,
                 "results": results,
             }
         )

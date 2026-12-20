@@ -887,14 +887,17 @@ def generate_detailed_feedback_pdf(
     return buffer
 
 
-def filter_certificate_registrations(registrations, winners_only=False):
+def filter_certificate_registrations(registrations, winners_only=False, participation_only=False):
     """
     Returns registration rows for certificate generation:
     - When winners_only=True, returns only registrations with winner_rank in (1, 2, 3).
+    - When participation_only=True, returns only non-winning registrations (winner_rank not in (1, 2, 3)).
     - Otherwise returns all registrations (Merit for winners, Participation for others).
     """
     if winners_only:
         return [r for r in registrations if r.get("winner_rank") in (1, 2, 3)]
+    if participation_only:
+        return [r for r in registrations if r.get("winner_rank") not in (1, 2, 3)]
     return list(registrations)
 
 
