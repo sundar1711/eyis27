@@ -1,6 +1,7 @@
 import hmac
 import io
 import json
+import mimetypes
 import os
 import re
 import threading
@@ -3363,23 +3364,79 @@ def admin_test_smtp():
         return jsonify({"success": False, "error": str(exc)}), 400
 
 
+def _parse_bool_flag(val, default=True):
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    s = str(val).strip().lower()
+    if s in ("true", "1", "yes", "on"):
+        return True
+    if s in ("false", "0", "no", "off"):
+        return False
+    return default
+
+
+def _build_extra_email_attachment(file_storage, custom_name=""):
+    if not file_storage or not file_storage.filename:
+        return None
+    orig_safe = secure_filename(file_storage.filename) or "attachment"
+    orig_ext = orig_safe.rsplit(".", 1)[1].lower() if "." in orig_safe else ""
+    custom_clean = secure_filename((custom_name or "").strip())
+    if custom_clean:
+        final_name = f"{custom_clean}.{orig_ext}" if (orig_ext and "." not in custom_clean) else custom_clean
+    else:
+        final_name = orig_safe
+
+    raw_bytes = file_storage.read()
+    if not raw_bytes:
+        raise ValueError("Uploaded extra attachment file is empty.")
+
+    mime_type, _ = mimetypes.guess_type(final_name)
+    if not mime_type:
+        mime_type = file_storage.mimetype or "application/octet-stream"
+    if "/" in mime_type:
+        maintype, subtype = mime_type.split("/", 1)
+    else:
+        maintype, subtype = "application", "octet-stream"
+    return {
+        "filename": final_name,
+        "maintype": maintype,
+        "subtype": subtype,
+        "content_type": f"{maintype}/{subtype}",
+        "data": raw_bytes,
+    }
+
+
 @app.route("/admin/api/send-certificates", methods=["POST"])
 @admin_required
 def admin_send_certificates():
-    data = request.get_json(silent=True) or {}
+    if request.files or request.form:
+        data = request.form
+    else:
+        data = request.get_json(silent=True) or {}
+
     team_id_target = data.get("team_id")  # None/"all" or specific team_id
     cert_scope = (data.get("cert_scope") or "all").strip().lower()
     if cert_scope not in ("all", "participation"):
         return jsonify({"success": False, "error": "Invalid certificate publication option."}), 400
     participation_only = cert_scope == "participation"
+    include_receipt = _parse_bool_flag(data.get("include_receipt"), default=True)
     confirm_phrase = (data.get("confirm_phrase") or "").strip().upper()
     if confirm_phrase != "PUBLISH":
         return jsonify(
             {
                 "success": False,
-                "error": "Second-step confirmation failed. Please type PUBLISH to confirm sending certificates and receipts.",
+                "error": "Second-step confirmation failed. Please type PUBLISH to confirm sending certificates.",
             }
         ), 400
+
+    extra_file = request.files.get("extra_file")
+    extra_file_name = (data.get("extra_file_name") or "").strip()
+    try:
+        extra_attachment = _build_extra_email_attachment(extra_file, extra_file_name)
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
 
     conn = get_connection(autocommit=True)
     smtp_server = None
@@ -3410,6 +3467,7 @@ def admin_send_certificates():
         sent_count = 0
         skipped_count = 0
         failed_count = 0
+        subject_suffix = " & Payment Receipt" if include_receipt else ""
 
         for team in teams:
             with conn.cursor() as cur:
@@ -3428,7 +3486,7 @@ def admin_send_certificates():
             if participation_only:
                 part_regs = filter_certificate_registrations(regs, participation_only=True)
                 if not part_regs:
-                    subject = f"{ev_title} Participation Certificates & Payment Receipt | Lot #{team['lot_number']}"
+                    subject = f"{ev_title} Participation Certificates{subject_suffix} | Lot #{team['lot_number']}"
                     status = "SKIPPED"
                     err_msg = "Skipped (Participation Only): no non-winning participants in this team"
                     skipped_count += 1
@@ -3458,17 +3516,24 @@ def admin_send_certificates():
                     LOGO_PATH,
                     server=smtp_server,
                     participation_only=participation_only,
+                    include_receipt=include_receipt,
+                    extra_attachment=extra_attachment,
                 )
                 status = "SENT"
+                delivered_parts = ["Participation certificates" if participation_only else "Certificates"]
+                if include_receipt:
+                    delivered_parts.append("payment receipt")
+                if extra_attachment:
+                    delivered_parts.append(extra_attachment["filename"])
                 err_msg = (
-                    "Participation certificates & payment receipt delivered"
-                    if participation_only
+                    f"{' + '.join(delivered_parts)} delivered"
+                    if (participation_only or not include_receipt or extra_attachment)
                     else None
                 )
                 sent_count += 1
             except Exception as exc:
                 cert_label = "Participation Certificates" if participation_only else "Certificates"
-                subject = f"{ev_title} {cert_label} & Payment Receipt | Lot #{team['lot_number']}"
+                subject = f"{ev_title} {cert_label}{subject_suffix} | Lot #{team['lot_number']}"
                 status = "FAILED"
                 err_msg = str(exc)
                 failed_count += 1

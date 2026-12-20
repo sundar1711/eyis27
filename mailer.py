@@ -275,7 +275,15 @@ def _safe_filename(text):
     return "_".join(filter(None, cleaned.split("_"))) or "file"
 
 
-def _prepare_team_email_data(team, registrations, settings, logo_path, participation_only=False):
+def _prepare_team_email_data(
+    team,
+    registrations,
+    settings,
+    logo_path,
+    participation_only=False,
+    include_receipt=True,
+    extra_attachment=None,
+):
     ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
     ev_slug = _safe_filename(ev_title)
     event_date = settings.get("event_date", "7th January, 2027")
@@ -285,7 +293,9 @@ def _prepare_team_email_data(team, registrations, settings, logo_path, participa
     recipient = team["leader_email"]
 
     cert_label = "Participation Certificates" if participation_only else "Certificates"
-    subject = f"{ev_title} {cert_label} & Payment Receipt | Lot #{lot_no} – {college_name}"
+    has_extra = bool(extra_attachment and extra_attachment.get("data") and extra_attachment.get("filename"))
+    subject_suffix = " & Payment Receipt" if include_receipt else ""
+    subject = f"{ev_title} {cert_label}{subject_suffix} | Lot #{lot_no} – {college_name}"
     cert_regs = filter_certificate_registrations(registrations, participation_only=participation_only)
 
     rank_map = {1: "First Place", 2: "Second Place", 3: "Third Place"}
@@ -294,16 +304,27 @@ def _prepare_team_email_data(team, registrations, settings, logo_path, participa
         r_label = "Participation" if participation_only else rank_map.get(reg.get("winner_rank"), "Participation")
         summary_lines.append(f"  - {reg['participant_name']} ({reg['event_name']}) : {r_label}")
 
-    cert_intro = (
-        "Please find attached the digital participation certificates for your team along with your submitted payment receipt:\n\n"
-        if participation_only
-        else "Please find attached the digital certificates for your team along with your submitted payment receipt:\n\n"
-    )
+    cert_noun = "digital participation certificates" if participation_only else "digital certificates"
+    if include_receipt and has_extra:
+        along_phrase = f" along with your submitted payment receipt and {extra_attachment['filename']}"
+    elif include_receipt:
+        along_phrase = " along with your submitted payment receipt"
+    elif has_extra:
+        along_phrase = f" along with {extra_attachment['filename']}"
+    else:
+        along_phrase = ""
+    cert_intro = f"Please find attached the {cert_noun} for your team{along_phrase}:\n\n"
+
     cert_attachment_line = (
-        "  1. Participation Certificate(s) (non-winning participants) (PDF)\n"
+        "  1. Participation Certificate(s) (non-winning participants) (PDF)"
         if participation_only
-        else "  1. Merit Certificate(s) (1st / 2nd / 3rd Place) & Participation Certificate(s) (non-winning participants) (PDF)\n"
+        else "  1. Merit Certificate(s) (1st / 2nd / 3rd Place) & Participation Certificate(s) (non-winning participants) (PDF)"
     )
+    attached_lines = [cert_attachment_line]
+    if include_receipt:
+        attached_lines.append(f"  {len(attached_lines) + 1}. Submitted Registration Payment Receipt")
+    if has_extra:
+        attached_lines.append(f"  {len(attached_lines) + 1}. {extra_attachment['filename']}")
 
     body = (
         f"Dear Coordinator / Team Leader ({college_name} – {department_name}),\n\n"
@@ -312,9 +333,8 @@ def _prepare_team_email_data(team, registrations, settings, logo_path, participa
         + cert_intro
         + "\n".join(summary_lines)
         + "\n\nAttached Files:\n"
-        + cert_attachment_line
-        + "  2. Submitted Registration Payment Receipt\n\n"
-        "Warm regards,\n"
+        + "\n".join(attached_lines)
+        + "\n\nWarm regards,\n"
         f"Organizing Committee — {ev_title}\n"
         "Department of Information Technology\n"
         "Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar – 626001\n"
@@ -346,32 +366,59 @@ def _prepare_team_email_data(team, registrations, settings, logo_path, participa
             }
         )
 
-    receipt_path = team.get("payment_receipt_path")
-    if receipt_path and os.path.exists(receipt_path):
-        mime_type, _ = mimetypes.guess_type(receipt_path)
-        if mime_type and "/" in mime_type:
-            maintype, subtype = mime_type.split("/", 1)
-        else:
-            maintype, subtype = "application", "octet-stream"
-        orig_name = team.get("payment_receipt_original_name") or os.path.basename(receipt_path)
-        attach_name = f"Payment_Receipt_Lot{lot_no}_{orig_name}"
-        with open(receipt_path, "rb") as rf:
-            attachments.append(
-                {
-                    "filename": attach_name,
-                    "maintype": maintype,
-                    "subtype": subtype,
-                    "content_type": f"{maintype}/{subtype}",
-                    "data": rf.read(),
-                }
-            )
+    if include_receipt:
+        receipt_path = team.get("payment_receipt_path")
+        if receipt_path and os.path.exists(receipt_path):
+            mime_type, _ = mimetypes.guess_type(receipt_path)
+            if mime_type and "/" in mime_type:
+                maintype, subtype = mime_type.split("/", 1)
+            else:
+                maintype, subtype = "application", "octet-stream"
+            orig_name = team.get("payment_receipt_original_name") or os.path.basename(receipt_path)
+            attach_name = f"Payment_Receipt_Lot{lot_no}_{orig_name}"
+            with open(receipt_path, "rb") as rf:
+                attachments.append(
+                    {
+                        "filename": attach_name,
+                        "maintype": maintype,
+                        "subtype": subtype,
+                        "content_type": f"{maintype}/{subtype}",
+                        "data": rf.read(),
+                    }
+                )
+
+    if has_extra:
+        attachments.append(
+            {
+                "filename": extra_attachment["filename"],
+                "maintype": extra_attachment.get("maintype") or "application",
+                "subtype": extra_attachment.get("subtype") or "octet-stream",
+                "content_type": extra_attachment.get("content_type") or "application/octet-stream",
+                "data": extra_attachment["data"],
+            }
+        )
 
     return recipient, subject, body, attachments
 
 
-def build_team_certificates_message(team, registrations, settings, logo_path, smtp_cfg, participation_only=False):
+def build_team_certificates_message(
+    team,
+    registrations,
+    settings,
+    logo_path,
+    smtp_cfg,
+    participation_only=False,
+    include_receipt=True,
+    extra_attachment=None,
+):
     recipient, subject, body, attachments = _prepare_team_email_data(
-        team, registrations, settings, logo_path, participation_only=participation_only
+        team,
+        registrations,
+        settings,
+        logo_path,
+        participation_only=participation_only,
+        include_receipt=include_receipt,
+        extra_attachment=extra_attachment,
     )
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -466,10 +513,19 @@ def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, att
         return
 
 
-def send_team_certificates_email(team, registrations, settings, logo_path, server=None, participation_only=False):
+def send_team_certificates_email(
+    team,
+    registrations,
+    settings,
+    logo_path,
+    server=None,
+    participation_only=False,
+    include_receipt=True,
+    extra_attachment=None,
+):
     """
     Generates winner/participation certificates (or only participation certificates when participation_only=True)
-    for the team, attaches them alongside the team's uploaded payment receipt,
+    for the team, optionally attaches the team's uploaded payment receipt and/or an extra uploaded file,
     and emails them to team['leader_email'] via SMTP or HTTPS transport.
     """
     smtp_cfg = _resolve_smtp_config(settings)
@@ -477,14 +533,27 @@ def send_team_certificates_email(team, registrations, settings, logo_path, serve
 
     if transport in ("brevo", "resend", "webhook"):
         recipient, subject, body, attachments = _prepare_team_email_data(
-            team, registrations, settings, logo_path, participation_only=participation_only
+            team,
+            registrations,
+            settings,
+            logo_path,
+            participation_only=participation_only,
+            include_receipt=include_receipt,
+            extra_attachment=extra_attachment,
         )
         _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, attachments)
         active = server if server is not None else {"_https_transport": transport, "cfg": smtp_cfg}
         return (subject, active) if server is not None else subject
 
     msg, subject = build_team_certificates_message(
-        team, registrations, settings, logo_path, smtp_cfg, participation_only=participation_only
+        team,
+        registrations,
+        settings,
+        logo_path,
+        smtp_cfg,
+        participation_only=participation_only,
+        include_receipt=include_receipt,
+        extra_attachment=extra_attachment,
     )
 
     own_server = server is None

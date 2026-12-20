@@ -1153,35 +1153,81 @@
     }
   };
 
+  function getEffectivePublishExtraName() {
+    const fileInp = document.getElementById("publishExtraFile");
+    const nameInp = document.getElementById("publishExtraFileName");
+    const file = fileInp && fileInp.files && fileInp.files[0];
+    if (!file) return "";
+    const orig = file.name || "attachment";
+    const dotIdx = orig.lastIndexOf(".");
+    const ext = dotIdx > 0 ? orig.slice(dotIdx + 1) : "";
+    const custom = nameInp ? nameInp.value.trim() : "";
+    if (!custom) return orig;
+    if (ext && !custom.includes(".")) return `${custom}.${ext}`;
+    return custom;
+  }
+
+  window.onPublishExtraFileChange = function () {
+    const fileInp = document.getElementById("publishExtraFile");
+    const clearBtn = document.getElementById("clearPublishExtraFileBtn");
+    const hasFile = !!(fileInp && fileInp.files && fileInp.files.length > 0);
+    if (clearBtn) clearBtn.style.display = hasFile ? "inline-flex" : "none";
+    window.updatePublishScopePreview();
+  };
+
+  window.clearPublishExtraFile = function () {
+    const fileInp = document.getElementById("publishExtraFile");
+    const nameInp = document.getElementById("publishExtraFileName");
+    const clearBtn = document.getElementById("clearPublishExtraFileBtn");
+    if (fileInp) fileInp.value = "";
+    if (nameInp) nameInp.value = "";
+    if (clearBtn) clearBtn.style.display = "none";
+    window.updatePublishScopePreview();
+  };
+
+  function getPublishButtonLabel(participationOnly, includeReceipt, extraName) {
+    const parts = [participationOnly ? "Participation Certificates" : "Certificates"];
+    if (includeReceipt) parts.push("Receipts");
+    if (extraName) parts.push("Uploaded File");
+    return "Send " + parts.join(" & ") + " Now";
+  }
+
   window.updatePublishScopePreview = function () {
     const scopeEl = document.getElementById("publishCertScope");
+    const receiptChk = document.getElementById("publishIncludeReceipt");
     const step1Box = document.getElementById("publishStep1Summary");
     const step2Box = document.getElementById("publishStep2Summary");
     const btn = document.getElementById("executePublishBtn");
     const participationOnly = scopeEl && scopeEl.value === "participation";
+    const includeReceipt = receiptChk ? receiptChk.checked : true;
+    const extraName = getEffectivePublishExtraName();
 
     if (step1Box) {
-      step1Box.innerHTML = participationOnly
-        ? `First, your latest winner selections will be saved. Each selected Team Leader with non-winning participants will receive an email with:
-           <ul style="margin: 8px 0 0; padding-left: 18px;">
-             <li><strong>Only Certificate of Participation</strong> (non-winning participants only; 1st / 2nd / 3rd Place Merit certificates are excluded)</li>
-             <li>Their submitted <strong>Payment Receipt</strong> attached (teams with only winners are skipped)</li>
-           </ul>`
-        : `First, your latest winner selections will be saved. Each registered Team Leader will receive an email with:
-           <ul style="margin: 8px 0 0; padding-left: 18px;">
-             <li>Official <strong>Certificate of Merit</strong> (1st / 2nd / 3rd Place winners only) &amp; <strong>Certificate of Participation</strong> (non-winning participants only)</li>
-             <li>Their submitted <strong>Payment Receipt</strong> attached</li>
-           </ul>`;
+      const certLi = participationOnly
+        ? `<li><strong>Only Certificate of Participation</strong> (non-winning participants only; 1st / 2nd / 3rd Place Merit certificates are excluded)</li>`
+        : `<li>Official <strong>Certificate of Merit</strong> (1st / 2nd / 3rd Place winners only) &amp; <strong>Certificate of Participation</strong> (non-winning participants only)</li>`;
+      const receiptLi = includeReceipt
+        ? `<li>Their submitted <strong>Payment Receipt</strong> attached${participationOnly ? " (teams with only winners are skipped)" : ""}</li>`
+        : `<li><strong>Payment Receipt:</strong> <em>Not attached</em>${participationOnly ? " (teams with only winners are skipped)" : ""}</li>`;
+      const extraLi = extraName
+        ? `<li>Uploaded extra file: <strong>${escapeHtmlText(extraName)}</strong></li>`
+        : "";
+      const leadText = participationOnly
+        ? "First, your latest winner selections will be saved. Each selected Team Leader with non-winning participants will receive an email with:"
+        : "First, your latest winner selections will be saved. Each registered Team Leader will receive an email with:";
+      step1Box.innerHTML = `${leadText}<ul style="margin: 8px 0 0; padding-left: 18px;">${certLi}${receiptLi}${extraLi}</ul>`;
     }
+
     if (step2Box) {
+      const receiptDesc = includeReceipt ? "with submitted payment receipts" : "<strong>without</strong> payment receipts";
+      const extraDesc = extraName ? ` and attached file <strong>${escapeHtmlText(extraName)}</strong>` : "";
       step2Box.innerHTML = participationOnly
-        ? `<strong>Confirm Dispatch (Only Participation Certificates):</strong> This will generate <strong>ONLY Participation Certificate</strong> PDFs (excluding Merit/Winner certificates) and send emails with payment receipts to the selected Team Leader email address(es). Teams with no non-winning participants will be skipped.`
-        : `<strong>Confirm Dispatch:</strong> This will generate PDF certificates and send emails with payment receipts to the selected Team Leader email address(es).`;
+        ? `<strong>Confirm Dispatch (Only Participation Certificates):</strong> This will generate <strong>ONLY Participation Certificate</strong> PDFs (excluding Merit/Winner certificates) and send emails ${receiptDesc}${extraDesc} to the selected Team Leader email address(es). Teams with no non-winning participants will be skipped.`
+        : `<strong>Confirm Dispatch:</strong> This will generate PDF certificates and send emails ${receiptDesc}${extraDesc} to the selected Team Leader email address(es).`;
     }
+
     if (btn) {
-      btn.textContent = participationOnly
-        ? "Send Participation Certificates & Receipts Now"
-        : "Send Certificates & Receipts Now";
+      btn.textContent = getPublishButtonLabel(participationOnly, includeReceipt, extraName);
     }
   };
 
@@ -1204,10 +1250,19 @@
     const phrase = document.getElementById("confirmPublishPhrase").value.trim().toUpperCase();
     const targetTeam = document.getElementById("publishTargetTeam").value;
     const scopeEl = document.getElementById("publishCertScope");
+    const receiptChk = document.getElementById("publishIncludeReceipt");
+    const extraFileInp = document.getElementById("publishExtraFile");
+    const extraNameInp = document.getElementById("publishExtraFileName");
+
     const certScope = scopeEl ? scopeEl.value : "all";
-    const defaultBtnText = certScope === "participation"
-      ? "Send Participation Certificates & Receipts Now"
-      : "Send Certificates & Receipts Now";
+    const includeReceipt = receiptChk ? receiptChk.checked : true;
+    const extraFile = extraFileInp && extraFileInp.files && extraFileInp.files[0];
+    const extraFileName = extraNameInp ? extraNameInp.value.trim() : "";
+    const defaultBtnText = getPublishButtonLabel(
+      certScope === "participation",
+      includeReceipt,
+      getEffectivePublishExtraName()
+    );
     const statusBox = document.getElementById("publishStatusOutput");
     const btn = document.getElementById("executePublishBtn");
 
@@ -1222,11 +1277,20 @@
     btn.textContent = "Sending Emails...";
     statusBox.style.display = "none";
 
+    const formData = new FormData();
+    formData.append("team_id", targetTeam);
+    formData.append("cert_scope", certScope);
+    formData.append("include_receipt", includeReceipt ? "true" : "false");
+    formData.append("confirm_phrase", phrase);
+    if (extraFile) {
+      formData.append("extra_file", extraFile);
+      formData.append("extra_file_name", extraFileName);
+    }
+
     try {
       const resp = await fetch("/admin/api/send-certificates", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ team_id: targetTeam, cert_scope: certScope, confirm_phrase: phrase }),
+        body: formData,
       });
       const data = await resp.json();
       if (!resp.ok) {

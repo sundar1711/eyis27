@@ -1050,7 +1050,7 @@
             Download Participations List (Team-Wise PDF)
           </button>
           <button type="button" class="btn btn-secondary" onclick="saveWinners()">Save Winners Selection</button>
-          <button type="button" class="btn btn-primary" onclick="openPublishStep1()">Publish &amp; Email Certificates + Receipts</button>
+          <button type="button" class="btn btn-primary" onclick="openPublishStep1()">Publish &amp; Email Certificates</button>
         </div>
       </div>
 
@@ -1780,7 +1780,7 @@ function doPost(e) {
 <div class="modal-backdrop" id="publishStep1Modal">
   <div class="modal-dialog">
     <div class="modal-header">
-      <h3 class="modal-title">Step 1 of 2: Review Certificate &amp; Receipt Dispatch</h3>
+      <h3 class="modal-title">Step 1 of 2: Review Certificate &amp; Attachment Dispatch</h3>
       <button type="button" class="modal-close" onclick="closeModal('publishStep1Modal')">&times;</button>
     </div>
     <div class="alert alert-info" id="publishStep1Summary">
@@ -1793,8 +1793,8 @@ function doPost(e) {
     <div class="form-group">
       <label class="form-label" for="publishCertScope">Certificate Publication Option</label>
       <select id="publishCertScope" class="form-control" onchange="updatePublishScopePreview()">
-        <option value="all">All Certificates (Merit + Participation) &amp; Payment Receipt</option>
-        <option value="participation">Only Publish Participation Certificates (Non-Winners Only) &amp; Payment Receipt</option>
+        <option value="all">All Certificates (Merit + Participation)</option>
+        <option value="participation">Only Publish Participation Certificates (Non-Winners Only)</option>
       </select>
     </div>
     <div class="form-group">
@@ -1805,6 +1805,29 @@ function doPost(e) {
           <option value="{{ t.id }}">Lot #{{ t.lot_number }} — {{ t.college_name }} ({{ t.leader_email }})</option>
         {% endfor %}
       </select>
+    </div>
+    <div class="form-group">
+      <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.92rem;">
+        <input type="checkbox" id="publishIncludeReceipt" checked style="margin-top: 3px; width: 16px; height: 16px;" onchange="updatePublishScopePreview()" />
+        <span>
+          <strong>Send with Payment Receipt</strong>
+          <span style="display: block; font-size: 0.8rem; color: var(--text-secondary);">Uncheck to email only certificates (and any uploaded file below) without attaching the team's payment receipt.</span>
+        </span>
+      </label>
+    </div>
+    <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+        <strong style="font-size: 0.9rem;">Optional: Upload Extra File for Team Leader Mail</strong>
+        <button type="button" class="btn btn-secondary btn-sm" id="clearPublishExtraFileBtn" style="display: none; padding: 3px 8px; font-size: 0.75rem;" onclick="clearPublishExtraFile()">Clear File</button>
+      </div>
+      <div class="form-group" style="margin-bottom: 10px;">
+        <label class="form-label" for="publishExtraFile" style="font-size: 0.82rem;">Choose File to Attach (PDF, Image, Doc, etc.)</label>
+        <input type="file" id="publishExtraFile" class="form-control" onchange="onPublishExtraFileChange()" />
+      </div>
+      <div class="form-group" style="margin-bottom: 0;">
+        <label class="form-label" for="publishExtraFileName" style="font-size: 0.82rem;">Custom File Name in Email (Optional)</label>
+        <input type="text" id="publishExtraFileName" class="form-control" placeholder="e.g. Official_Receipt or Event_Notice (keeps extension automatically)" oninput="updatePublishScopePreview()" />
+      </div>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" onclick="closeModal('publishStep1Modal')">Cancel</button>
@@ -1821,7 +1844,7 @@ function doPost(e) {
       <button type="button" class="modal-close" onclick="closeModal('publishStep2Modal')">&times;</button>
     </div>
     <div class="alert alert-warning" id="publishStep2Summary">
-      <strong>Confirm Dispatch:</strong> This will generate PDF certificates and send emails with payment receipts to the selected Team Leader email address(es).
+      <strong>Confirm Dispatch:</strong> This will generate PDF certificates and send emails to the selected Team Leader email address(es).
     </div>
     <div class="form-group">
       <label class="form-label" for="confirmPublishPhrase">Type <code>PUBLISH</code> below to confirm:</label>
@@ -1831,7 +1854,7 @@ function doPost(e) {
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" onclick="closeModal('publishStep2Modal')">Cancel</button>
       <button type="button" class="btn btn-success" id="executePublishBtn" onclick="executePublishCertificates()">
-        Send Certificates &amp; Receipts Now
+        Send Certificates Now
       </button>
     </div>
   </div>
