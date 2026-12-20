@@ -275,6 +275,13 @@ def _safe_filename(text):
     return "_".join(filter(None, cleaned.split("_"))) or "file"
 
 
+def _render_email_template(raw_text, variables):
+    rendered = raw_text
+    for key, val in variables.items():
+        rendered = rendered.replace("{" + key + "}", str(val))
+    return rendered
+
+
 def _prepare_team_email_data(
     team,
     registrations,
@@ -283,6 +290,8 @@ def _prepare_team_email_data(
     participation_only=False,
     include_receipt=True,
     extra_attachment=None,
+    custom_subject=None,
+    custom_body=None,
 ):
     ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
     ev_slug = _safe_filename(ev_title)
@@ -295,7 +304,7 @@ def _prepare_team_email_data(
     cert_label = "Participation Certificates" if participation_only else "Certificates"
     has_extra = bool(extra_attachment and extra_attachment.get("data") and extra_attachment.get("filename"))
     subject_suffix = " & Payment Receipt" if include_receipt else ""
-    subject = f"{ev_title} {cert_label}{subject_suffix} | Lot #{lot_no} – {college_name}"
+    default_subject = f"{ev_title} {cert_label}{subject_suffix} | Lot #{lot_no} – {college_name}"
     cert_regs = filter_certificate_registrations(registrations, participation_only=participation_only)
 
     rank_map = {1: "First Place", 2: "Second Place", 3: "Third Place"}
@@ -326,7 +335,7 @@ def _prepare_team_email_data(
     if has_extra:
         attached_lines.append(f"  {len(attached_lines) + 1}. {extra_attachment['filename']}")
 
-    body = (
+    default_body = (
         f"Dear Coordinator / Team Leader ({college_name} – {department_name}),\n\n"
         f"Greetings from the Department of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar!\n\n"
         f"Thank you for participating in {ev_title} — State Level Inter-Collegiate Meet (Lot Number: {lot_no}).\n"
@@ -339,6 +348,27 @@ def _prepare_team_email_data(
         "Department of Information Technology\n"
         "Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar – 626001\n"
     )
+
+    template_vars = {
+        "event_title": ev_title,
+        "lot_number": str(lot_no),
+        "college_name": college_name,
+        "department_name": department_name,
+        "leader_email": recipient,
+        "participant_summary": "\n".join(summary_lines),
+        "attachments_list": "\n".join(attached_lines),
+    }
+
+    if custom_subject and str(custom_subject).strip():
+        rendered_subj = _render_email_template(str(custom_subject).strip(), template_vars)
+        subject = " ".join(rendered_subj.splitlines()).strip() or default_subject
+    else:
+        subject = default_subject
+
+    if custom_body and str(custom_body).strip():
+        body = _render_email_template(str(custom_body), template_vars)
+    else:
+        body = default_body
 
     attachments = []
     for reg in cert_regs:
@@ -410,6 +440,8 @@ def build_team_certificates_message(
     participation_only=False,
     include_receipt=True,
     extra_attachment=None,
+    custom_subject=None,
+    custom_body=None,
 ):
     recipient, subject, body, attachments = _prepare_team_email_data(
         team,
@@ -419,6 +451,8 @@ def build_team_certificates_message(
         participation_only=participation_only,
         include_receipt=include_receipt,
         extra_attachment=extra_attachment,
+        custom_subject=custom_subject,
+        custom_body=custom_body,
     )
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -522,6 +556,8 @@ def send_team_certificates_email(
     participation_only=False,
     include_receipt=True,
     extra_attachment=None,
+    custom_subject=None,
+    custom_body=None,
 ):
     """
     Generates winner/participation certificates (or only participation certificates when participation_only=True)
@@ -540,6 +576,8 @@ def send_team_certificates_email(
             participation_only=participation_only,
             include_receipt=include_receipt,
             extra_attachment=extra_attachment,
+            custom_subject=custom_subject,
+            custom_body=custom_body,
         )
         _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, attachments)
         active = server if server is not None else {"_https_transport": transport, "cfg": smtp_cfg}
@@ -554,6 +592,8 @@ def send_team_certificates_email(
         participation_only=participation_only,
         include_receipt=include_receipt,
         extra_attachment=extra_attachment,
+        custom_subject=custom_subject,
+        custom_body=custom_body,
     )
 
     own_server = server is None

@@ -1185,6 +1185,61 @@
     window.updatePublishScopePreview();
   };
 
+  let publishSubjectEdited = false;
+  let publishBodyEdited = false;
+
+  function getDefaultPublishMailTemplate(participationOnly, includeReceipt, extraName) {
+    const modal = document.getElementById("publishStep1Modal");
+    const evTitle = (modal && modal.dataset && modal.dataset.eventTitle) ? modal.dataset.eventTitle : "{event_title}";
+    const certLabel = participationOnly ? "Participation Certificates" : "Certificates";
+    const receiptSuffix = includeReceipt ? " & Payment Receipt" : "";
+    const subject = `${evTitle} ${certLabel}${receiptSuffix} | Lot #{lot_number} – {college_name}`;
+
+    const certNoun = participationOnly ? "digital participation certificates" : "digital certificates";
+    let alongPhrase = "";
+    if (includeReceipt && extraName) {
+      alongPhrase = ` along with your submitted payment receipt and ${extraName}`;
+    } else if (includeReceipt) {
+      alongPhrase = " along with your submitted payment receipt";
+    } else if (extraName) {
+      alongPhrase = ` along with ${extraName}`;
+    }
+
+    const body =
+      `Dear Coordinator / Team Leader ({college_name} – {department_name}),\n\n` +
+      `Greetings from the Department of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar!\n\n` +
+      `Thank you for participating in {event_title} — State Level Inter-Collegiate Meet (Lot Number: {lot_number}).\n` +
+      `Please find attached the ${certNoun} for your team${alongPhrase}:\n\n` +
+      `{participant_summary}\n\n` +
+      `Attached Files:\n` +
+      `{attachments_list}\n\n` +
+      `Warm regards,\n` +
+      `Organizing Committee — {event_title}\n` +
+      `Department of Information Technology\n` +
+      `Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar – 626001`;
+
+    return { subject, body };
+  }
+
+  window.onPublishSubjectInput = function () {
+    publishSubjectEdited = true;
+    const subjInp = document.getElementById("publishCustomSubject");
+    const previewEl = document.getElementById("publishStep2SubjectPreview");
+    if (previewEl && subjInp) {
+      previewEl.innerHTML = `<strong>Email Subject:</strong> ${escapeHtmlText(subjInp.value.trim() || "(Default)")}`;
+    }
+  };
+
+  window.onPublishBodyInput = function () {
+    publishBodyEdited = true;
+  };
+
+  window.resetPublishMailTemplate = function () {
+    publishSubjectEdited = false;
+    publishBodyEdited = false;
+    window.updatePublishScopePreview();
+  };
+
   function getPublishButtonLabel(participationOnly, includeReceipt, extraName) {
     const parts = [participationOnly ? "Participation Certificates" : "Certificates"];
     if (includeReceipt) parts.push("Receipts");
@@ -1197,10 +1252,21 @@
     const receiptChk = document.getElementById("publishIncludeReceipt");
     const step1Box = document.getElementById("publishStep1Summary");
     const step2Box = document.getElementById("publishStep2Summary");
+    const subjInp = document.getElementById("publishCustomSubject");
+    const bodyInp = document.getElementById("publishCustomBody");
+    const step2SubjBox = document.getElementById("publishStep2SubjectPreview");
     const btn = document.getElementById("executePublishBtn");
     const participationOnly = scopeEl && scopeEl.value === "participation";
     const includeReceipt = receiptChk ? receiptChk.checked : true;
     const extraName = getEffectivePublishExtraName();
+
+    const defaults = getDefaultPublishMailTemplate(participationOnly, includeReceipt, extraName);
+    if (subjInp && !publishSubjectEdited) {
+      subjInp.value = defaults.subject;
+    }
+    if (bodyInp && !publishBodyEdited) {
+      bodyInp.value = defaults.body;
+    }
 
     if (step1Box) {
       const certLi = participationOnly
@@ -1226,12 +1292,19 @@
         : `<strong>Confirm Dispatch:</strong> This will generate PDF certificates and send emails ${receiptDesc}${extraDesc} to the selected Team Leader email address(es).`;
     }
 
+    if (step2SubjBox) {
+      const currentSubj = subjInp ? subjInp.value.trim() : defaults.subject;
+      step2SubjBox.innerHTML = `<strong>Email Subject:</strong> ${escapeHtmlText(currentSubj || defaults.subject)}`;
+    }
+
     if (btn) {
       btn.textContent = getPublishButtonLabel(participationOnly, includeReceipt, extraName);
     }
   };
 
   window.openPublishStep1 = function () {
+    publishSubjectEdited = false;
+    publishBodyEdited = false;
     window.updatePublishScopePreview();
     document.getElementById("publishStep1Modal").classList.add("open");
   };
@@ -1253,11 +1326,15 @@
     const receiptChk = document.getElementById("publishIncludeReceipt");
     const extraFileInp = document.getElementById("publishExtraFile");
     const extraNameInp = document.getElementById("publishExtraFileName");
+    const subjInp = document.getElementById("publishCustomSubject");
+    const bodyInp = document.getElementById("publishCustomBody");
 
     const certScope = scopeEl ? scopeEl.value : "all";
     const includeReceipt = receiptChk ? receiptChk.checked : true;
     const extraFile = extraFileInp && extraFileInp.files && extraFileInp.files[0];
     const extraFileName = extraNameInp ? extraNameInp.value.trim() : "";
+    const customSubject = subjInp ? subjInp.value.trim() : "";
+    const customBody = bodyInp ? bodyInp.value : "";
     const defaultBtnText = getPublishButtonLabel(
       certScope === "participation",
       includeReceipt,
@@ -1282,6 +1359,12 @@
     formData.append("cert_scope", certScope);
     formData.append("include_receipt", includeReceipt ? "true" : "false");
     formData.append("confirm_phrase", phrase);
+    if (customSubject) {
+      formData.append("custom_subject", customSubject);
+    }
+    if (customBody.trim()) {
+      formData.append("custom_body", customBody);
+    }
     if (extraFile) {
       formData.append("extra_file", extraFile);
       formData.append("extra_file_name", extraFileName);

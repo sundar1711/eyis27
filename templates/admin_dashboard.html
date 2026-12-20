@@ -1777,8 +1777,8 @@ function doPost(e) {
 </div>
 
 <!-- Certificate Publish Step 1 Modal -->
-<div class="modal-backdrop" id="publishStep1Modal">
-  <div class="modal-dialog">
+<div class="modal-backdrop" id="publishStep1Modal" data-event-title="{{ event_title }}">
+  <div class="modal-dialog" style="max-width: 680px;">
     <div class="modal-header">
       <h3 class="modal-title">Step 1 of 2: Review Certificate &amp; Attachment Dispatch</h3>
       <button type="button" class="modal-close" onclick="closeModal('publishStep1Modal')">&times;</button>
@@ -1829,6 +1829,23 @@ function doPost(e) {
         <input type="text" id="publishExtraFileName" class="form-control" placeholder="e.g. Official_Receipt or Event_Notice (keeps extension automatically)" oninput="updatePublishScopePreview()" />
       </div>
     </div>
+    <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+        <strong style="font-size: 0.9rem;">Edit Email Subject &amp; Body</strong>
+        <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 0.75rem;" onclick="resetPublishMailTemplate()">Reset to Default</button>
+      </div>
+      <div class="form-group" style="margin-bottom: 10px;">
+        <label class="form-label" for="publishCustomSubject" style="font-size: 0.82rem;">Email Subject</label>
+        <input type="text" id="publishCustomSubject" class="form-control" oninput="onPublishSubjectInput()" />
+      </div>
+      <div class="form-group" style="margin-bottom: 6px;">
+        <label class="form-label" for="publishCustomBody" style="font-size: 0.82rem;">Email Body</label>
+        <textarea id="publishCustomBody" class="form-control" rows="8" style="font-size: 0.84rem; line-height: 1.45;" oninput="onPublishBodyInput()"></textarea>
+      </div>
+      <div style="font-size: 0.76rem; color: var(--text-secondary); line-height: 1.45;">
+        Available placeholders: <code>{event_title}</code>, <code>{lot_number}</code>, <code>{college_name}</code>, <code>{department_name}</code>, <code>{participant_summary}</code>, <code>{attachments_list}</code>
+      </div>
+    </div>
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" onclick="closeModal('publishStep1Modal')">Cancel</button>
       <button type="button" class="btn btn-primary" onclick="proceedToPublishStep2()">Continue to Step 2 &rarr;</button>
@@ -1846,6 +1863,7 @@ function doPost(e) {
     <div class="alert alert-warning" id="publishStep2Summary">
       <strong>Confirm Dispatch:</strong> This will generate PDF certificates and send emails to the selected Team Leader email address(es).
     </div>
+    <div id="publishStep2SubjectPreview" class="sub-panel-box" style="padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 0.84rem;"></div>
     <div class="form-group">
       <label class="form-label" for="confirmPublishPhrase">Type <code>PUBLISH</code> below to confirm:</label>
       <input type="text" id="confirmPublishPhrase" class="form-control" placeholder="PUBLISH" autocomplete="off" />

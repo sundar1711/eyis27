@@ -34,6 +34,7 @@ from db import (
 )
 from demo_receipt import extract_upi_id, generate_demo_payment_screenshot
 from mailer import (
+    _render_email_template,
     _resolve_smtp_config,
     open_smtp_connection,
     send_team_certificates_email,
@@ -3433,6 +3434,10 @@ def admin_send_certificates():
 
     extra_file = request.files.get("extra_file")
     extra_file_name = (data.get("extra_file_name") or "").strip()
+    custom_subject = (data.get("custom_subject") or "").strip()
+    custom_body = data.get("custom_body") or ""
+    if not custom_body.strip():
+        custom_body = ""
     try:
         extra_attachment = _build_extra_email_attachment(extra_file, extra_file_name)
     except ValueError as exc:
@@ -3486,7 +3491,23 @@ def admin_send_certificates():
             if participation_only:
                 part_regs = filter_certificate_registrations(regs, participation_only=True)
                 if not part_regs:
-                    subject = f"{ev_title} Participation Certificates{subject_suffix} | Lot #{team['lot_number']}"
+                    default_skip_subj = f"{ev_title} Participation Certificates{subject_suffix} | Lot #{team['lot_number']}"
+                    subject = (
+                        " ".join(
+                            _render_email_template(
+                                custom_subject,
+                                {
+                                    "event_title": ev_title,
+                                    "lot_number": str(team["lot_number"]),
+                                    "college_name": team["college_name"],
+                                    "department_name": team["department_name"],
+                                    "leader_email": team["leader_email"],
+                                },
+                            ).splitlines()
+                        ).strip()
+                        if custom_subject
+                        else default_skip_subj
+                    ) or default_skip_subj
                     status = "SKIPPED"
                     err_msg = "Skipped (Participation Only): no non-winning participants in this team"
                     skipped_count += 1
@@ -3518,6 +3539,8 @@ def admin_send_certificates():
                     participation_only=participation_only,
                     include_receipt=include_receipt,
                     extra_attachment=extra_attachment,
+                    custom_subject=custom_subject or None,
+                    custom_body=custom_body or None,
                 )
                 status = "SENT"
                 delivered_parts = ["Participation certificates" if participation_only else "Certificates"]
@@ -3533,7 +3556,23 @@ def admin_send_certificates():
                 sent_count += 1
             except Exception as exc:
                 cert_label = "Participation Certificates" if participation_only else "Certificates"
-                subject = f"{ev_title} {cert_label}{subject_suffix} | Lot #{team['lot_number']}"
+                default_fail_subj = f"{ev_title} {cert_label}{subject_suffix} | Lot #{team['lot_number']}"
+                subject = (
+                    " ".join(
+                        _render_email_template(
+                            custom_subject,
+                            {
+                                "event_title": ev_title,
+                                "lot_number": str(team["lot_number"]),
+                                "college_name": team["college_name"],
+                                "department_name": team["department_name"],
+                                "leader_email": team["leader_email"],
+                            },
+                        ).splitlines()
+                    ).strip()
+                    if custom_subject
+                    else default_fail_subj
+                ) or default_fail_subj
                 status = "FAILED"
                 err_msg = str(exc)
                 failed_count += 1
