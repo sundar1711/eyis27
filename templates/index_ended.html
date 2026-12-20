@@ -109,26 +109,6 @@
     font-weight: 500;
   }
 
-  .party-btn-confetti {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 11px 22px;
-    border-radius: 999px;
-    border: none;
-    background: linear-gradient(135deg, #facc15 0%, #f97316 100%);
-    color: #1e1b4b;
-    font-weight: 800;
-    font-size: 0.94rem;
-    cursor: pointer;
-    box-shadow: 0 10px 26px rgba(249, 115, 22, 0.45);
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
-  }
-  .party-btn-confetti:hover {
-    transform: translateY(-2px) scale(1.03);
-    box-shadow: 0 14px 32px rgba(250, 204, 21, 0.55);
-  }
-
   /* Overall Winner Spotlight */
   .overall-champions-grid {
     display: grid;
@@ -376,10 +356,8 @@
       Thank you to every college, department, coordinator, and participant who made <strong>{{ event_title }}</strong>
       {% if event_date %}({{ event_date }}){% endif %} an unforgettable celebration of talent, technology, and teamwork!
     </p>
+    {% if feedback_enabled or (not team_login_disabled) %}
     <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; align-items: center;">
-      <button type="button" class="party-btn-confetti" id="replayConfettiBtn">
-        <span>&#127881;</span> Celebrate Again (Fireworks &amp; Confetti)
-      </button>
       {% if feedback_enabled %}
         <a href="{{ url_for('public_feedback_page') }}" class="btn btn-secondary">Share Event Feedback</a>
       {% endif %}
@@ -391,6 +369,7 @@
         {% endif %}
       {% endif %}
     </div>
+    {% endif %}
   </section>
 
   <!-- TOP OF HOME PAGE: OVERALL CHAMPIONS BY LOT NUMBER -->
@@ -549,11 +528,6 @@
         spawnTopRain(18);
       }
     }, 1100);
-
-    const replayBtn = document.getElementById("replayConfettiBtn");
-    if (replayBtn) {
-      replayBtn.addEventListener("click", launchCelebration);
-    }
 
     function tick() {
       ctx.clearRect(0, 0, W, H);

@@ -9,7 +9,7 @@
       <span class="lot-pill">Admin Panel</span>
       <span style="font-size: 0.92rem;" class="text-primary">{{ event_title }} — Department of Information Technology</span>
       {% if eyis_ended %}
-        <span class="event-badge badge-warning">Competition Ended (Celebration Mode)</span>
+        <span class="event-badge badge-warning">Competition Ended (Celebrate Mode)</span>
       {% else %}
         <span class="event-badge badge-success">Live Mode</span>
       {% endif %}
@@ -1576,15 +1576,15 @@ function doPost(e) {
       {% if eyis_ended %}
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
         <div>
-          <span class="event-badge badge-warning" style="margin-bottom: 8px;">Ended / Celebration Mode Active</span>
+          <span class="event-badge badge-warning" style="margin-bottom: 8px;">Ended / Celebrate Mode Active</span>
           <h3 class="card-title" style="margin: 0 0 6px;">{{ event_title }} Has Been Shut Down</h3>
           <p style="margin: 0; font-size: 0.9rem; color: var(--text-secondary);">
-            The public Home Page is currently displaying the colorful celebration page with <strong>{{ event_title }} Ended</strong>, the <strong>Overall Championship Winner</strong>, and all <strong>Event Winners</strong>. Registrations are closed.
+            The public Home Page is currently displaying Celebrate Mode with <strong>{{ event_title }} Ended</strong>, the <strong>Overall Championship Winner</strong>, and all <strong>Event Winners</strong>. Registrations are closed.
             {% if settings.get('eyis_ended_at') %}<br />Ended at: <strong>{{ settings.get('eyis_ended_at') }}</strong>{% endif %}
           </p>
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 10px;">
-          <a href="{{ url_for('index') }}" target="_blank" class="btn btn-secondary">View Celebration Home Page</a>
+          <a href="{{ url_for('index') }}" target="_blank" class="btn btn-secondary">View Celebrate Mode Home Page</a>
           <button type="button" class="btn btn-success" onclick="reopenSymposium(this)">
             Return Back to Normal Mode
           </button>
@@ -1594,9 +1594,9 @@ function doPost(e) {
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
         <div>
           <span class="event-badge badge-danger" style="margin-bottom: 8px;">End-of-Event Action (Double Verified)</span>
-          <h3 class="card-title" style="margin: 0 0 6px;">Shutdown {{ event_title }} (End Competition for This Year)</h3>
+          <h3 class="card-title" style="margin: 0 0 6px;">Shutdown {{ event_title }} (Switch to Celebrate Mode)</h3>
           <p style="margin: 0; font-size: 0.9rem; color: var(--text-secondary);">
-            Clicking Shutdown will close registrations, end {{ event_title }}, and transform the Public Home Page into a colorful celebration page showcasing the <strong>Overall Winner</strong> (with College/Dept &amp; Lot No.) and all <strong>Event-Wise Winners</strong>. You can return to normal mode anytime.
+            Clicking Shutdown will close registrations, end {{ event_title }}, and switch the Public Home Page to colorful <strong>Celebrate Mode</strong> showcasing the <strong>Overall Winner</strong> (with College/Dept &amp; Lot No.) and all <strong>Event-Wise Winners</strong>. You can return to normal mode anytime.
           </p>
         </div>
         <button type="button" class="btn btn-danger btn-lg" onclick="openShutdownStep1()">
@@ -1640,7 +1640,7 @@ function doPost(e) {
       <button type="button" class="modal-close" onclick="closeModal('shutdownStep2Modal')">&times;</button>
     </div>
     <div class="alert alert-error">
-      <strong>Final Check:</strong> The Home Page will switch to the colorful <strong>{{ event_title }} Ended &amp; Winners Celebration</strong> view and team registrations will close.
+      <strong>Final Check:</strong> The Home Page will switch to colorful <strong>Celebrate Mode</strong> (<strong>{{ event_title }} Ended &amp; Winners</strong>) and team registrations will close.
     </div>
     <div class="form-group">
       <label class="form-label" for="confirmShutdownPhrase">Type <code>SHUTDOWN</code> below to confirm:</label>
