@@ -1117,6 +1117,8 @@ input[type="file"].form-control::-webkit-file-upload-button:hover {
 }
 
 .event-badge {
+  display: inline-block;
+  max-width: 100%;
   font-size: 0.75rem;
   font-weight: 600;
   padding: 3px 9px;
@@ -1495,6 +1497,14 @@ table.data-table tr:hover td {
   .upi-pay-actions {
     width: 100%;
     align-items: stretch;
+  }
+
+  .event-badge {
+    white-space: normal;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    border-radius: 12px;
+    text-align: left;
   }
 }
 
