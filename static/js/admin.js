@@ -2205,4 +2205,170 @@
       btn.textContent = orig;
     }
   };
+
+  // ---------------- Winners Page Background Music Controls ----------------
+  const adminAudioPreview = document.getElementById("adminWinnersMusicPreview");
+  const adminVolSlider = document.getElementById("adminWinnersMusicVolume");
+  if (adminAudioPreview && adminVolSlider) {
+    const initVol = Math.max(0, Math.min(100, parseInt(adminVolSlider.value || "50", 10) || 0));
+    adminAudioPreview.volume = initVol / 100;
+  }
+
+  window.onAdminMusicVolumeInput = function (slider) {
+    if (!slider) return;
+    const val = Math.max(0, Math.min(100, parseInt(slider.value || "50", 10) || 0));
+    const lbl = document.getElementById("adminWinnersMusicVolLabel");
+    if (lbl) lbl.textContent = `${val}%`;
+    if (adminAudioPreview) adminAudioPreview.volume = val / 100;
+  };
+
+  window.saveWinnersMusicVolume = async function (btn) {
+    const slider = document.getElementById("adminWinnersMusicVolume");
+    if (!slider) return;
+    const val = Math.max(0, Math.min(100, parseInt(slider.value || "50", 10) || 0));
+    const orig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Saving...";
+    }
+    try {
+      const resp = await fetch("/admin/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ winners_music_volume: val }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to save Winners Page music volume.", true);
+        return;
+      }
+      showAdminToast(`Winners Page music volume saved (${val}%).`, false);
+    } catch (_) {
+      showAdminToast("Network error while saving music volume.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+  };
+
+  window.toggleWinnersMusic = async function (btn) {
+    const curEnabled = btn.dataset.enabled === "true";
+    const nextEnabled = !curEnabled;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Updating...";
+    try {
+      const resp = await fetch("/admin/api/winners-music/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Could not update Winners Page music status.", true);
+        btn.textContent = orig;
+        return;
+      }
+      const isEnabled = !!data.winners_music_enabled;
+      btn.dataset.enabled = isEnabled ? "true" : "false";
+      btn.className = "btn " + (isEnabled ? "btn-danger" : "btn-success");
+      btn.textContent = isEnabled ? "Turn Music OFF" : "Turn Music ON";
+
+      const badge = document.getElementById("winnersMusicStatusBadge");
+      if (badge) {
+        badge.textContent = isEnabled ? "Winners Music: ON" : "Winners Music: OFF";
+        badge.className = "event-badge " + (isEnabled ? "badge-success" : "badge-danger");
+      }
+      showAdminToast(
+        isEnabled ? "Winners Page background music is now ON." : "Winners Page background music is now OFF.",
+        false
+      );
+    } catch (_) {
+      showAdminToast("Network error while toggling Winners Page music.", true);
+      btn.textContent = orig;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  window.uploadWinnersMusic = async function (btn) {
+    const inp = document.getElementById("winnersMusicFileInput");
+    const file = inp && inp.files && inp.files[0];
+    if (!file) {
+      showAdminToast("Please choose an audio file (MP3, WAV, OGG, M4A, AAC, or WEBM) first.", true);
+      return;
+    }
+    const orig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Uploading...";
+    }
+    const fd = new FormData();
+    fd.append("music_file", file);
+    try {
+      const resp = await fetch("/admin/api/winners-music", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to upload background music.", true);
+        return;
+      }
+      const wrap = document.getElementById("winnersMusicPreviewWrap");
+      const trackEl = document.getElementById("winnersMusicTrackName");
+      const removeBtn = document.getElementById("removeWinnersMusicBtn");
+      if (wrap) wrap.style.display = "block";
+      if (trackEl) trackEl.textContent = data.original_name || file.name;
+      if (removeBtn) removeBtn.style.display = "inline-flex";
+      if (adminAudioPreview && data.music_url) {
+        adminAudioPreview.src = data.music_url;
+        adminAudioPreview.load();
+      }
+      inp.value = "";
+      showAdminToast("Winners Page background music uploaded successfully!", false);
+    } catch (_) {
+      showAdminToast("Network error while uploading background music.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+  };
+
+  window.deleteWinnersMusic = async function (btn) {
+    if (!confirm("Remove the Winners Page background music track?")) return;
+    const orig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Removing...";
+    }
+    try {
+      const resp = await fetch("/admin/api/winners-music", { method: "DELETE" });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to remove background music.", true);
+        return;
+      }
+      const wrap = document.getElementById("winnersMusicPreviewWrap");
+      if (wrap) wrap.style.display = "none";
+      if (btn) btn.style.display = "none";
+      if (adminAudioPreview) {
+        adminAudioPreview.pause();
+        adminAudioPreview.removeAttribute("src");
+        adminAudioPreview.load();
+      }
+      showAdminToast("Winners Page background music removed.", false);
+    } catch (_) {
+      showAdminToast("Network error while removing background music.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+  };
 })();

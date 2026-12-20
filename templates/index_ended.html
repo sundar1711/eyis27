@@ -54,7 +54,7 @@
   .party-wrapper {
     position: relative;
     z-index: 2;
-    padding: 20px 0 68px;
+    padding: 20px 0 82px;
   }
 
   /* Entrance Animations */
@@ -180,7 +180,7 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 10px 14px;
+    gap: 8px 18px;
     filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.28));
   }
   .party-hero-title-text {
@@ -189,19 +189,17 @@
     background-clip: text;
     color: transparent;
   }
-  .party-hero-event-pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 4px 20px;
-    border-radius: 999px;
-    background: linear-gradient(135deg, rgba(15, 23, 42, 0.55) 0%, rgba(88, 28, 135, 0.65) 100%);
-    border: 2px solid rgba(253, 224, 71, 0.9);
-    color: #fef08a;
-    font-family: "Cinzel", "Outfit", serif;
-    font-size: 0.88em;
-    font-weight: 800;
+  .party-hero-event-text {
+    font-family: "Cinzel", "Outfit", Georgia, serif;
+    font-weight: 900;
     letter-spacing: 0.06em;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    padding: 0 4px;
+    background: linear-gradient(90deg, #fffbeb 0%, #fde047 50%, #fb923c 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    text-shadow: none;
+    filter: drop-shadow(0 3px 12px rgba(250, 204, 21, 0.42));
   }
 
   .party-hero-sub {
@@ -378,24 +376,17 @@
     margin: 0 0 22px;
   }
   .party-overall-eyebrow {
-    display: inline-block;
-    margin-bottom: 8px;
-    padding: 5px 18px;
-    border-radius: 999px;
+    display: block;
+    margin-bottom: 6px;
     font-family: "Outfit", "Inter", sans-serif;
-    font-size: 0.84rem;
+    font-size: 0.96rem;
     font-weight: 800;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.22em;
     text-transform: uppercase;
-    color: #fef08a;
-    background: linear-gradient(135deg, rgba(250, 204, 21, 0.18), rgba(168, 85, 247, 0.26));
-    border: 1.5px solid rgba(250, 204, 21, 0.65);
-    box-shadow: 0 4px 16px rgba(234, 179, 8, 0.18);
+    color: #fde68a;
   }
   :root[data-theme="light"] .party-overall-eyebrow {
-    color: #7c2d12;
-    background: linear-gradient(135deg, rgba(253, 224, 71, 0.45), rgba(251, 146, 60, 0.22));
-    border-color: rgba(180, 83, 9, 0.5);
+    color: #9a3412;
   }
   .party-heading-wrap {
     display: flex;
@@ -593,6 +584,86 @@
   :root[data-theme="light"] .party-winner-dept {
     color: #64748b;
   }
+
+  /* Floating Winners Background Music Control (non-intrusive fixed corner dock) */
+  .winners-music-dock {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 45;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 13px;
+    border-radius: 999px;
+    background: rgba(15, 10, 38, 0.84);
+    border: 1.5px solid rgba(250, 204, 21, 0.55);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(10px);
+    color: #fefce8;
+    font-size: 0.8rem;
+    font-weight: 700;
+  }
+  :root[data-theme="light"] .winners-music-dock {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(124, 58, 237, 0.35);
+    color: #1e1b4b;
+    box-shadow: 0 10px 28px rgba(30, 27, 75, 0.16);
+  }
+  .winners-music-mute-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid rgba(250, 204, 21, 0.55);
+    background: linear-gradient(135deg, rgba(250, 204, 21, 0.22), rgba(236, 72, 153, 0.22));
+    color: inherit;
+    font-size: 0.78rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+  }
+  .winners-music-mute-btn:hover {
+    transform: scale(1.03);
+  }
+  .winners-music-mute-btn.is-muted {
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(239, 68, 68, 0.2);
+  }
+  .winners-music-slider {
+    width: 84px;
+    accent-color: #facc15;
+    cursor: pointer;
+  }
+  :root[data-theme="light"] .winners-music-slider {
+    accent-color: #7c3aed;
+  }
+  .winners-music-pct {
+    min-width: 34px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.9;
+  }
+  .winners-music-hint {
+    font-size: 0.72rem;
+    color: #fde047;
+    white-space: nowrap;
+  }
+  :root[data-theme="light"] .winners-music-hint {
+    color: #b45309;
+  }
+  @media (max-width: 520px) {
+    .winners-music-dock {
+      right: 10px;
+      bottom: 10px;
+      padding: 7px 10px;
+      gap: 7px;
+    }
+    .winners-music-slider {
+      width: 68px;
+    }
+  }
 </style>
 {% endblock %}
 
@@ -605,7 +676,7 @@
     <div class="party-banner-inner">
       <h2 class="party-hero-title">
         <span class="party-hero-title-text">Congratulations to All</span>
-        <span class="party-hero-event-pill">{{ event_title }}</span>
+        <span class="party-hero-event-text">{{ event_title }}</span>
         <span class="party-hero-title-text">Champions!</span>
       </h2>
       <p class="party-hero-sub">
@@ -746,6 +817,41 @@
     </div>
   </section>
 </div>
+
+{% if winners_music_active %}
+<audio
+  id="winnersBgAudio"
+  src="{{ url_for('serve_winners_music', v=winners_music_version) }}"
+  loop
+  preload="auto"
+></audio>
+<div class="winners-music-dock" id="winnersMusicDock" role="region" aria-label="Winners Page Music Controls">
+  <button type="button" class="winners-music-mute-btn" id="winnersMusicMuteBtn" aria-label="Mute or unmute background music">
+    <svg id="winnersIconSoundOn" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+    </svg>
+    <svg id="winnersIconSoundOff" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none;">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+      <line x1="23" y1="9" x2="17" y2="15"></line>
+      <line x1="17" y1="9" x2="23" y2="15"></line>
+    </svg>
+    <span id="winnersMusicMuteLabel">Mute</span>
+  </button>
+  <input
+    type="range"
+    id="winnersMusicVolSlider"
+    class="winners-music-slider"
+    min="0"
+    max="100"
+    value="{{ winners_music_volume }}"
+    aria-label="Background music volume"
+  />
+  <span class="winners-music-pct" id="winnersMusicVolPct">{{ winners_music_volume }}%</span>
+  <span class="winners-music-hint" id="winnersMusicTapHint" style="display: none;">Tap to play</span>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -1038,4 +1144,102 @@
     window.addEventListener("beforeunload", stopPoppers);
   })();
 </script>
+{% if winners_music_active %}
+<script>
+  (function () {
+    const audio = document.getElementById("winnersBgAudio");
+    const muteBtn = document.getElementById("winnersMusicMuteBtn");
+    const muteLabel = document.getElementById("winnersMusicMuteLabel");
+    const iconOn = document.getElementById("winnersIconSoundOn");
+    const iconOff = document.getElementById("winnersIconSoundOff");
+    const slider = document.getElementById("winnersMusicVolSlider");
+    const volPct = document.getElementById("winnersMusicVolPct");
+    const tapHint = document.getElementById("winnersMusicTapHint");
+    if (!audio || !muteBtn || !slider) return;
+
+    const initialVol = Math.max(0, Math.min(100, {{ winners_music_volume | int }}));
+    let lastNonZeroVol = initialVol > 0 ? initialVol : 50;
+    let userPausedOrMuted = initialVol === 0;
+
+    audio.volume = initialVol / 100;
+    audio.muted = initialVol === 0;
+
+    function syncUi() {
+      const isMuted = audio.muted || audio.volume === 0;
+      muteBtn.classList.toggle("is-muted", isMuted);
+      if (muteLabel) muteLabel.textContent = isMuted ? "Unmute" : "Mute";
+      if (iconOn) iconOn.style.display = isMuted ? "none" : "block";
+      if (iconOff) iconOff.style.display = isMuted ? "block" : "none";
+      const pct = isMuted ? 0 : Math.round(audio.volume * 100);
+      slider.value = String(pct);
+      if (volPct) volPct.textContent = `${pct}%`;
+    }
+
+    function tryStartAudio() {
+      if (userPausedOrMuted) return;
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === "function") {
+        playPromise
+          .then(() => {
+            if (tapHint) tapHint.style.display = "none";
+          })
+          .catch(() => {
+            if (tapHint) tapHint.style.display = "inline";
+          });
+      }
+    }
+
+    function unlockOnFirstInteraction() {
+      if (!userPausedOrMuted && audio.paused) {
+        tryStartAudio();
+      }
+      if (!audio.paused || userPausedOrMuted) {
+        document.removeEventListener("pointerdown", unlockOnFirstInteraction);
+        document.removeEventListener("keydown", unlockOnFirstInteraction);
+      }
+    }
+
+    muteBtn.addEventListener("click", function () {
+      const currentlyMuted = audio.muted || audio.volume === 0;
+      if (currentlyMuted) {
+        userPausedOrMuted = false;
+        audio.muted = false;
+        if (audio.volume === 0) {
+          audio.volume = lastNonZeroVol / 100;
+        }
+        tryStartAudio();
+      } else {
+        userPausedOrMuted = true;
+        audio.muted = true;
+        if (tapHint) tapHint.style.display = "none";
+      }
+      syncUi();
+    });
+
+    slider.addEventListener("input", function () {
+      const val = Math.max(0, Math.min(100, parseInt(this.value || "0", 10) || 0));
+      if (val > 0) {
+        lastNonZeroVol = val;
+        userPausedOrMuted = false;
+        audio.muted = false;
+        audio.volume = val / 100;
+        if (audio.paused) tryStartAudio();
+      } else {
+        userPausedOrMuted = true;
+        audio.volume = 0;
+        audio.muted = true;
+        if (tapHint) tapHint.style.display = "none";
+      }
+      syncUi();
+    });
+
+    syncUi();
+    if (!userPausedOrMuted) {
+      tryStartAudio();
+      document.addEventListener("pointerdown", unlockOnFirstInteraction);
+      document.addEventListener("keydown", unlockOnFirstInteraction);
+    }
+  })();
+</script>
+{% endif %}
 {% endblock %}

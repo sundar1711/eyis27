@@ -57,6 +57,7 @@ app.config.from_object(Config)
 os.makedirs(Config.RECEIPT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.PPT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.QR_UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(Config.MUSIC_UPLOAD_FOLDER, exist_ok=True)
 
 _db_init_lock = threading.Lock()
 _db_initialized = False
@@ -189,6 +190,30 @@ def _is_team_login_disabled(settings=None):
     return str((settings or {}).get("team_login_disabled", "false")).strip().lower() == "true"
 
 
+def _is_winners_music_enabled(settings=None):
+    val = str((settings or {}).get("winners_music_enabled", "true")).strip().lower()
+    return val != "false"
+
+
+def _get_winners_music_volume(settings=None):
+    raw = str((settings or {}).get("winners_music_volume", "50")).strip()
+    try:
+        vol = int(float(raw))
+    except ValueError:
+        vol = 50
+    return max(0, min(100, vol))
+
+
+def _winners_music_info(settings=None):
+    fname = os.path.basename(((settings or {}).get("winners_music_filename") or "").strip())
+    if not fname:
+        return False, None, 0
+    full_path = os.path.join(Config.MUSIC_UPLOAD_FOLDER, fname)
+    if os.path.isfile(full_path):
+        return True, full_path, int(os.path.getmtime(full_path))
+    return False, None, 0
+
+
 def _get_request_settings():
     if hasattr(g, "_cached_settings"):
         return g._cached_settings
@@ -299,6 +324,7 @@ def index():
         if _is_eyis_ended(settings):
             events_with_winners = _fetch_events_with_winners(conn)
             overall_winner, overall_runner = _fetch_overall_winners(conn, settings)
+            has_music, _, music_ver = _winners_music_info(settings)
             return render_template(
                 "index_ended.html",
                 events=events,
@@ -309,6 +335,9 @@ def index():
                 event_date=(settings.get("event_date") or "").strip(),
                 feedback_enabled=_is_feedback_enabled(settings),
                 logged_in_team=bool(session.get("team_id")),
+                winners_music_active=bool(has_music and _is_winners_music_enabled(settings)),
+                winners_music_version=music_ver,
+                winners_music_volume=_get_winners_music_volume(settings),
             )
     finally:
         conn.close()
@@ -333,6 +362,33 @@ def serve_payment_qr():
     with open(Config.PAYMENT_QR_PATH, "rb") as qf:
         data = qf.read()
     resp = send_file(io.BytesIO(data), mimetype="image/png", as_attachment=False)
+    resp.headers["Cache-Control"] = "no-store, max-age=0"
+    return resp
+
+
+@app.route("/winners-music")
+def serve_winners_music():
+    """Serves uploaded background music strictly for the Winners Page (or Admin preview)."""
+    settings = _get_request_settings()
+    if not _is_admin_authenticated():
+        if not _is_eyis_ended(settings) or not _is_winners_music_enabled(settings):
+            return "Winners background music is unavailable.", 404
+    has_music, music_path, _ = _winners_music_info(settings)
+    if not has_music or not music_path:
+        return "Winners background music not uploaded.", 404
+    guessed_type, _ = mimetypes.guess_type(music_path)
+    if not guessed_type:
+        ext = music_path.rsplit(".", 1)[-1].lower() if "." in music_path else ""
+        ext_map = {
+            "mp3": "audio/mpeg",
+            "wav": "audio/wav",
+            "ogg": "audio/ogg",
+            "m4a": "audio/mp4",
+            "aac": "audio/aac",
+            "webm": "audio/webm",
+        }
+        guessed_type = ext_map.get(ext, "application/octet-stream")
+    resp = send_file(music_path, mimetype=guessed_type, as_attachment=False, conditional=True)
     resp.headers["Cache-Control"] = "no-store, max-age=0"
     return resp
 
@@ -1512,6 +1568,7 @@ def admin_dashboard():
     receipt_unverified_count = total_teams - receipt_verified_count
 
     has_qr, qr_ver = _payment_qr_info()
+    has_music, _, music_ver = _winners_music_info(settings)
     events_with_winners_count = sum(
         1 for ev in events if any(e.get("winner_rank") for e in team_entries_by_event.get(ev["id"], []))
     )
@@ -1552,6 +1609,11 @@ def admin_dashboard():
         env_smtp_configured=bool(Config.SMTP_USERNAME and Config.SMTP_PASSWORD),
         has_payment_qr=has_qr,
         qr_version=qr_ver,
+        has_winners_music=has_music,
+        winners_music_version=music_ver,
+        winners_music_original_name=(settings.get("winners_music_original_name") or "").strip(),
+        winners_music_enabled=_is_winners_music_enabled(settings),
+        winners_music_volume=_get_winners_music_volume(settings),
     )
 
 
@@ -2380,7 +2442,15 @@ def admin_update_settings():
         "feedback_enabled",
         "overall_winner_team_id",
         "overall_runner_team_id",
+        "winners_music_enabled",
+        "winners_music_volume",
     }
+    if "winners_music_volume" in data:
+        try:
+            vol_val = int(float(data.get("winners_music_volume")))
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "error": "Volume must be a number between 0 and 100."}), 400
+        data["winners_music_volume"] = str(max(0, min(100, vol_val)))
     if "event_title" in data:
         ev_title = " ".join(str(data.get("event_title") or "").strip().split())
         if not ev_title or len(ev_title) < 2 or len(ev_title) > 80:
@@ -2475,6 +2545,94 @@ def admin_toggle_team_login():
             _upsert_setting(cur, "team_login_disabled", "true" if new_disabled else "false")
         conn.commit()
         return jsonify({"success": True, "team_login_disabled": new_disabled})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/winners-music", methods=["POST", "DELETE"])
+@admin_required
+def admin_manage_winners_music():
+    conn = get_connection(autocommit=False)
+    try:
+        settings = get_settings_dict(conn)
+        old_fname = os.path.basename((settings.get("winners_music_filename") or "").strip())
+
+        if request.method == "DELETE":
+            if old_fname:
+                old_path = os.path.join(Config.MUSIC_UPLOAD_FOLDER, old_fname)
+                if os.path.isfile(old_path):
+                    try:
+                        os.remove(old_path)
+                    except OSError:
+                        pass
+            with conn.cursor() as cur:
+                _upsert_setting(cur, "winners_music_filename", "")
+                _upsert_setting(cur, "winners_music_original_name", "")
+            conn.commit()
+            return jsonify({"success": True})
+
+        music_file = request.files.get("music_file")
+        if not music_file or not music_file.filename:
+            conn.rollback()
+            return jsonify({"success": False, "error": "Please select an audio file to upload."}), 400
+        if not _allowed_file(music_file.filename, Config.ALLOWED_AUDIO_EXTENSIONS):
+            conn.rollback()
+            return jsonify(
+                {"success": False, "error": "Audio file must be MP3, WAV, OGG, M4A, AAC, or WEBM."}
+            ), 400
+
+        orig_name = secure_filename(music_file.filename) or "winners_music.mp3"
+        ext = orig_name.rsplit(".", 1)[1].lower() if "." in orig_name else "mp3"
+        new_fname = f"winners_bg_{uuid.uuid4().hex}.{ext}"
+        new_path = os.path.join(Config.MUSIC_UPLOAD_FOLDER, new_fname)
+        music_file.save(new_path)
+
+        if old_fname:
+            old_path = os.path.join(Config.MUSIC_UPLOAD_FOLDER, old_fname)
+            if os.path.isfile(old_path):
+                try:
+                    os.remove(old_path)
+                except OSError:
+                    pass
+
+        with conn.cursor() as cur:
+            _upsert_setting(cur, "winners_music_filename", new_fname)
+            _upsert_setting(cur, "winners_music_original_name", music_file.filename.strip()[:255] or orig_name)
+        conn.commit()
+        _, _, music_ver = _winners_music_info({"winners_music_filename": new_fname})
+        return jsonify(
+            {
+                "success": True,
+                "original_name": music_file.filename.strip()[:255] or orig_name,
+                "music_url": url_for("serve_winners_music", v=music_ver),
+            }
+        )
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/winners-music/toggle", methods=["POST"])
+@admin_required
+def admin_toggle_winners_music():
+    data = request.get_json(silent=True) or {}
+    conn = get_connection(autocommit=False)
+    try:
+        settings = get_settings_dict(conn)
+        current_enabled = _is_winners_music_enabled(settings)
+        if "enabled" in data:
+            new_enabled = bool(data["enabled"])
+        else:
+            new_enabled = not current_enabled
+        with conn.cursor() as cur:
+            _upsert_setting(cur, "winners_music_enabled", "true" if new_enabled else "false")
+        conn.commit()
+        return jsonify({"success": True, "winners_music_enabled": new_enabled})
     except Exception as exc:
         conn.rollback()
         return jsonify({"success": False, "error": str(exc)}), 500

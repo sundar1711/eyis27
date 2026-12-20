@@ -1730,6 +1730,87 @@ function doPost(e) {
       {% endif %}
     </div>
 
+    <!-- Winners Page Background Music (Winners Page Only) -->
+    <div class="card" style="margin-bottom: 20px;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 14px;">
+        <div>
+          <h3 class="card-title" style="margin: 0 0 6px;">4. Winners Page Background Music (Winners Page Only)</h3>
+          <p style="margin: 0; font-size: 0.88rem; color: var(--text-secondary);">
+            Upload celebratory background music that plays <strong>only on the Results &amp; Winners Page</strong> (<code>/</code> when ended). Use the toggle below to turn music ON or OFF and adjust the default volume.
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+          <span
+            id="winnersMusicStatusBadge"
+            class="event-badge {{ 'badge-success' if winners_music_enabled else 'badge-danger' }}"
+          >
+            {{ 'Winners Music: ON' if winners_music_enabled else 'Winners Music: OFF' }}
+          </span>
+          <button
+            type="button"
+            id="toggleWinnersMusicBtn"
+            class="btn {{ 'btn-danger' if winners_music_enabled else 'btn-success' }}"
+            data-enabled="{{ 'true' if winners_music_enabled else 'false' }}"
+            onclick="toggleWinnersMusic(this)"
+          >
+            {{ 'Turn Music OFF' if winners_music_enabled else 'Turn Music ON' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="form-grid" style="align-items: end; margin-bottom: 14px;">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="winnersMusicFileInput">Upload Background Music (.mp3, .wav, .ogg, .m4a, .aac, .webm)</label>
+          <input type="file" id="winnersMusicFileInput" class="form-control" accept=".mp3,.wav,.ogg,.m4a,.aac,.webm,audio/*" />
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+          <button type="button" class="btn btn-primary btn-sm" id="uploadWinnersMusicBtn" onclick="uploadWinnersMusic(this)">
+            Upload Music
+          </button>
+          <button
+            type="button"
+            class="btn btn-danger btn-sm"
+            id="removeWinnersMusicBtn"
+            style="{% if not has_winners_music %}display: none;{% endif %}"
+            onclick="deleteWinnersMusic(this)"
+          >
+            Remove Music
+          </button>
+        </div>
+      </div>
+
+      <div id="winnersMusicPreviewWrap" class="sub-panel-box" style="{% if not has_winners_music %}display: none;{% endif %} padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">
+        <div style="font-size: 0.84rem; margin-bottom: 8px; color: var(--text-secondary);">
+          Uploaded Track: <strong id="winnersMusicTrackName" style="color: var(--text-strong);">{{ winners_music_original_name or 'Uploaded Audio' }}</strong>
+        </div>
+        <audio
+          id="adminWinnersMusicPreview"
+          controls
+          preload="none"
+          src="{% if has_winners_music %}{{ url_for('serve_winners_music', v=winners_music_version) }}{% endif %}"
+          style="width: 100%; max-width: 460px; height: 38px;"
+        ></audio>
+      </div>
+
+      <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px;">
+        <label class="form-label" for="adminWinnersMusicVolume" style="margin: 0; font-size: 0.86rem;">
+          Default Winners Page Volume: <strong id="adminWinnersMusicVolLabel">{{ winners_music_volume }}%</strong>
+        </label>
+        <input
+          type="range"
+          id="adminWinnersMusicVolume"
+          min="0"
+          max="100"
+          value="{{ winners_music_volume }}"
+          style="flex: 1 1 180px; max-width: 280px; accent-color: var(--cobalt-bright);"
+          oninput="onAdminMusicVolumeInput(this)"
+        />
+        <button type="button" class="btn btn-secondary btn-sm" id="saveWinnersMusicVolBtn" onclick="saveWinnersMusicVolume(this)">
+          Save Volume
+        </button>
+      </div>
+    </div>
+
     <!-- Shutdown / Return to Normal Mode -->
     <div class="card" style="margin-bottom: 20px; border-color: {{ 'rgba(34, 197, 94, 0.5)' if eyis_ended else 'rgba(239, 68, 68, 0.5)' }};">
       {% if eyis_ended %}
