@@ -2379,7 +2379,7 @@
     if (!backups || !backups.length) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 18px;">
+          <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 18px;">
             No local backup ZIP files created yet.
           </td>
         </tr>
@@ -2390,9 +2390,12 @@
       .map((b) => {
         const fname = escapeHtmlText(b.filename);
         const enc = encodeURIComponent(b.filename);
+        const btype = escapeHtmlText(b.backup_type || "Manual");
+        const badgeCls = btype.includes("Auto") ? "event-badge badge-success" : "event-badge";
         return `
           <tr>
             <td><strong>${fname}</strong></td>
+            <td><span class="${badgeCls}">${btype}</span></td>
             <td>${escapeHtmlText(b.size_label)}</td>
             <td style="font-size: 0.84rem; color: var(--text-secondary);">${escapeHtmlText(b.created_at)}</td>
             <td>
@@ -2408,21 +2411,13 @@
   }
 
   window.exportAndDownloadFullBackup = function () {
-    const customInp = document.getElementById("customBackupFolderInput");
-    const customDir = customInp ? customInp.value.trim() : "";
-    let url = "/admin/backup/export";
-    if (customDir) {
-      url += "?custom_dir=" + encodeURIComponent(customDir);
-    }
-    window.location.href = url;
+    window.location.href = "/admin/backup/export";
     setTimeout(() => {
       showAdminToast("Full backup ZIP generated, stored locally, and download started.", false);
     }, 500);
   };
 
   window.createLocalBackupOnly = async function (btn) {
-    const customInp = document.getElementById("customBackupFolderInput");
-    const customDir = customInp ? customInp.value.trim() : "";
     const statusBox = document.getElementById("backupStatusAlert");
     const orig = btn ? btn.textContent : "";
     if (btn) {
@@ -2435,7 +2430,7 @@
       const resp = await fetch("/admin/api/backup/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ custom_dir: customDir }),
+        body: JSON.stringify({}),
       });
       const data = await resp.json();
       if (!resp.ok || !data.success) {
@@ -2450,8 +2445,7 @@
 
       renderLocalBackupsTable(data.backups || []);
       const b = data.backup || {};
-      const extraMsg = b.extra_path ? ` Also copied to: ${b.extra_path}` : "";
-      const summaryMsg = `Backup saved (${b.size_label}): ${b.path} — ${b.teams_count} teams, ${b.receipts_count} receipts, ${b.ppts_count} PPTs.${extraMsg}`;
+      const summaryMsg = `Backup saved (${b.size_label}): ${b.path} — ${b.teams_count} teams, ${b.receipts_count} receipts, ${b.ppts_count} PPTs.`;
       if (statusBox) {
         statusBox.className = "alert alert-success";
         statusBox.textContent = summaryMsg;

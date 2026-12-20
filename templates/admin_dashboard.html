@@ -1850,9 +1850,12 @@ function doPost(e) {
     <div class="card" style="margin-bottom: 20px; border-color: rgba(59, 130, 246, 0.45);">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 12px;">
         <div>
-          <h3 class="card-title" style="margin: 0 0 6px;">5. Full System Backup (Receipts, PPTs, Team Details &amp; Latest SQL Schema)</h3>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px;">
+            <h3 class="card-title" style="margin: 0;">5. Full System Backup (Receipts, PPTs, Team Details &amp; Latest SQL Schema)</h3>
+            <span class="event-badge badge-success">Auto Backup: Every 1 Hour (On Changes)</span>
+          </div>
           <p style="margin: 0; font-size: 0.88rem; color: var(--text-secondary);">
-            Export a single ZIP archive containing all <strong>Receipt Uploads</strong>, <strong>PPT Uploads</strong>, <strong>Team Details</strong> (<code>CSV</code> &amp; <code>JSON</code>), <strong>Latest SQL Schema</strong> (<code>latest_schema.sql</code>), and <strong>Full Database SQL Backup</strong> (<code>full_database_backup.sql</code>). Every backup is also stored locally in a separate backup folder.
+            Automatically checks every <strong>1 hour</strong> and creates a local ZIP backup whenever any database or uploaded file changes occur. Includes all <strong>Receipt Uploads</strong>, <strong>PPT Uploads</strong>, <strong>Team Details</strong> (<code>CSV</code> &amp; <code>JSON</code>), <strong>Latest SQL Schema</strong> (<code>latest_schema.sql</code>), and <strong>Full Database SQL Backup</strong> (<code>full_database_backup.sql</code>).
           </p>
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 8px;">
@@ -1865,21 +1868,19 @@ function doPost(e) {
         </div>
       </div>
 
-      <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">
-        <div style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 10px;">
-          Primary Local Backup Folder: <code id="primaryBackupFolderPath">{{ backup_folder_path }}</code>
+      <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; font-size: 0.84rem; color: var(--text-secondary);">
+        <div>
+          Local Backup Folder: <code id="primaryBackupFolderPath">{{ backup_folder_path }}</code>
         </div>
-        <div class="form-group" style="margin-bottom: 0;">
-          <label class="form-label" for="customBackupFolderInput" style="font-size: 0.82rem;">
-            Optional Extra Local Folder Path (Also store a copy in another folder)
-          </label>
-          <input
-            type="text"
-            id="customBackupFolderInput"
-            class="form-control"
-            placeholder="Optional e.g. D:\EYIS_Backups"
-          />
-          <span class="form-hint">Backups are always saved in the local <code>backups</code> folder above; enter another folder path here if you also want a duplicate copy saved there.</span>
+        <div>
+          {% if backup_state.get('last_backup_at') %}
+            Last Backup: <strong>{{ backup_state.get('last_backup_at') }}</strong> ({{ backup_state.get('last_backup_type', 'manual')|title }})
+          {% else %}
+            Last Backup: <strong>None yet</strong>
+          {% endif %}
+          {% if backup_state.get('last_check_at') %}
+            &middot; Last Hourly Check: <strong>{{ backup_state.get('last_check_at') }}</strong>
+          {% endif %}
         </div>
       </div>
 
@@ -1890,6 +1891,7 @@ function doPost(e) {
           <thead>
             <tr>
               <th>Saved Local Backup File</th>
+              <th>Type</th>
               <th>Size</th>
               <th>Created At</th>
               <th>Actions</th>
@@ -1899,6 +1901,9 @@ function doPost(e) {
             {% for b in local_backups %}
             <tr>
               <td><strong>{{ b.filename }}</strong></td>
+              <td>
+                <span class="event-badge {{ 'badge-success' if 'Auto' in b.backup_type else '' }}">{{ b.backup_type }}</span>
+              </td>
               <td>{{ b.size_label }}</td>
               <td style="font-size: 0.84rem; color: var(--text-secondary);">{{ b.created_at }}</td>
               <td>
@@ -1910,7 +1915,7 @@ function doPost(e) {
             </tr>
             {% else %}
             <tr>
-              <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 18px;">
+              <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 18px;">
                 No local backup ZIP files created yet.
               </td>
             </tr>

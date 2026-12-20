@@ -29,6 +29,7 @@ class Config:
 
     UPLOAD_ROOT = os.getenv("UPLOAD_ROOT") or os.path.join(BASE_DIR, "uploads")
     BACKUP_FOLDER = os.getenv("BACKUP_FOLDER") or os.path.join(BASE_DIR, "backups")
+    AUTO_BACKUP_INTERVAL_SECONDS = int(os.getenv("AUTO_BACKUP_INTERVAL_SECONDS", "3600"))
     RECEIPT_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "receipts")
     PPT_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "ppts")
     QR_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "qr")

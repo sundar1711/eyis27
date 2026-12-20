@@ -1,9 +1,10 @@
 import csv
+import hashlib
 import io
 import json
 import os
 import re
-import shutil
+import time
 import zipfile
 from datetime import date, datetime
 from decimal import Decimal
@@ -19,6 +20,8 @@ ORDERED_TABLES = [
     "event_feedback",
     "general_feedback",
 ]
+
+STATE_FILENAME = ".backup_state.json"
 
 
 def _safe_part(text, fallback="item"):
@@ -65,6 +68,69 @@ def _fetch_table_names(cur):
         if t not in ordered:
             ordered.append(t)
     return ordered
+
+
+def compute_state_signature(conn, config_cls):
+    """Computes a deterministic SHA-256 fingerprint of all DB tables and upload folders."""
+    hasher = hashlib.sha256()
+
+    with conn.cursor() as cur:
+        tables = _fetch_table_names(cur)
+        for tbl in tables:
+            hasher.update(f"TABLE:{tbl}\n".encode("utf-8"))
+            checksum_val = None
+            try:
+                cur.execute(f"CHECKSUM TABLE `{tbl}`")
+                chk_row = cur.fetchone() or {}
+                checksum_val = chk_row.get("Checksum")
+            except Exception:
+                checksum_val = None
+
+            if checksum_val is not None:
+                hasher.update(f"CHK:{checksum_val}\n".encode("utf-8"))
+            else:
+                cur.execute(f"SELECT * FROM `{tbl}`")
+                rows = cur.fetchall() or []
+                hasher.update(
+                    json.dumps(rows, sort_keys=True, default=_json_default).encode("utf-8")
+                )
+
+    for folder_label, folder_path in (
+        ("receipts", config_cls.RECEIPT_UPLOAD_FOLDER),
+        ("ppts", config_cls.PPT_UPLOAD_FOLDER),
+        ("qr", config_cls.QR_UPLOAD_FOLDER),
+        ("music", config_cls.MUSIC_UPLOAD_FOLDER),
+    ):
+        hasher.update(f"DIR:{folder_label}\n".encode("utf-8"))
+        if os.path.isdir(folder_path):
+            for fname in sorted(os.listdir(folder_path)):
+                fpath = os.path.join(folder_path, fname)
+                if os.path.isfile(fpath):
+                    st = os.stat(fpath)
+                    hasher.update(f"{fname}:{st.st_size}:{int(st.st_mtime)}\n".encode("utf-8"))
+
+    return hasher.hexdigest()
+
+
+def load_backup_state(backup_folder):
+    state_path = os.path.join(backup_folder, STATE_FILENAME)
+    if not os.path.isfile(state_path):
+        return {}
+    try:
+        with open(state_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_backup_state(backup_folder, state):
+    os.makedirs(backup_folder, exist_ok=True)
+    state_path = os.path.join(backup_folder, STATE_FILENAME)
+    tmp_path = state_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2)
+    os.replace(tmp_path, state_path)
 
 
 def _build_sql_exports(conn, db_name, event_title, timestamp_str):
@@ -303,33 +369,33 @@ def _build_team_detail_exports(conn, event_title, timestamp_str):
     )
 
 
-def create_full_backup_zip(conn, config_cls, event_title, custom_local_dir=None):
+def create_full_backup_zip(conn, config_cls, event_title, backup_type="manual"):
     """
-    Creates a complete backup ZIP containing:
+    Creates a complete backup ZIP inside config_cls.BACKUP_FOLDER containing:
       - database/latest_schema.sql
       - database/full_database_backup.sql
       - team_details/teams_details.csv, event_registrations.csv, teams_details.json
       - receipt_uploads/...
       - ppt_uploads/...
       - other_uploads/... (QR & Winners music if present)
-    Saves the ZIP in config_cls.BACKUP_FOLDER and optionally copies it to custom_local_dir.
     """
     os.makedirs(config_cls.BACKUP_FOLDER, exist_ok=True)
 
     now = datetime.now()
     timestamp_str = now.strftime("%Y-%m-%d %H:%M:%S")
+    readable_time = now.strftime("%d %b %Y, %I:%M %p")
     file_stamp = now.strftime("%Y%m%d_%H%M%S")
     ev_slug = _safe_part(event_title, fallback="EYIS")
-    zip_filename = f"{ev_slug}_Full_Backup_{file_stamp}.zip"
-    primary_zip_path = os.path.join(config_cls.BACKUP_FOLDER, zip_filename)
+    prefix_label = "Auto_Backup" if backup_type == "auto" else "Full_Backup"
+    zip_filename = f"{ev_slug}_{prefix_label}_{file_stamp}.zip"
+    zip_path = os.path.join(config_cls.BACKUP_FOLDER, zip_filename)
+    dup_idx = 2
+    while os.path.exists(zip_path):
+        zip_filename = f"{ev_slug}_{prefix_label}_{file_stamp}_{dup_idx}.zip"
+        zip_path = os.path.join(config_cls.BACKUP_FOLDER, zip_filename)
+        dup_idx += 1
 
-    extra_zip_path = None
-    if custom_local_dir:
-        cleaned_dir = os.path.abspath(custom_local_dir.strip())
-        os.makedirs(cleaned_dir, exist_ok=True)
-        if os.path.normcase(cleaned_dir) != os.path.normcase(os.path.abspath(config_cls.BACKUP_FOLDER)):
-            extra_zip_path = os.path.join(cleaned_dir, zip_filename)
-
+    state_hash = compute_state_signature(conn, config_cls)
     schema_sql, full_sql, table_counts = _build_sql_exports(
         conn, config_cls.MYSQL_DB, event_title, timestamp_str
     )
@@ -342,7 +408,7 @@ def create_full_backup_zip(conn, config_cls, event_title, custom_local_dir=None)
     ppts_count = 0
     added_disk_paths = set()
 
-    with zipfile.ZipFile(primary_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("database/latest_schema.sql", schema_sql.encode("utf-8"))
         zf.writestr("database/full_database_backup.sql", full_sql.encode("utf-8"))
         zf.writestr("team_details/teams_details.csv", teams_csv)
@@ -417,10 +483,11 @@ def create_full_backup_zip(conn, config_cls, event_title, custom_local_dir=None)
 
         manifest = {
             "backup_file": zip_filename,
+            "backup_type": backup_type,
             "created_at": timestamp_str,
             "event_title": event_title,
             "local_backup_folder": os.path.abspath(config_cls.BACKUP_FOLDER),
-            "custom_local_folder": os.path.abspath(custom_local_dir.strip()) if custom_local_dir else None,
+            "state_hash": state_hash,
             "counts": {
                 "teams": len(teams),
                 "receipt_files": receipts_count,
@@ -430,21 +497,53 @@ def create_full_backup_zip(conn, config_cls, event_title, custom_local_dir=None)
         }
         zf.writestr("backup_manifest.json", json.dumps(manifest, indent=2).encode("utf-8"))
 
-    if extra_zip_path:
-        shutil.copy2(primary_zip_path, extra_zip_path)
+    now_epoch = time.time()
+    save_backup_state(
+        config_cls.BACKUP_FOLDER,
+        {
+            "last_state_hash": state_hash,
+            "last_backup_file": zip_filename,
+            "last_backup_type": backup_type,
+            "last_backup_at": readable_time,
+            "last_check_ts": now_epoch,
+            "last_check_at": readable_time,
+        },
+    )
 
-    size_bytes = os.path.getsize(primary_zip_path)
+    size_bytes = os.path.getsize(zip_path)
     return {
         "filename": zip_filename,
-        "path": primary_zip_path,
-        "extra_path": extra_zip_path,
+        "backup_type": backup_type,
+        "path": zip_path,
         "size_bytes": size_bytes,
         "size_label": _format_size(size_bytes),
-        "created_at": timestamp_str,
+        "created_at": readable_time,
         "receipts_count": receipts_count,
         "ppts_count": ppts_count,
         "teams_count": len(teams),
     }
+
+
+def run_hourly_backup_if_changed(conn, config_cls, event_title):
+    """
+    Checks if database or upload files have changed since the last backup.
+    If changed (or if no backup exists yet), creates an automatic backup ZIP.
+    """
+    os.makedirs(config_cls.BACKUP_FOLDER, exist_ok=True)
+    state = load_backup_state(config_cls.BACKUP_FOLDER)
+    current_hash = compute_state_signature(conn, config_cls)
+    existing_zips = list_local_backups(config_cls.BACKUP_FOLDER)
+
+    if current_hash != state.get("last_state_hash") or not existing_zips:
+        info = create_full_backup_zip(conn, config_cls, event_title, backup_type="auto")
+        return True, info
+
+    now_epoch = time.time()
+    readable_time = datetime.now().strftime("%d %b %Y, %I:%M %p")
+    state["last_check_ts"] = now_epoch
+    state["last_check_at"] = readable_time
+    save_backup_state(config_cls.BACKUP_FOLDER, state)
+    return False, state
 
 
 def list_local_backups(backup_folder):
@@ -462,6 +561,7 @@ def list_local_backups(backup_folder):
         items.append(
             {
                 "filename": fname,
+                "backup_type": "Auto (Hourly)" if "_Auto_Backup_" in fname else "Manual",
                 "size_bytes": stat.st_size,
                 "size_label": _format_size(stat.st_size),
                 "created_at": datetime.fromtimestamp(stat.st_mtime).strftime("%d %b %Y, %I:%M %p"),

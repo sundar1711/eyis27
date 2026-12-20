@@ -5,6 +5,7 @@ import mimetypes
 import os
 import re
 import threading
+import time
 import uuid
 import zipfile
 from datetime import datetime
@@ -50,7 +51,12 @@ from pdf_generator import (
     generate_winners_list_pdf,
 )
 from qr_cropper import crop_qr_image, detect_qr_crop_box
-from backup_manager import create_full_backup_zip, list_local_backups
+from backup_manager import (
+    create_full_backup_zip,
+    list_local_backups,
+    load_backup_state,
+    run_hourly_backup_if_changed,
+)
 
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -63,6 +69,52 @@ os.makedirs(Config.BACKUP_FOLDER, exist_ok=True)
 
 _db_init_lock = threading.Lock()
 _db_initialized = False
+_auto_backup_lock = threading.Lock()
+_auto_backup_thread_started = False
+
+
+def _auto_backup_worker():
+    interval = max(60, int(getattr(Config, "AUTO_BACKUP_INTERVAL_SECONDS", 3600) or 3600))
+    while True:
+        time.sleep(60)
+        try:
+            state = load_backup_state(Config.BACKUP_FOLDER)
+            last_ts = float(state.get("last_check_ts") or 0)
+            if (time.time() - last_ts) < interval:
+                continue
+            with _auto_backup_lock:
+                # Re-check after acquiring lock
+                state = load_backup_state(Config.BACKUP_FOLDER)
+                last_ts = float(state.get("last_check_ts") or 0)
+                if (time.time() - last_ts) < interval:
+                    continue
+                conn = get_connection(autocommit=True)
+                try:
+                    settings = get_settings_dict(conn)
+                    ev_title = _get_event_title(settings)
+                    run_hourly_backup_if_changed(conn, Config, ev_title)
+                finally:
+                    conn.close()
+        except Exception:
+            pass
+
+
+def _start_auto_backup_scheduler():
+    global _auto_backup_thread_started
+    if _auto_backup_thread_started:
+        return
+    if app.debug and os.environ.get("WERKZEUG_RUN_MAIN") != "true":
+        return
+    _auto_backup_thread_started = True
+    state = load_backup_state(Config.BACKUP_FOLDER)
+    if not state.get("last_check_ts"):
+        # Record initial check timestamp on startup if none exists so first hourly check runs at +1h
+        from backup_manager import save_backup_state
+        state["last_check_ts"] = time.time()
+        state["last_check_at"] = datetime.now().strftime("%d %b %Y, %I:%M %p")
+        save_backup_state(Config.BACKUP_FOLDER, state)
+    t = threading.Thread(target=_auto_backup_worker, name="HourlyAutoBackupThread", daemon=True)
+    t.start()
 
 
 @app.before_request
@@ -74,6 +126,7 @@ def _ensure_db_once():
         if not _db_initialized:
             ensure_database_and_tables()
             _db_initialized = True
+            _start_auto_backup_scheduler()
 
 NAME_REGEX = re.compile(r"^[A-Za-z ]+$")
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -1618,6 +1671,7 @@ def admin_dashboard():
         winners_music_volume=_get_winners_music_volume(settings),
         local_backups=list_local_backups(Config.BACKUP_FOLDER),
         backup_folder_path=os.path.abspath(Config.BACKUP_FOLDER),
+        backup_state=load_backup_state(Config.BACKUP_FOLDER),
     )
 
 
@@ -3951,12 +4005,12 @@ def _resolve_safe_backup_path(filename):
 @app.route("/admin/backup/export")
 @admin_required
 def admin_export_full_backup():
-    custom_dir = (request.args.get("custom_dir") or "").strip() or None
     conn = get_connection(autocommit=True)
     try:
         settings = get_settings_dict(conn)
         ev_title = _get_event_title(settings)
-        info = create_full_backup_zip(conn, Config, ev_title, custom_local_dir=custom_dir)
+        with _auto_backup_lock:
+            info = create_full_backup_zip(conn, Config, ev_title, backup_type="manual")
     except Exception as exc:
         return f"Backup generation failed: {exc}", 500
     finally:
@@ -3973,13 +4027,12 @@ def admin_export_full_backup():
 @app.route("/admin/api/backup/create", methods=["POST"])
 @admin_required
 def admin_create_local_backup():
-    data = request.get_json(silent=True) or {}
-    custom_dir = (data.get("custom_dir") or "").strip() or None
     conn = get_connection(autocommit=True)
     try:
         settings = get_settings_dict(conn)
         ev_title = _get_event_title(settings)
-        info = create_full_backup_zip(conn, Config, ev_title, custom_local_dir=custom_dir)
+        with _auto_backup_lock:
+            info = create_full_backup_zip(conn, Config, ev_title, backup_type="manual")
         backups = list_local_backups(Config.BACKUP_FOLDER)
         return jsonify(
             {
@@ -3987,7 +4040,6 @@ def admin_create_local_backup():
                 "backup": {
                     "filename": info["filename"],
                     "path": info["path"],
-                    "extra_path": info["extra_path"],
                     "size_label": info["size_label"],
                     "created_at": info["created_at"],
                     "receipts_count": info["receipts_count"],
@@ -4032,5 +4084,6 @@ def admin_delete_local_backup(filename):
 
 if __name__ == "__main__":
     ensure_database_and_tables()
+    _start_auto_backup_scheduler()
     port = int(os.getenv("PORT", "5000"))
     app.run(host="0.0.0.0", port=port, debug=os.getenv("FLASK_ENV") == "development")
