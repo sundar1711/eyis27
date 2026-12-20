@@ -55,7 +55,7 @@ from backup_manager import (
     create_full_backup_zip,
     list_local_backups,
     load_backup_state,
-    run_hourly_backup_if_changed,
+    run_scheduled_backup_if_changed,
 )
 
 app = Flask(__name__)
@@ -74,7 +74,7 @@ _auto_backup_thread_started = False
 
 
 def _auto_backup_worker():
-    interval = max(60, int(getattr(Config, "AUTO_BACKUP_INTERVAL_SECONDS", 3600) or 3600))
+    interval = max(60, int(getattr(Config, "AUTO_BACKUP_INTERVAL_SECONDS", 43200) or 43200))
     while True:
         time.sleep(60)
         try:
@@ -92,7 +92,7 @@ def _auto_backup_worker():
                 try:
                     settings = get_settings_dict(conn)
                     ev_title = _get_event_title(settings)
-                    run_hourly_backup_if_changed(conn, Config, ev_title)
+                    run_scheduled_backup_if_changed(conn, Config, ev_title)
                 finally:
                     conn.close()
         except Exception:
@@ -108,7 +108,7 @@ def _start_auto_backup_scheduler():
     _auto_backup_thread_started = True
     state = load_backup_state(Config.BACKUP_FOLDER)
     if not state.get("last_check_ts"):
-        # Record initial check timestamp on startup if none exists so first hourly check runs at +1h
+        # Record initial check timestamp on startup if none exists so first 12h check runs at +12h
         from backup_manager import save_backup_state
         state["last_check_ts"] = time.time()
         state["last_check_at"] = datetime.now().strftime("%d %b %Y, %I:%M %p")
@@ -4045,6 +4045,7 @@ def admin_create_local_backup():
                     "receipts_count": info["receipts_count"],
                     "ppts_count": info["ppts_count"],
                     "teams_count": info["teams_count"],
+                    "removed_old_count": info.get("removed_old_count", 0),
                 },
                 "backups": backups,
             }

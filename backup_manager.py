@@ -498,6 +498,11 @@ def create_full_backup_zip(conn, config_cls, event_title, backup_type="manual"):
         zf.writestr("backup_manifest.json", json.dumps(manifest, indent=2).encode("utf-8"))
 
     now_epoch = time.time()
+    removed_old = cleanup_old_backups(
+        config_cls.BACKUP_FOLDER,
+        retention_seconds=int(getattr(config_cls, "BACKUP_RETENTION_SECONDS", 86400) or 86400),
+        keep_filenames={zip_filename},
+    )
     save_backup_state(
         config_cls.BACKUP_FOLDER,
         {
@@ -521,15 +526,51 @@ def create_full_backup_zip(conn, config_cls, event_title, backup_type="manual"):
         "receipts_count": receipts_count,
         "ppts_count": ppts_count,
         "teams_count": len(teams),
+        "removed_old_count": len(removed_old),
     }
 
 
-def run_hourly_backup_if_changed(conn, config_cls, event_title):
+def cleanup_old_backups(backup_folder, retention_seconds=86400, keep_filenames=None):
+    """
+    Removes existing backup ZIPs older than retention_seconds (default 1 day / 24h)
+    to save storage, while never deleting backups within the 1-day window or the
+    newest/explicitly kept backup.
+    """
+    if not os.path.isdir(backup_folder):
+        return []
+    keep_set = set(keep_filenames or ())
+    now_epoch = time.time()
+    entries = []
+    for fname in os.listdir(backup_folder):
+        if not fname.lower().endswith(".zip"):
+            continue
+        full_path = os.path.join(backup_folder, fname)
+        if not os.path.isfile(full_path):
+            continue
+        entries.append((fname, full_path, os.path.getmtime(full_path)))
+
+    entries.sort(key=lambda item: item[2], reverse=True)
+    removed = []
+    for idx, (fname, full_path, mtime) in enumerate(entries):
+        # Always keep the newest backup, any explicitly kept file, and any backup within 1 day (24h)
+        if idx == 0 or fname in keep_set or (now_epoch - mtime) <= retention_seconds:
+            continue
+        try:
+            os.remove(full_path)
+            removed.append(fname)
+        except OSError:
+            pass
+    return removed
+
+
+def run_scheduled_backup_if_changed(conn, config_cls, event_title):
     """
     Checks if database or upload files have changed since the last backup.
-    If changed (or if no backup exists yet), creates an automatic backup ZIP.
+    If changed (or if no backup exists yet), creates an automatic backup ZIP
+    and prunes backups older than 1 day (24h).
     """
     os.makedirs(config_cls.BACKUP_FOLDER, exist_ok=True)
+    retention = int(getattr(config_cls, "BACKUP_RETENTION_SECONDS", 86400) or 86400)
     state = load_backup_state(config_cls.BACKUP_FOLDER)
     current_hash = compute_state_signature(conn, config_cls)
     existing_zips = list_local_backups(config_cls.BACKUP_FOLDER)
@@ -538,6 +579,7 @@ def run_hourly_backup_if_changed(conn, config_cls, event_title):
         info = create_full_backup_zip(conn, config_cls, event_title, backup_type="auto")
         return True, info
 
+    cleanup_old_backups(config_cls.BACKUP_FOLDER, retention_seconds=retention)
     now_epoch = time.time()
     readable_time = datetime.now().strftime("%d %b %Y, %I:%M %p")
     state["last_check_ts"] = now_epoch
@@ -561,7 +603,7 @@ def list_local_backups(backup_folder):
         items.append(
             {
                 "filename": fname,
-                "backup_type": "Auto (Hourly)" if "_Auto_Backup_" in fname else "Manual",
+                "backup_type": "Auto (12h)" if "_Auto_Backup_" in fname else "Manual",
                 "size_bytes": stat.st_size,
                 "size_label": _format_size(stat.st_size),
                 "created_at": datetime.fromtimestamp(stat.st_mtime).strftime("%d %b %Y, %I:%M %p"),

@@ -29,7 +29,8 @@ class Config:
 
     UPLOAD_ROOT = os.getenv("UPLOAD_ROOT") or os.path.join(BASE_DIR, "uploads")
     BACKUP_FOLDER = os.getenv("BACKUP_FOLDER") or os.path.join(BASE_DIR, "backups")
-    AUTO_BACKUP_INTERVAL_SECONDS = int(os.getenv("AUTO_BACKUP_INTERVAL_SECONDS", "3600"))
+    AUTO_BACKUP_INTERVAL_SECONDS = int(os.getenv("AUTO_BACKUP_INTERVAL_SECONDS", "43200"))  # 12 hours
+    BACKUP_RETENTION_SECONDS = int(os.getenv("BACKUP_RETENTION_SECONDS", "86400"))  # 1 day (24 hours)
     RECEIPT_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "receipts")
     PPT_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "ppts")
     QR_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "qr")

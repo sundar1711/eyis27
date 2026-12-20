@@ -2445,7 +2445,8 @@
 
       renderLocalBackupsTable(data.backups || []);
       const b = data.backup || {};
-      const summaryMsg = `Backup saved (${b.size_label}): ${b.path} — ${b.teams_count} teams, ${b.receipts_count} receipts, ${b.ppts_count} PPTs.`;
+      const prunedMsg = b.removed_old_count ? ` Cleaned up ${b.removed_old_count} backup(s) older than 1 day.` : "";
+      const summaryMsg = `Backup saved (${b.size_label}): ${b.path} — ${b.teams_count} teams, ${b.receipts_count} receipts, ${b.ppts_count} PPTs.${prunedMsg}`;
       if (statusBox) {
         statusBox.className = "alert alert-success";
         statusBox.textContent = summaryMsg;

@@ -1852,10 +1852,10 @@ function doPost(e) {
         <div>
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px;">
             <h3 class="card-title" style="margin: 0;">5. Full System Backup (Receipts, PPTs, Team Details &amp; Latest SQL Schema)</h3>
-            <span class="event-badge badge-success">Auto Backup: Every 1 Hour (On Changes)</span>
+            <span class="event-badge badge-success">Auto Backup: Every 12 Hours (On Changes)</span>
           </div>
           <p style="margin: 0; font-size: 0.88rem; color: var(--text-secondary);">
-            Automatically checks every <strong>1 hour</strong> and creates a local ZIP backup whenever any database or uploaded file changes occur. Includes all <strong>Receipt Uploads</strong>, <strong>PPT Uploads</strong>, <strong>Team Details</strong> (<code>CSV</code> &amp; <code>JSON</code>), <strong>Latest SQL Schema</strong> (<code>latest_schema.sql</code>), and <strong>Full Database SQL Backup</strong> (<code>full_database_backup.sql</code>).
+            Automatically checks every <strong>12 hours</strong> and creates a local ZIP backup whenever any database or uploaded file changes occur. To save storage, backups older than <strong>1 day (24 hours)</strong> are automatically removed while always preserving the 1-day backup and latest archive.
           </p>
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 8px;">
@@ -1879,7 +1879,7 @@ function doPost(e) {
             Last Backup: <strong>None yet</strong>
           {% endif %}
           {% if backup_state.get('last_check_at') %}
-            &middot; Last Hourly Check: <strong>{{ backup_state.get('last_check_at') }}</strong>
+            &middot; Last 12h Check: <strong>{{ backup_state.get('last_check_at') }}</strong>
           {% endif %}
         </div>
       </div>
