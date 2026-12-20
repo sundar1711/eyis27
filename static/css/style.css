@@ -799,7 +799,11 @@ main {
   box-shadow: 0 8px 22px rgba(5, 150, 105, 0.32);
 }
 
-.btn-upi:hover:not(:disabled) {
+.btn-upi[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+.btn-upi:hover:not(:disabled):not([aria-disabled="true"]) {
   background: linear-gradient(135deg, #0d9488 0%, #10b981 100%);
   box-shadow: 0 10px 26px rgba(5, 150, 105, 0.48);
   transform: translateY(-1px);

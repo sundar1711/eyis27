@@ -42,6 +42,10 @@
     return (str || "").trim().replace(/\s+/g, " ");
   }
 
+  function isValidParticipantName(name) {
+    return name.length >= 2 && name.length <= 100 && NAME_REGEX.test(name);
+  }
+
   window.toggleRulesPreview = function (eventId) {
     const box = document.getElementById("rulesBox_" + eventId);
     if (box) {
@@ -115,18 +119,47 @@
   });
 
   // Handle event checkbox toggle & fee calculation (same participant names allowed across events)
-  function recalculateFee() {
+  function validateSelectedEventParticipants() {
     const namesList = [];
+    let selectedEventsCount = 0;
+    let firstIssue = null;
+
     document.querySelectorAll(".event-reg-card").forEach((card) => {
       const chk = card.querySelector(".event-checkbox");
-      if (!chk.checked) return;
-      card.querySelectorAll(".participant-name-input").forEach((inp) => {
+      if (!chk || !chk.checked) return;
+      selectedEventsCount += 1;
+
+      const evName = card.dataset.eventName || "the selected event";
+      const inputs = Array.from(card.querySelectorAll(".participant-name-input"));
+
+      inputs.forEach((inp) => {
         const cleaned = normalizeName(inp.value);
-        if (cleaned.length >= 2 && NAME_REGEX.test(cleaned)) {
+        if (isValidParticipantName(cleaned)) {
           namesList.push(cleaned);
+        } else if (!firstIssue) {
+          firstIssue = {
+            evName,
+            totalSlots: inputs.length,
+            inp,
+            isEmpty: !cleaned,
+            cleaned,
+          };
         }
       });
     });
+
+    const allValid = selectedEventsCount > 0 && !firstIssue && namesList.length > 0;
+    return {
+      namesList,
+      selectedEventsCount,
+      firstIssue,
+      allValid,
+    };
+  }
+
+  function recalculateFee() {
+    const validation = validateSelectedEventParticipants();
+    const namesList = validation.namesList;
     const count = namesList.length;
     const total = count * FEE;
     uniqueCountDisplay.textContent = String(count);
@@ -140,7 +173,7 @@
     const upiHintAmt = document.getElementById("upiHintAmt");
     const upiCfg = window.PAYMENT_UPI_CONFIG || {};
     if (upiPayBtn && upiCfg.upiId) {
-      if (total > 0) {
+      if (validation.allValid && total > 0) {
         const params = new URLSearchParams();
         params.set("pa", upiCfg.upiId);
         params.set("pn", upiCfg.payeeName || "EYIS-2k27 Organizing Committee");
@@ -153,29 +186,59 @@
         upiPayBtn.href = "upi://pay?" + params.toString();
         upiPayBtn.setAttribute("aria-disabled", "false");
         upiPayBtn.style.opacity = "1";
-        upiPayBtn.style.pointerEvents = "auto";
+        upiPayBtn.title = "Pay exact calculated amount via your UPI app";
         if (upiPayBtnText) upiPayBtnText.textContent = `Pay ₹${total} via UPI App`;
         if (upiHintAmt) upiHintAmt.textContent = String(total);
       } else {
         upiPayBtn.href = "#upi-disabled";
         upiPayBtn.setAttribute("aria-disabled", "true");
         upiPayBtn.style.opacity = "0.5";
-        upiPayBtn.style.pointerEvents = "none";
-        if (upiPayBtnText) upiPayBtnText.textContent = "Enter Participants to Pay via UPI";
+        upiPayBtn.title = validation.selectedEventsCount > 0
+          ? "Enter all valid participant names for every selected event before paying"
+          : "Select events and enter participant names first to pay via your UPI app";
+        if (upiPayBtnText) {
+          upiPayBtnText.textContent = validation.selectedEventsCount > 0
+            ? "Complete All Participant Names to Pay"
+            : "Enter Participants to Pay via UPI";
+        }
         if (upiDesktopHint) upiDesktopHint.style.display = "none";
       }
     }
 
-    return { count, total, names: namesList };
+    return {
+      count,
+      total,
+      names: namesList,
+      allValid: validation.allValid,
+      selectedEventsCount: validation.selectedEventsCount,
+      firstIssue: validation.firstIssue,
+    };
   }
 
   const upiPayBtnEl = document.getElementById("upiPayBtn");
   if (upiPayBtnEl) {
     upiPayBtnEl.addEventListener("click", function (e) {
-      if (this.getAttribute("aria-disabled") === "true") {
+      const feeInfo = recalculateFee();
+      if (this.getAttribute("aria-disabled") === "true" || !feeInfo.allValid) {
         e.preventDefault();
+        if (feeInfo.selectedEventsCount === 0) {
+          showError("Please select at least one event and enter all participant name(s) before making payment.");
+          return;
+        }
+        if (feeInfo.firstIssue) {
+          const issue = feeInfo.firstIssue;
+          if (issue.isEmpty) {
+            showError(`Please enter all ${issue.totalSlots} participant name(s) for ${issue.evName} before making payment.`);
+          } else {
+            const errEl = issue.inp.parentElement.querySelector(".name-error");
+            if (errEl) errEl.style.display = "block";
+            showError(`Invalid participant name "${issue.cleaned}" in ${issue.evName}. Only letters and spaces are allowed (2–100 characters).`);
+          }
+          issue.inp.focus();
+        }
         return;
       }
+      clearError();
       const upiDesktopHint = document.getElementById("upiDesktopHint");
       if (upiDesktopHint) {
         upiDesktopHint.style.display = "block";
@@ -203,7 +266,7 @@
     inp.addEventListener("input", function () {
       const errEl = this.parentElement.querySelector(".name-error");
       const val = normalizeName(this.value);
-      if (val && (!NAME_REGEX.test(val) || val.length < 2)) {
+      if (val && !isValidParticipantName(val)) {
         errEl.style.display = "block";
       } else {
         errEl.style.display = "none";
@@ -280,9 +343,9 @@
           inp.focus();
           return null;
         }
-        if (!NAME_REGEX.test(cleaned) || cleaned.length < 2) {
+        if (!isValidParticipantName(cleaned)) {
           inp.parentElement.querySelector(".name-error").style.display = "block";
-          showError(`Invalid participant name "${cleaned}" in ${evName}. Only letters and spaces are allowed.`);
+          showError(`Invalid participant name "${cleaned}" in ${evName}. Only letters and spaces are allowed (2–100 characters).`);
           inp.focus();
           return null;
         }
@@ -475,4 +538,13 @@
       if (e.target === demoModal) closeDemoModal();
     });
   }
+
+  // Sync initial UI state (e.g., if browser restored checkbox/input values on back navigation)
+  document.querySelectorAll(".event-checkbox").forEach((chk) => {
+    const card = chk.closest(".event-reg-card");
+    if (card) {
+      card.classList.toggle("active", chk.checked);
+    }
+  });
+  recalculateFee();
 })();
