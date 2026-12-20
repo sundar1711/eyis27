@@ -50,6 +50,7 @@ from pdf_generator import (
     generate_winners_list_pdf,
 )
 from qr_cropper import crop_qr_image, detect_qr_crop_box
+from backup_manager import create_full_backup_zip, list_local_backups
 
 app = Flask(__name__)
 app.config.from_object(Config)
@@ -58,6 +59,7 @@ os.makedirs(Config.RECEIPT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.PPT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.QR_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.MUSIC_UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(Config.BACKUP_FOLDER, exist_ok=True)
 
 _db_init_lock = threading.Lock()
 _db_initialized = False
@@ -1614,6 +1616,8 @@ def admin_dashboard():
         winners_music_original_name=(settings.get("winners_music_original_name") or "").strip(),
         winners_music_enabled=_is_winners_music_enabled(settings),
         winners_music_volume=_get_winners_music_volume(settings),
+        local_backups=list_local_backups(Config.BACKUP_FOLDER),
+        backup_folder_path=os.path.abspath(Config.BACKUP_FOLDER),
     )
 
 
@@ -3928,6 +3932,102 @@ def admin_send_certificates():
             except Exception:
                 pass
         conn.close()
+
+
+# ---------------- Admin Full System Backup (ZIP + Local Storage) ---------------- #
+
+
+def _resolve_safe_backup_path(filename):
+    safe_name = os.path.basename(filename or "").strip()
+    if not safe_name or not safe_name.lower().endswith(".zip"):
+        return None, None
+    base_dir = os.path.realpath(Config.BACKUP_FOLDER)
+    full_path = os.path.realpath(os.path.join(base_dir, safe_name))
+    if not full_path.startswith(base_dir + os.sep):
+        return None, None
+    return safe_name, full_path
+
+
+@app.route("/admin/backup/export")
+@admin_required
+def admin_export_full_backup():
+    custom_dir = (request.args.get("custom_dir") or "").strip() or None
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        info = create_full_backup_zip(conn, Config, ev_title, custom_local_dir=custom_dir)
+    except Exception as exc:
+        return f"Backup generation failed: {exc}", 500
+    finally:
+        conn.close()
+
+    return send_file(
+        info["path"],
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=info["filename"],
+    )
+
+
+@app.route("/admin/api/backup/create", methods=["POST"])
+@admin_required
+def admin_create_local_backup():
+    data = request.get_json(silent=True) or {}
+    custom_dir = (data.get("custom_dir") or "").strip() or None
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        info = create_full_backup_zip(conn, Config, ev_title, custom_local_dir=custom_dir)
+        backups = list_local_backups(Config.BACKUP_FOLDER)
+        return jsonify(
+            {
+                "success": True,
+                "backup": {
+                    "filename": info["filename"],
+                    "path": info["path"],
+                    "extra_path": info["extra_path"],
+                    "size_label": info["size_label"],
+                    "created_at": info["created_at"],
+                    "receipts_count": info["receipts_count"],
+                    "ppts_count": info["ppts_count"],
+                    "teams_count": info["teams_count"],
+                },
+                "backups": backups,
+            }
+        )
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Backup creation failed: {exc}"}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/backup/download/<path:filename>")
+@admin_required
+def admin_download_local_backup(filename):
+    safe_name, full_path = _resolve_safe_backup_path(filename)
+    if not full_path or not os.path.isfile(full_path):
+        return "Backup file not found.", 404
+    return send_file(
+        full_path,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=safe_name,
+    )
+
+
+@app.route("/admin/api/backup/<path:filename>", methods=["DELETE"])
+@admin_required
+def admin_delete_local_backup(filename):
+    _, full_path = _resolve_safe_backup_path(filename)
+    if not full_path or not os.path.isfile(full_path):
+        return jsonify({"success": False, "error": "Backup file not found."}), 404
+    try:
+        os.remove(full_path)
+    except OSError as exc:
+        return jsonify({"success": False, "error": f"Could not delete backup: {exc}"}), 500
+    return jsonify({"success": True, "backups": list_local_backups(Config.BACKUP_FOLDER)})
 
 
 if __name__ == "__main__":

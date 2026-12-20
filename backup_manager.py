@@ -1,0 +1,472 @@
+import csv
+import io
+import json
+import os
+import re
+import shutil
+import zipfile
+from datetime import date, datetime
+from decimal import Decimal
+
+ORDERED_TABLES = [
+    "colleges",
+    "departments",
+    "events",
+    "settings",
+    "teams",
+    "event_registrations",
+    "email_logs",
+    "event_feedback",
+    "general_feedback",
+]
+
+
+def _safe_part(text, fallback="item"):
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", str(text or "")).strip("_")
+    return cleaned[:60] or fallback
+
+
+def _json_default(obj):
+    if isinstance(obj, (datetime, date)):
+        return obj.isoformat(sep=" ")
+    if isinstance(obj, Decimal):
+        return float(obj)
+    return str(obj)
+
+
+def _format_size(num_bytes):
+    size = float(num_bytes or 0)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024.0 or unit == "GB":
+            return f"{int(size)} {unit}" if unit == "B" else f"{size:.2f} {unit}"
+        size /= 1024.0
+    return f"{num_bytes} B"
+
+
+def _unique_arcname(arcname, used_names):
+    if arcname not in used_names:
+        used_names.add(arcname)
+        return arcname
+    base, ext = os.path.splitext(arcname)
+    idx = 2
+    while f"{base}_{idx}{ext}" in used_names:
+        idx += 1
+    candidate = f"{base}_{idx}{ext}"
+    used_names.add(candidate)
+    return candidate
+
+
+def _fetch_table_names(cur):
+    cur.execute("SHOW TABLES")
+    raw_rows = cur.fetchall() or []
+    discovered = [list(r.values())[0] for r in raw_rows if r]
+    ordered = [t for t in ORDERED_TABLES if t in discovered]
+    for t in discovered:
+        if t not in ordered:
+            ordered.append(t)
+    return ordered
+
+
+def _build_sql_exports(conn, db_name, event_title, timestamp_str):
+    """Generates both schema-only SQL and full schema+data SQL from the live database."""
+    schema_lines = [
+        f"-- {event_title} Latest Database Schema",
+        f"-- Exported at: {timestamp_str}",
+        f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;",
+        f"USE `{db_name}`;",
+        "",
+        "SET NAMES utf8mb4;",
+        "SET FOREIGN_KEY_CHECKS = 0;",
+        "",
+    ]
+
+    full_lines = [
+        f"-- {event_title} Full Database Backup (Latest Schema + Data)",
+        f"-- Exported at: {timestamp_str}",
+        f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;",
+        f"USE `{db_name}`;",
+        "",
+        "SET NAMES utf8mb4;",
+        "SET FOREIGN_KEY_CHECKS = 0;",
+        "",
+    ]
+
+    table_counts = {}
+    with conn.cursor() as cur:
+        tables = _fetch_table_names(cur)
+        for tbl in tables:
+            cur.execute(f"SHOW CREATE TABLE `{tbl}`")
+            create_row = cur.fetchone() or {}
+            create_sql = create_row.get("Create Table")
+            if not create_sql and len(create_row) >= 2:
+                create_sql = list(create_row.values())[1]
+            if not create_sql:
+                continue
+
+            if_not_exists_sql = re.sub(
+                r"^CREATE TABLE\s+",
+                "CREATE TABLE IF NOT EXISTS ",
+                create_sql.strip(),
+                count=1,
+                flags=re.IGNORECASE,
+            )
+            schema_lines.append(f"-- Table structure for `{tbl}`")
+            schema_lines.append(if_not_exists_sql + ";")
+            schema_lines.append("")
+
+            full_lines.append(f"-- Table structure & data for `{tbl}`")
+            full_lines.append(f"DROP TABLE IF EXISTS `{tbl}`;")
+            full_lines.append(create_sql.strip() + ";")
+
+            cur.execute(f"SELECT * FROM `{tbl}`")
+            rows = cur.fetchall() or []
+            table_counts[tbl] = len(rows)
+            if rows:
+                cols = list(rows[0].keys())
+                cols_sql = ", ".join(f"`{c}`" for c in cols)
+                batch_size = 100
+                for start in range(0, len(rows), batch_size):
+                    chunk = rows[start : start + batch_size]
+                    value_tuples = []
+                    for r in chunk:
+                        escaped_vals = []
+                        for c in cols:
+                            val = r[c]
+                            if isinstance(val, Decimal):
+                                val = str(val)
+                            escaped_vals.append(conn.escape(val))
+                        value_tuples.append("(" + ", ".join(escaped_vals) + ")")
+                    full_lines.append(
+                        f"INSERT INTO `{tbl}` ({cols_sql}) VALUES\n  "
+                        + ",\n  ".join(value_tuples)
+                        + ";"
+                    )
+            full_lines.append("")
+
+    schema_lines.append("SET FOREIGN_KEY_CHECKS = 1;")
+    full_lines.append("SET FOREIGN_KEY_CHECKS = 1;")
+    return "\n".join(schema_lines) + "\n", "\n".join(full_lines) + "\n", table_counts
+
+
+def _build_team_detail_exports(conn, event_title, timestamp_str):
+    """Builds CSV and JSON exports of teams, events, and participant registrations."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT * FROM teams ORDER BY COALESCE(lot_number, 999999) ASC, id ASC")
+        teams = cur.fetchall() or []
+
+        cur.execute(
+            """
+            SELECT er.*, e.name AS event_name, e.slug AS event_slug, e.display_order
+            FROM event_registrations er
+            JOIN events e ON e.id = er.event_id
+            ORDER BY er.team_id ASC, e.display_order ASC, er.slot_index ASC
+            """
+        )
+        all_regs = cur.fetchall() or []
+
+        cur.execute("SELECT * FROM events ORDER BY display_order ASC, id ASC")
+        events = cur.fetchall() or []
+        cur.execute("SELECT * FROM colleges ORDER BY name ASC")
+        colleges = cur.fetchall() or []
+        cur.execute("SELECT * FROM departments ORDER BY college_id ASC, name ASC")
+        departments = cur.fetchall() or []
+        cur.execute("SELECT setting_key, setting_value FROM settings ORDER BY setting_key ASC")
+        settings_rows = cur.fetchall() or []
+
+    regs_by_team = {}
+    for r in all_regs:
+        regs_by_team.setdefault(r["team_id"], []).append(r)
+    team_by_id = {t["id"]: t for t in teams}
+
+    teams_csv_buf = io.StringIO()
+    teams_writer = csv.writer(teams_csv_buf)
+    teams_writer.writerow(
+        [
+            "Team ID",
+            "Lot Number",
+            "Verification Status",
+            "Receipt Verified",
+            "College Name",
+            "Department Name",
+            "Leader Email",
+            "Unique Participant Count",
+            "Total Amount (INR)",
+            "Events & Participants",
+            "Winner Ranks",
+            "Payment Receipt File",
+            "PPT File",
+            "Created At",
+            "Verified At",
+            "Rejection Reason",
+        ]
+    )
+
+    structured_teams = []
+    for t in teams:
+        tregs = regs_by_team.get(t["id"], [])
+        by_event = {}
+        winner_notes = []
+        for reg in tregs:
+            by_event.setdefault(reg["event_name"], []).append(reg["participant_name"])
+            if reg.get("winner_rank") in (1, 2, 3):
+                note = f"{reg['event_name']}: #{reg['winner_rank']} ({reg['participant_name']})"
+                if note not in winner_notes:
+                    winner_notes.append(note)
+
+        events_summary = " | ".join(f"{ev}: {', '.join(names)}" for ev, names in by_event.items())
+        winners_summary = " | ".join(winner_notes)
+
+        teams_writer.writerow(
+            [
+                t["id"],
+                t["lot_number"] if t["lot_number"] is not None else "",
+                t["verification_status"],
+                "Yes" if t.get("receipt_verified") else "No",
+                t["college_name"],
+                t["department_name"],
+                t["leader_email"],
+                t["unique_participant_count"],
+                t["total_amount"],
+                events_summary,
+                winners_summary,
+                t.get("payment_receipt_original_name") or "",
+                t.get("ppt_original_name") or "",
+                _json_default(t.get("created_at")) if t.get("created_at") else "",
+                _json_default(t.get("verified_at")) if t.get("verified_at") else "",
+                t.get("rejection_reason") or "",
+            ]
+        )
+
+        team_dict = dict(t)
+        team_dict["registrations"] = [dict(r) for r in tregs]
+        structured_teams.append(team_dict)
+
+    regs_csv_buf = io.StringIO()
+    regs_writer = csv.writer(regs_csv_buf)
+    regs_writer.writerow(
+        [
+            "Registration ID",
+            "Team ID",
+            "Lot Number",
+            "Verification Status",
+            "College Name",
+            "Department Name",
+            "Leader Email",
+            "Event Name",
+            "Participant Name",
+            "Slot Index",
+            "Winner Rank",
+            "Created At",
+        ]
+    )
+    for r in all_regs:
+        t = team_by_id.get(r["team_id"], {})
+        regs_writer.writerow(
+            [
+                r["id"],
+                r["team_id"],
+                t.get("lot_number") if t.get("lot_number") is not None else "",
+                t.get("verification_status") or "",
+                t.get("college_name") or "",
+                t.get("department_name") or "",
+                t.get("leader_email") or "",
+                r["event_name"],
+                r["participant_name"],
+                r["slot_index"],
+                r.get("winner_rank") or "",
+                _json_default(r.get("created_at")) if r.get("created_at") else "",
+            ]
+        )
+
+    json_payload = {
+        "exported_at": timestamp_str,
+        "event_title": event_title,
+        "summary": {
+            "total_teams": len(teams),
+            "approved_teams": sum(1 for t in teams if t.get("verification_status") == "APPROVED"),
+            "pending_teams": sum(1 for t in teams if t.get("verification_status") == "PENDING"),
+            "rejected_teams": sum(1 for t in teams if t.get("verification_status") == "REJECTED"),
+            "total_registrations": len(all_regs),
+        },
+        "teams": structured_teams,
+        "events": [dict(e) for e in events],
+        "colleges": [dict(c) for c in colleges],
+        "departments": [dict(d) for d in departments],
+        "settings": {r["setting_key"]: r["setting_value"] for r in settings_rows},
+    }
+
+    return (
+        teams,
+        teams_csv_buf.getvalue().encode("utf-8-sig"),
+        regs_csv_buf.getvalue().encode("utf-8-sig"),
+        json.dumps(json_payload, indent=2, default=_json_default).encode("utf-8"),
+    )
+
+
+def create_full_backup_zip(conn, config_cls, event_title, custom_local_dir=None):
+    """
+    Creates a complete backup ZIP containing:
+      - database/latest_schema.sql
+      - database/full_database_backup.sql
+      - team_details/teams_details.csv, event_registrations.csv, teams_details.json
+      - receipt_uploads/...
+      - ppt_uploads/...
+      - other_uploads/... (QR & Winners music if present)
+    Saves the ZIP in config_cls.BACKUP_FOLDER and optionally copies it to custom_local_dir.
+    """
+    os.makedirs(config_cls.BACKUP_FOLDER, exist_ok=True)
+
+    now = datetime.now()
+    timestamp_str = now.strftime("%Y-%m-%d %H:%M:%S")
+    file_stamp = now.strftime("%Y%m%d_%H%M%S")
+    ev_slug = _safe_part(event_title, fallback="EYIS")
+    zip_filename = f"{ev_slug}_Full_Backup_{file_stamp}.zip"
+    primary_zip_path = os.path.join(config_cls.BACKUP_FOLDER, zip_filename)
+
+    extra_zip_path = None
+    if custom_local_dir:
+        cleaned_dir = os.path.abspath(custom_local_dir.strip())
+        os.makedirs(cleaned_dir, exist_ok=True)
+        if os.path.normcase(cleaned_dir) != os.path.normcase(os.path.abspath(config_cls.BACKUP_FOLDER)):
+            extra_zip_path = os.path.join(cleaned_dir, zip_filename)
+
+    schema_sql, full_sql, table_counts = _build_sql_exports(
+        conn, config_cls.MYSQL_DB, event_title, timestamp_str
+    )
+    teams, teams_csv, regs_csv, details_json = _build_team_detail_exports(
+        conn, event_title, timestamp_str
+    )
+
+    used_arcnames = set()
+    receipts_count = 0
+    ppts_count = 0
+    added_disk_paths = set()
+
+    with zipfile.ZipFile(primary_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("database/latest_schema.sql", schema_sql.encode("utf-8"))
+        zf.writestr("database/full_database_backup.sql", full_sql.encode("utf-8"))
+        zf.writestr("team_details/teams_details.csv", teams_csv)
+        zf.writestr("team_details/event_registrations.csv", regs_csv)
+        zf.writestr("team_details/teams_details.json", details_json)
+
+        for t in teams:
+            status = (t.get("verification_status") or "PENDING").upper()
+            status_folder = (
+                "Approved" if status == "APPROVED" else ("Pending" if status == "PENDING" else "Rejected")
+            )
+            col_part = _safe_part(t.get("college_name"), "College")
+            dept_part = _safe_part(t.get("department_name"), "Dept")
+            prefix = (
+                f"Lot_{t['lot_number']}"
+                if status == "APPROVED" and t.get("lot_number") is not None
+                else f"Team_{t['id']}"
+            )
+
+            rec_path = t.get("payment_receipt_path")
+            if rec_path and os.path.isfile(rec_path):
+                orig_rec = t.get("payment_receipt_original_name") or os.path.basename(rec_path)
+                ext = orig_rec.rsplit(".", 1)[1].lower() if "." in orig_rec else "bin"
+                arc = _unique_arcname(
+                    f"receipt_uploads/{status_folder}/{prefix}_{col_part}_{dept_part}.{ext}",
+                    used_arcnames,
+                )
+                zf.write(rec_path, arcname=arc)
+                added_disk_paths.add(os.path.abspath(rec_path))
+                receipts_count += 1
+
+            ppt_path = t.get("ppt_path")
+            if ppt_path and os.path.isfile(ppt_path):
+                orig_ppt = t.get("ppt_original_name") or os.path.basename(ppt_path)
+                ext = orig_ppt.rsplit(".", 1)[1].lower() if "." in orig_ppt else "pptx"
+                arc = _unique_arcname(
+                    f"ppt_uploads/{status_folder}/{prefix}_{col_part}_{dept_part}.{ext}",
+                    used_arcnames,
+                )
+                zf.write(ppt_path, arcname=arc)
+                added_disk_paths.add(os.path.abspath(ppt_path))
+                ppts_count += 1
+
+        # Include any unlinked files still present on disk inside receipts / ppts folders
+        for folder_path, zip_subdir, is_receipt in (
+            (config_cls.RECEIPT_UPLOAD_FOLDER, "receipt_uploads/unlinked", True),
+            (config_cls.PPT_UPLOAD_FOLDER, "ppt_uploads/unlinked", False),
+        ):
+            if os.path.isdir(folder_path):
+                for fname in sorted(os.listdir(folder_path)):
+                    fpath = os.path.join(folder_path, fname)
+                    if os.path.isfile(fpath) and os.path.abspath(fpath) not in added_disk_paths:
+                        arc = _unique_arcname(f"{zip_subdir}/{fname}", used_arcnames)
+                        zf.write(fpath, arcname=arc)
+                        added_disk_paths.add(os.path.abspath(fpath))
+                        if is_receipt:
+                            receipts_count += 1
+                        else:
+                            ppts_count += 1
+
+        # Include payment QR and winners background music if present
+        for extra_dir, zip_subdir in (
+            (config_cls.QR_UPLOAD_FOLDER, "other_uploads/qr"),
+            (config_cls.MUSIC_UPLOAD_FOLDER, "other_uploads/music"),
+        ):
+            if os.path.isdir(extra_dir):
+                for fname in sorted(os.listdir(extra_dir)):
+                    fpath = os.path.join(extra_dir, fname)
+                    if os.path.isfile(fpath):
+                        arc = _unique_arcname(f"{zip_subdir}/{fname}", used_arcnames)
+                        zf.write(fpath, arcname=arc)
+
+        manifest = {
+            "backup_file": zip_filename,
+            "created_at": timestamp_str,
+            "event_title": event_title,
+            "local_backup_folder": os.path.abspath(config_cls.BACKUP_FOLDER),
+            "custom_local_folder": os.path.abspath(custom_local_dir.strip()) if custom_local_dir else None,
+            "counts": {
+                "teams": len(teams),
+                "receipt_files": receipts_count,
+                "ppt_files": ppts_count,
+                "tables": table_counts,
+            },
+        }
+        zf.writestr("backup_manifest.json", json.dumps(manifest, indent=2).encode("utf-8"))
+
+    if extra_zip_path:
+        shutil.copy2(primary_zip_path, extra_zip_path)
+
+    size_bytes = os.path.getsize(primary_zip_path)
+    return {
+        "filename": zip_filename,
+        "path": primary_zip_path,
+        "extra_path": extra_zip_path,
+        "size_bytes": size_bytes,
+        "size_label": _format_size(size_bytes),
+        "created_at": timestamp_str,
+        "receipts_count": receipts_count,
+        "ppts_count": ppts_count,
+        "teams_count": len(teams),
+    }
+
+
+def list_local_backups(backup_folder):
+    """Returns metadata for saved backup ZIP files sorted newest-first."""
+    if not os.path.isdir(backup_folder):
+        return []
+    items = []
+    for fname in os.listdir(backup_folder):
+        if not fname.lower().endswith(".zip"):
+            continue
+        full_path = os.path.join(backup_folder, fname)
+        if not os.path.isfile(full_path):
+            continue
+        stat = os.stat(full_path)
+        items.append(
+            {
+                "filename": fname,
+                "size_bytes": stat.st_size,
+                "size_label": _format_size(stat.st_size),
+                "created_at": datetime.fromtimestamp(stat.st_mtime).strftime("%d %b %Y, %I:%M %p"),
+                "mtime": stat.st_mtime,
+            }
+        )
+    items.sort(key=lambda x: x["mtime"], reverse=True)
+    return items

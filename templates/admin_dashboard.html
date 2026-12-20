@@ -923,7 +923,7 @@
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
         <div>
           <span class="event-badge badge-danger" style="margin-bottom: 8px;">Danger Zone (Dual Verification Required)</span>
-          <h3 class="card-title" style="margin: 0 0 6px;">5. Delete All Teams (Reset All Registrations)</h3>
+          <h3 class="card-title" style="margin: 0 0 6px;">Delete All Teams (Reset All Registrations)</h3>
           <p style="margin: 0; font-size: 0.88rem; color: var(--text-secondary);">
             Permanently delete all registered teams (Approved: <strong>{{ teams|length }}</strong>, Pending: <strong>{{ pending_teams|length }}</strong>, Rejected: <strong>{{ rejected_teams|length }}</strong>), their event entries, uploaded receipts &amp; PPT files, email logs, and feedback.
           </p>
@@ -1846,12 +1846,86 @@ function doPost(e) {
       {% endif %}
     </div>
 
+    <!-- Full System Backup (Receipts, PPTs, Team Details & Latest SQL Schema) -->
+    <div class="card" style="margin-bottom: 20px; border-color: rgba(59, 130, 246, 0.45);">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 12px;">
+        <div>
+          <h3 class="card-title" style="margin: 0 0 6px;">5. Full System Backup (Receipts, PPTs, Team Details &amp; Latest SQL Schema)</h3>
+          <p style="margin: 0; font-size: 0.88rem; color: var(--text-secondary);">
+            Export a single ZIP archive containing all <strong>Receipt Uploads</strong>, <strong>PPT Uploads</strong>, <strong>Team Details</strong> (<code>CSV</code> &amp; <code>JSON</code>), <strong>Latest SQL Schema</strong> (<code>latest_schema.sql</code>), and <strong>Full Database SQL Backup</strong> (<code>full_database_backup.sql</code>). Every backup is also stored locally in a separate backup folder.
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <button type="button" class="btn btn-secondary" id="saveLocalBackupBtn" onclick="createLocalBackupOnly(this)">
+            Save Backup to Local Folder
+          </button>
+          <button type="button" class="btn btn-primary" onclick="exportAndDownloadFullBackup()">
+            Export &amp; Download Backup (ZIP)
+          </button>
+        </div>
+      </div>
+
+      <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">
+        <div style="font-size: 0.84rem; color: var(--text-secondary); margin-bottom: 10px;">
+          Primary Local Backup Folder: <code id="primaryBackupFolderPath">{{ backup_folder_path }}</code>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="customBackupFolderInput" style="font-size: 0.82rem;">
+            Optional Extra Local Folder Path (Also store a copy in another folder)
+          </label>
+          <input
+            type="text"
+            id="customBackupFolderInput"
+            class="form-control"
+            placeholder="Optional e.g. D:\EYIS_Backups"
+          />
+          <span class="form-hint">Backups are always saved in the local <code>backups</code> folder above; enter another folder path here if you also want a duplicate copy saved there.</span>
+        </div>
+      </div>
+
+      <div id="backupStatusAlert" class="alert" style="display: none; margin-bottom: 14px;"></div>
+
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Saved Local Backup File</th>
+              <th>Size</th>
+              <th>Created At</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="localBackupsTableBody">
+            {% for b in local_backups %}
+            <tr>
+              <td><strong>{{ b.filename }}</strong></td>
+              <td>{{ b.size_label }}</td>
+              <td style="font-size: 0.84rem; color: var(--text-secondary);">{{ b.created_at }}</td>
+              <td>
+                <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                  <a href="{{ url_for('admin_download_local_backup', filename=b.filename) }}" class="btn btn-primary btn-sm">Download ZIP</a>
+                  <button type="button" class="btn btn-danger btn-sm" data-filename="{{ b.filename }}" onclick="deleteLocalBackup(this)">Delete</button>
+                </div>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 18px;">
+                No local backup ZIP files created yet.
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <!-- Danger Zone: Delete All Teams -->
     <div class="card" style="border-color: rgba(239, 68, 68, 0.5);">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
         <div>
           <span class="event-badge badge-danger" style="margin-bottom: 8px;">Danger Zone (Dual Verification Required)</span>
-          <h3 class="card-title" style="margin: 0 0 6px;">5. Delete All Teams (Reset All Registrations)</h3>
+          <h3 class="card-title" style="margin: 0 0 6px;">6. Delete All Teams (Reset All Registrations)</h3>
           <p style="margin: 0; font-size: 0.88rem; color: var(--text-secondary);">
             Permanently delete all registered teams (Approved: <strong>{{ teams|length }}</strong>, Pending: <strong>{{ pending_teams|length }}</strong>, Rejected: <strong>{{ rejected_teams|length }}</strong>), their event entries, uploaded receipts &amp; PPT files, email logs, and feedback.
           </p>

@@ -2371,4 +2371,123 @@
       }
     }
   };
+
+  // ---------------- Full System Backup Controls ----------------
+  function renderLocalBackupsTable(backups) {
+    const tbody = document.getElementById("localBackupsTableBody");
+    if (!tbody) return;
+    if (!backups || !backups.length) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="4" style="text-align: center; color: var(--text-muted); padding: 18px;">
+            No local backup ZIP files created yet.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+    tbody.innerHTML = backups
+      .map((b) => {
+        const fname = escapeHtmlText(b.filename);
+        const enc = encodeURIComponent(b.filename);
+        return `
+          <tr>
+            <td><strong>${fname}</strong></td>
+            <td>${escapeHtmlText(b.size_label)}</td>
+            <td style="font-size: 0.84rem; color: var(--text-secondary);">${escapeHtmlText(b.created_at)}</td>
+            <td>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                <a href="/admin/backup/download/${enc}" class="btn btn-primary btn-sm">Download ZIP</a>
+                <button type="button" class="btn btn-danger btn-sm" data-filename="${fname}" onclick="deleteLocalBackup(this)">Delete</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
+  window.exportAndDownloadFullBackup = function () {
+    const customInp = document.getElementById("customBackupFolderInput");
+    const customDir = customInp ? customInp.value.trim() : "";
+    let url = "/admin/backup/export";
+    if (customDir) {
+      url += "?custom_dir=" + encodeURIComponent(customDir);
+    }
+    window.location.href = url;
+    setTimeout(() => {
+      showAdminToast("Full backup ZIP generated, stored locally, and download started.", false);
+    }, 500);
+  };
+
+  window.createLocalBackupOnly = async function (btn) {
+    const customInp = document.getElementById("customBackupFolderInput");
+    const customDir = customInp ? customInp.value.trim() : "";
+    const statusBox = document.getElementById("backupStatusAlert");
+    const orig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Creating Backup...";
+    }
+    if (statusBox) statusBox.style.display = "none";
+
+    try {
+      const resp = await fetch("/admin/api/backup/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ custom_dir: customDir }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        if (statusBox) {
+          statusBox.className = "alert alert-error";
+          statusBox.textContent = data.error || "Failed to create local backup.";
+          statusBox.style.display = "block";
+        }
+        showAdminToast(data.error || "Failed to create local backup.", true);
+        return;
+      }
+
+      renderLocalBackupsTable(data.backups || []);
+      const b = data.backup || {};
+      const extraMsg = b.extra_path ? ` Also copied to: ${b.extra_path}` : "";
+      const summaryMsg = `Backup saved (${b.size_label}): ${b.path} — ${b.teams_count} teams, ${b.receipts_count} receipts, ${b.ppts_count} PPTs.${extraMsg}`;
+      if (statusBox) {
+        statusBox.className = "alert alert-success";
+        statusBox.textContent = summaryMsg;
+        statusBox.style.display = "block";
+      }
+      showAdminToast("Full backup ZIP saved locally!", false);
+    } catch (_) {
+      showAdminToast("Network error while creating backup.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+  };
+
+  window.deleteLocalBackup = async function (btn) {
+    const filename = btn && btn.dataset ? btn.dataset.filename : "";
+    if (!filename) return;
+    if (!confirm(`Delete saved local backup "${filename}"?`)) return;
+    btn.disabled = true;
+    try {
+      const resp = await fetch("/admin/api/backup/" + encodeURIComponent(filename), {
+        method: "DELETE",
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Could not delete backup file.", true);
+        btn.disabled = false;
+        return;
+      }
+      renderLocalBackupsTable(data.backups || []);
+      showAdminToast(`Deleted backup "${filename}".`, false);
+    } catch (_) {
+      showAdminToast("Network error while deleting backup.", true);
+      btn.disabled = false;
+    }
+  };
 })();
