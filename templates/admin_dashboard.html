@@ -63,6 +63,9 @@
       Verification Desk{% if stats.pending_count > 0 %} ({{ stats.pending_count }}){% endif %}
     </button>
     <button type="button" class="tab-btn" data-tab="tab-teams">Approved Teams ({{ stats.total_teams }})</button>
+    <button type="button" class="tab-btn" data-tab="tab-ppts">
+      PPT Uploads{% if stats.ppt_missing_count > 0 %} ({{ stats.ppt_missing_count }} Pending){% endif %}
+    </button>
     <button type="button" class="tab-btn" data-tab="tab-events">Events, Rules &amp; Coordinators</button>
     <button type="button" class="tab-btn" data-tab="tab-colleges">Colleges &amp; Departments</button>
     <button type="button" class="tab-btn" data-tab="tab-reports">Staff B&amp;W PDF Reports</button>
@@ -638,6 +641,206 @@
     </div>
   </section>
 
+  <!-- TAB 1B: PAPER PRESENTATION (PPT) UPLOAD MANAGEMENT -->
+  <section id="tab-ppts" class="tab-panel">
+    <div class="card" style="margin-bottom: 20px;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
+        <div>
+          <h3 class="card-title" style="margin: 0;">Paper Presentation (PPT) Upload Management</h3>
+          <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
+            Track teams registered for PPT-required events, view who has not uploaded yet, and manually upload PPT files on behalf of teams (automatically renamed by Lot Number).
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+          <span class="event-badge {{ 'badge-warning' if stats.ppt_missing_count > 0 else 'badge-success' }}">
+            Not Uploaded: {{ stats.ppt_missing_count }}
+          </span>
+          <span class="event-badge badge-success">
+            Uploaded: {{ stats.ppt_uploaded_count }}
+          </span>
+          {% if ppt_uploaded_teams %}
+          <a href="{{ url_for('admin_download_all_ppts') }}" class="btn btn-primary btn-sm">
+            Download All PPTs (ZIP)
+          </a>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- 1. Teams Not Yet Uploaded PPT -->
+      <h4 style="margin: 0 0 10px; font-size: 1.02rem;" class="text-strong">
+        1. Approved Teams Not Yet Uploaded PPT ({{ ppt_missing_teams|length }})
+      </h4>
+      <div class="table-responsive" style="margin-bottom: 22px;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Lot No.</th>
+              <th>College &amp; Department</th>
+              <th>Team Leader Email</th>
+              <th>Event &amp; Participant(s)</th>
+              <th>Manual Admin Upload (.ppt / .pptx / .pdf)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in ppt_missing_teams %}
+            {% set t = item.team %}
+            <tr>
+              <td><span class="lot-pill">{{ t.lot_number }}</span></td>
+              <td>
+                <strong>{{ t.college_name }}</strong><br />
+                <span style="font-size: 0.84rem;" class="text-accent">{{ t.department_name }}</span>
+              </td>
+              <td style="word-break: break-word;">{{ t.leader_email }}</td>
+              <td>
+                <div style="font-size: 0.8rem; font-weight: 700;" class="text-accent">{{ item.events | join(', ') }}</div>
+                <div>{{ item.participants | join(', ') }}</div>
+              </td>
+              <td>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+                  <input
+                    type="file"
+                    id="adminPptInput_{{ t.id }}"
+                    class="form-control"
+                    accept=".ppt,.pptx,.pdf"
+                    style="max-width: 240px; padding: 6px 8px; font-size: 0.82rem;"
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    onclick="adminUploadTeamPpt({{ t.id }}, 'adminPptInput_{{ t.id }}', this)"
+                  >
+                    Upload PPT
+                  </button>
+                </div>
+                <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 4px;">
+                  Renamed automatically to <code>Lot_{{ t.lot_number }}_&lt;CollegeName&gt;.&lt;ext&gt;</code>
+                </div>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="5" style="text-align: center; color: var(--success); padding: 20px;">
+                All approved teams requiring a presentation file have uploaded their PPT!
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if ppt_pending_missing_teams %}
+      <h4 style="margin: 0 0 10px; font-size: 1.02rem;" class="text-strong">
+        Pending Verification Teams Without PPT ({{ ppt_pending_missing_teams|length }})
+      </h4>
+      <div class="table-responsive" style="margin-bottom: 22px;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>College &amp; Department</th>
+              <th>Team Leader Email</th>
+              <th>Event &amp; Participant(s)</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in ppt_pending_missing_teams %}
+            {% set t = item.team %}
+            <tr>
+              <td><span class="event-badge badge-warning">Pending Approval</span></td>
+              <td>
+                <strong>{{ t.college_name }}</strong><br />
+                <span style="font-size: 0.84rem;" class="text-accent">{{ t.department_name }}</span>
+              </td>
+              <td style="word-break: break-word;">{{ t.leader_email }}</td>
+              <td>
+                <div style="font-size: 0.8rem; font-weight: 700;" class="text-accent">{{ item.events | join(', ') }}</div>
+                <div>{{ item.participants | join(', ') }}</div>
+              </td>
+              <td style="font-size: 0.82rem; color: var(--text-secondary);">
+                Approve in Verification Desk to allot Lot Number before team or admin upload.
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+
+      <!-- 2. Uploaded PPT Files -->
+      <h4 style="margin: 0 0 10px; font-size: 1.02rem;" class="text-strong">
+        2. Uploaded Presentation Files ({{ ppt_uploaded_teams|length }})
+      </h4>
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Lot No.</th>
+              <th>College &amp; Department</th>
+              <th>Event &amp; Participant(s)</th>
+              <th>Stored Filename (By Lot No.)</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in ppt_uploaded_teams %}
+            {% set t = item.team %}
+            <tr>
+              <td><span class="lot-pill">{{ t.lot_number }}</span></td>
+              <td>
+                <strong>{{ t.college_name }}</strong><br />
+                <span style="font-size: 0.84rem;" class="text-accent">{{ t.department_name }}</span><br />
+                <span style="font-size: 0.78rem; color: var(--text-muted);">{{ t.leader_email }}</span>
+              </td>
+              <td>
+                <div style="font-size: 0.8rem; font-weight: 700;" class="text-accent">{{ item.events | join(', ') }}</div>
+                <div>{{ item.participants | join(', ') }}</div>
+              </td>
+              <td>
+                <code>{{ item.stored_filename }}</code>
+                {% if t.ppt_original_name %}
+                  <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 3px;">Original: {{ t.ppt_original_name }}</div>
+                {% endif %}
+              </td>
+              <td>
+                <div style="display: flex; flex-direction: column; gap: 6px;">
+                  <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+                    <a href="{{ url_for('admin_download_ppt', team_id=t.id) }}" class="btn btn-primary btn-sm">
+                      Download PPT
+                    </a>
+                  </div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+                    <input
+                      type="file"
+                      id="adminPptReplaceInput_{{ t.id }}"
+                      class="form-control"
+                      accept=".ppt,.pptx,.pdf"
+                      style="max-width: 210px; padding: 4px 6px; font-size: 0.76rem;"
+                    />
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      onclick="adminUploadTeamPpt({{ t.id }}, 'adminPptReplaceInput_{{ t.id }}', this)"
+                    >
+                      Replace
+                    </button>
+                  </div>
+                </div>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 20px;">
+                No presentation files have been uploaded yet.
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <!-- TAB 2: EVENTS, RULES, VENUES, TIMINGS & COORDINATORS -->
   <section id="tab-events" class="tab-panel">
     <div class="card" style="margin-bottom: 20px;">
@@ -1049,6 +1252,68 @@
             {% endfor %}
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- Supplementary Report for Late-Registered Teams -->
+    <div class="card" style="margin-top: 20px; border-color: rgba(59, 130, 246, 0.45);">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px;">
+        <div>
+          <h3 class="card-title" style="margin: 0;">Supplementary Report for Late-Registered Teams (From Lot No. / Select Lots)</h3>
+          <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
+            If teams register or get approved after the event has started and initial sheets were already printed, generate a separate <strong>Supplementary B&amp;W PDF</strong> containing only those new Lot Numbers.
+          </p>
+        </div>
+        <span class="event-badge">Late Registration Add-On</span>
+      </div>
+
+      <div class="form-grid" style="margin-bottom: 14px;">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="suppReportEventSelect">Event</label>
+          <select id="suppReportEventSelect" class="form-control">
+            <option value="all">All Events (Only Events with Matching Lots)</option>
+            {% for ev in events %}
+              <option value="{{ ev.id }}">{{ ev.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="suppReportFromLot">From Lot Number Onwards (Optional)</label>
+          <input type="number" id="suppReportFromLot" class="form-control" min="1" placeholder="e.g., 26 (exports Lot #26 and above)" />
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="suppReportLotsInput">Or Specific Lot Number(s) / Range (Optional)</label>
+          <input type="text" id="suppReportLotsInput" class="form-control" placeholder="e.g., 26, 27 or 26-29" />
+        </div>
+      </div>
+
+      {% if teams %}
+      <div class="sub-panel-box" style="padding: 10px 12px; border-radius: 10px; margin-bottom: 14px;">
+        <div style="font-size: 0.8rem; font-weight: 700; margin-bottom: 8px;" class="text-accent">
+          Quick Select Approved Lot Numbers (Click to toggle in Specific Lots above):
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; max-height: 120px; overflow-y: auto;">
+          {% for t in teams|reverse %}
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm supp-lot-chip"
+            data-lot="{{ t.lot_number }}"
+            onclick="toggleSuppLotChip(this)"
+            style="padding: 3px 9px; font-size: 0.76rem;"
+            title="{{ t.college_name }} ({{ t.department_name }})"
+          >
+            Lot #{{ t.lot_number }} &middot; {{ t.college_name|truncate(22, True) }}
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; align-items: center;">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="clearSuppReportFilter()">Clear Selection</button>
+        <button type="button" class="btn btn-primary" onclick="downloadSupplementaryEventReport()">
+          Download Supplementary B&amp;W PDF
+        </button>
       </div>
     </div>
   </section>

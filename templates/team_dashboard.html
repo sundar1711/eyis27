@@ -111,10 +111,10 @@
     <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;">
       <div style="flex: 1 1 300px;">
         <div style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--success); margin-bottom: 4px;">
-          Lot #{{ team.lot_number }} Allotted &middot; Official Event Communication
+          Official Event Communication
         </div>
         <div style="color: var(--text-primary); font-size: 0.94rem;">
-          The Team Leader / Team Coordinator is kindly requested to join the official {{ event_title }} Event WhatsApp Group for important updates, schedule announcements, and information sharing.
+          The Team Leader / Team Coordinator is kindly requested to join the official {{ event_title }} Event WhatsApp Group for important updates.
         </div>
       </div>
       {% if whatsapp_group_link %}
@@ -146,11 +146,8 @@
     <span class="event-badge">Opens After Events</span>
   </div>
   {% else %}
-  <div class="alert alert-success" style="margin-bottom: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
-    <div>
-      <strong>Event Feedback Now Open!</strong> All events have concluded &mdash; you are requested to fill out your event feedback below or via the dedicated feedback page.
-    </div>
-    <a href="{{ url_for('public_feedback_page') }}" class="btn btn-primary btn-sm">Open Dedicated Feedback Page</a>
+  <div class="alert alert-success" style="margin-bottom: 16px;">
+    <strong>Event Feedback Now Open!</strong> All events have concluded !
   </div>
   {% endif %}
 
@@ -334,10 +331,45 @@
     <div style="margin-top: 12px; font-size: 0.86rem; color: var(--text-secondary);">
       <strong>Payment Receipt:</strong> {{ team.payment_receipt_original_name }}
       {% if team.ppt_original_name %}
-        &nbsp;|&nbsp; <strong>Paper Presentation File:</strong> {{ team.ppt_original_name }}
+        &nbsp;|&nbsp; <strong>Paper Presentation File:</strong> {{ ppt_display_name or team.ppt_original_name }} <span class="event-badge badge-success" style="margin-left: 4px;">Uploaded</span>
+      {% elif requires_ppt_team %}
+        &nbsp;|&nbsp; <strong>Paper Presentation File:</strong> <span class="event-badge badge-warning">Pending Upload (Before 6th Jan 2027)</span>
       {% endif %}
     </div>
   </div>
+
+  {% if requires_ppt_team and not team.ppt_path %}
+  <!-- One-Time PPT Upload Section (Only shown for approved teams requiring PPT who did not upload during registration) -->
+  <div class="card" id="teamPptUploadCard" style="margin-bottom: 22px; border-color: rgba(59, 130, 246, 0.5);">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px;">
+      <div>
+        <h3 class="card-title" style="margin: 0;">Upload Paper Presentation File (.ppt / .pptx / .pdf)</h3>
+        <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
+          Required for <strong>{{ ppt_event_names | join(', ') }}</strong>. You must upload your presentation file before <strong>6th January 2027</strong>.
+        </p>
+      </div>
+      <span class="event-badge badge-warning">One-Time Upload</span>
+    </div>
+    <div class="alert alert-warning" style="margin-bottom: 14px; font-size: 0.86rem;">
+      <strong>Important:</strong> You can upload your presentation file <strong>only once</strong>. Resubmission or replacement is not allowed after upload.
+    </div>
+    <form id="teamPptUploadForm" enctype="multipart/form-data" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+      <input
+        type="file"
+        id="teamPptFileInput"
+        name="paper_ppt"
+        class="form-control"
+        accept=".ppt,.pptx,.pdf"
+        style="flex: 1 1 280px;"
+        required
+      />
+      <button type="submit" id="teamPptUploadBtn" class="btn btn-primary">
+        Upload Presentation File
+      </button>
+    </form>
+    <div id="teamPptUploadAlert" class="alert" style="display: none; margin-top: 12px; margin-bottom: 0;"></div>
+  </div>
+  {% endif %}
 
   <!-- All Symposium Events: Rules, Venues & Timings -->
   <div class="card" style="margin-bottom: 22px;">
@@ -424,10 +456,10 @@
       </svg>
     </div>
     <p style="margin: 0 0 12px; color: var(--text-primary); font-size: 0.98rem; line-height: 1.6;">
-      Congratulations! Your team has been allotted <strong>Lot Number {{ team.lot_number }}</strong>.
+      Congratulations! Your team has been allotted with <strong>Lot Number {{ team.lot_number }}</strong>.
     </p>
     <p style="margin: 0 0 18px; color: var(--text-secondary); font-size: 0.93rem; line-height: 1.6;">
-      The <strong>Team Leader / Team Coordinator</strong> is kindly requested to join the official <strong>{{ event_title }} Event WhatsApp Group</strong> for important updates, schedule announcements, and information sharing.
+      The <strong>Team Leader / Team Coordinator</strong> is kindly requested to join the official <strong>{{ event_title }} Event WhatsApp Group</strong> for important updates.
     </p>
     <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;">
       {% if whatsapp_group_link %}
@@ -493,6 +525,69 @@
     });
   })();
 </script>
+{% if requires_ppt_team and not team.ppt_path %}
+<script>
+  (function () {
+    const form = document.getElementById("teamPptUploadForm");
+    const fileInp = document.getElementById("teamPptFileInput");
+    const btn = document.getElementById("teamPptUploadBtn");
+    const alertBox = document.getElementById("teamPptUploadAlert");
+    if (!form || !fileInp || !btn) return;
+
+    form.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      alertBox.style.display = "none";
+      if (!fileInp.files || !fileInp.files.length) {
+        alertBox.className = "alert alert-error";
+        alertBox.textContent = "Please choose a .ppt, .pptx, or .pdf file to upload.";
+        alertBox.style.display = "block";
+        return;
+      }
+      const file = fileInp.files[0];
+      const ext = (file.name.split(".").pop() || "").toLowerCase();
+      if (!["ppt", "pptx", "pdf"].includes(ext)) {
+        alertBox.className = "alert alert-error";
+        alertBox.textContent = "Presentation file must be in .ppt, .pptx, or .pdf format.";
+        alertBox.style.display = "block";
+        return;
+      }
+      if (!confirm(`Upload "${file.name}" now? Once uploaded, you cannot resubmit or change the presentation file.`)) {
+        return;
+      }
+
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Uploading...";
+
+      const fd = new FormData();
+      fd.append("paper_ppt", file);
+
+      try {
+        const resp = await fetch("/api/team/upload-ppt", { method: "POST", body: fd });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          alertBox.className = "alert alert-error";
+          alertBox.textContent = data.error || "Could not upload presentation file.";
+          alertBox.style.display = "block";
+          btn.disabled = false;
+          btn.textContent = origText;
+          return;
+        }
+        alertBox.className = "alert alert-success";
+        alertBox.textContent = `Presentation file uploaded successfully (${data.stored_filename}). Reloading...`;
+        alertBox.style.display = "block";
+        setTimeout(() => window.location.reload(), 700);
+      } catch (_) {
+        alertBox.className = "alert alert-error";
+        alertBox.textContent = "Network error while uploading presentation file.";
+        alertBox.style.display = "block";
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    });
+  })();
+</script>
+{% endif %}
 {% endif %}
 {% if team.verification_status == 'PENDING' %}
 <script>

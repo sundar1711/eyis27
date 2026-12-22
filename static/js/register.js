@@ -367,11 +367,7 @@
     }
 
     let pptFile = null;
-    if (pptRequired) {
-      if (!pptInputEl || !pptInputEl.files || pptInputEl.files.length === 0) {
-        showError("Presentation upload is required for the selected event: please upload a .ppt, .pptx, or .pdf file.");
-        return null;
-      }
+    if (pptRequired && pptInputEl && pptInputEl.files && pptInputEl.files.length > 0) {
       pptFile = pptInputEl.files[0];
       const pptExt = pptFile.name.split(".").pop().toLowerCase();
       if (!["ppt", "pptx", "pdf"].includes(pptExt)) {
@@ -403,6 +399,7 @@
       email,
       selectedEvents,
       summaryEvents,
+      pptRequired,
       pptFile,
       receiptFile,
       feeInfo,
@@ -463,7 +460,13 @@
         <div><strong>Total Participants:</strong> ${payload.feeInfo.count} (${escapeHtml(payload.feeInfo.names.join(", "))})</div>
         <div><strong>Total Registration Fee (Incl. of Taxes):</strong> ₹${payload.feeInfo.total}</div>
         <div><strong>Payment Receipt:</strong> ${escapeHtml(payload.receiptFile.name)}</div>
-        ${payload.pptFile ? `<div><strong>Paper Presentation File:</strong> ${escapeHtml(payload.pptFile.name)}</div>` : ""}
+        ${
+          payload.pptFile
+            ? `<div><strong>Paper Presentation File:</strong> ${escapeHtml(payload.pptFile.name)}</div>`
+            : payload.pptRequired
+            ? `<div><strong>Paper Presentation File:</strong> Not uploaded yet (must upload before 6th January 2027 via Team Login)</div>`
+            : ""
+        }
       </div>
       <div style="font-weight: 700; margin-bottom: 8px;">Selected Events &amp; Participants:</div>
       <ul style="margin: 0; padding-left: 20px; display: grid; gap: 6px;">

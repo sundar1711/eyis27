@@ -109,10 +109,11 @@ def _esc(val):
     )
 
 
-def generate_staff_event_report_pdf(events_with_rows, event_title="EYIS-2k'27"):
+def generate_staff_event_report_pdf(events_with_rows, event_title="EYIS-2k'27", subtitle_tag=None):
     """
     Generates a pure Black & White, print-aligned PDF report for staff coordinators.
     events_with_rows: list of dicts {event: {...}, rows: [{lot_number, participant_name, college_name, department_name}]}
+    subtitle_tag: optional suffix (e.g., for supplementary late-registered teams reports)
     """
     ev_title = (event_title or "EYIS-2k'27").strip()
     buffer = io.BytesIO()
@@ -137,7 +138,12 @@ def generate_staff_event_report_pdf(events_with_rows, event_title="EYIS-2k'27"):
 
         story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
         story.append(Paragraph("Department Of Information Technology", st["dept"]))
-        story.append(Paragraph(f"{_esc(ev_title)} — STATE LEVEL INTER-COLLEGIATE MEET | EVENT PARTICIPANTS &amp; SIGNATURE SHEET", st["sub"]))
+        sheet_label = (
+            f"EVENT PARTICIPANTS &amp; SIGNATURE SHEET ({_esc(subtitle_tag)})"
+            if subtitle_tag
+            else "EVENT PARTICIPANTS &amp; SIGNATURE SHEET"
+        )
+        story.append(Paragraph(f"{_esc(ev_title)} — STATE LEVEL INTER-COLLEGIATE MEET | {sheet_label}", st["sub"]))
         story.append(Spacer(1, 10))
 
         coord_display = (ev.get("coordinator_name") or "").strip()

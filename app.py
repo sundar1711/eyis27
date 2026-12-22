@@ -203,7 +203,7 @@ def _fetch_team_full(conn, team_id):
             return None, []
         cur.execute(
             """
-            SELECT er.*, e.name AS event_name, e.slug AS event_slug, e.display_order
+            SELECT er.*, e.name AS event_name, e.slug AS event_slug, e.display_order, e.requires_ppt
             FROM event_registrations er
             JOIN events e ON e.id = er.event_id
             WHERE er.team_id = %s
@@ -230,6 +230,76 @@ def _group_registrations_by_event(regs):
             ordered.append(entry)
         grouped[eid]["participants"].append(r["participant_name"])
     return ordered
+
+
+def _build_ppt_disk_filename(lot_number, college_name, orig_filename, team_id=None):
+    orig = secure_filename(orig_filename or "") or "presentation.pptx"
+    ext = orig.rsplit(".", 1)[1].lower() if "." in orig else "pptx"
+    if ext not in Config.ALLOWED_PPT_EXTENSIONS:
+        ext = "pptx"
+    college_part = _safe_zip_part(college_name)
+    if lot_number is not None:
+        return f"Lot_{lot_number}_{college_part}.{ext}"
+    prefix = f"Pending_Team_{team_id}" if team_id is not None else f"Pending_{uuid.uuid4().hex[:10]}"
+    return f"{prefix}_{college_part}.{ext}"
+
+
+def _save_team_ppt_file(file_storage, lot_number, college_name, team_id=None, old_path=None):
+    orig_name = secure_filename(file_storage.filename) or "presentation.pptx"
+    target_name = _build_ppt_disk_filename(lot_number, college_name, orig_name, team_id=team_id)
+    target_path = os.path.join(Config.PPT_UPLOAD_FOLDER, target_name)
+    if old_path and os.path.exists(old_path) and os.path.abspath(old_path) != os.path.abspath(target_path):
+        try:
+            os.remove(old_path)
+        except OSError:
+            pass
+    file_storage.save(target_path)
+    return target_path, orig_name
+
+
+def _rename_team_ppt_by_lot(cur, team_id, lot_number, college_name, current_ppt_path, current_orig_name):
+    if lot_number is None or not current_ppt_path or not os.path.exists(current_ppt_path):
+        return current_ppt_path
+    orig_ref = current_orig_name or os.path.basename(current_ppt_path)
+    target_name = _build_ppt_disk_filename(lot_number, college_name, orig_ref, team_id=team_id)
+    target_path = os.path.join(Config.PPT_UPLOAD_FOLDER, target_name)
+    if os.path.abspath(current_ppt_path) != os.path.abspath(target_path):
+        os.replace(current_ppt_path, target_path)
+        cur.execute("UPDATE teams SET ppt_path = %s WHERE id = %s", (target_path, team_id))
+        return target_path
+    return current_ppt_path
+
+
+def _parse_lot_filter_params(from_lot_raw, lots_raw):
+    from_lot = None
+    if from_lot_raw and from_lot_raw.strip().isdigit():
+        val = int(from_lot_raw.strip())
+        if val >= 1:
+            from_lot = val
+
+    lot_list = []
+    if lots_raw and lots_raw.strip():
+        seen = set()
+        for part in lots_raw.split(","):
+            token = part.strip()
+            if not token:
+                continue
+            if "-" in token:
+                pieces = token.split("-", 1)
+                if pieces[0].strip().isdigit() and pieces[1].strip().isdigit():
+                    a, b = int(pieces[0].strip()), int(pieces[1].strip())
+                    lo, hi = min(a, b), max(a, b)
+                    if (hi - lo) <= 500:
+                        for n in range(lo, hi + 1):
+                            if n >= 1 and n not in seen:
+                                seen.add(n)
+                                lot_list.append(n)
+            elif token.isdigit():
+                n = int(token)
+                if n >= 1 and n not in seen:
+                    seen.add(n)
+                    lot_list.append(n)
+    return from_lot, lot_list
 
 
 def _get_event_title(settings=None):
@@ -796,15 +866,7 @@ def api_register_team():
                     {"success": False, "error": "Please select at least one event and enter participant name(s)."}
                 ), 400
 
-            if ppt_required:
-                if not ppt_file or not ppt_file.filename:
-                    conn.rollback()
-                    return jsonify(
-                        {
-                            "success": False,
-                            "error": "Paper Presentation requires uploading a .ppt, .pptx, or .pdf file.",
-                        }
-                    ), 400
+            if ppt_file and ppt_file.filename:
                 if not _allowed_file(ppt_file.filename, Config.ALLOWED_PPT_EXTENSIONS):
                     conn.rollback()
                     return jsonify(
@@ -824,10 +886,12 @@ def api_register_team():
             ppt_disk_path = None
             ppt_orig = None
             if ppt_required and ppt_file and ppt_file.filename:
-                ppt_orig = secure_filename(ppt_file.filename)
-                ppt_disk_name = f"{uuid.uuid4().hex}_{ppt_orig}"
-                ppt_disk_path = os.path.join(Config.PPT_UPLOAD_FOLDER, ppt_disk_name)
-                ppt_file.save(ppt_disk_path)
+                ppt_disk_path, ppt_orig = _save_team_ppt_file(
+                    ppt_file,
+                    lot_number=None,
+                    college_name=college["name"],
+                    team_id=None,
+                )
                 saved_paths.append(ppt_disk_path)
 
             # Do NOT assign lot_number yet; team enters PENDING until Verification Desk approves
@@ -1056,6 +1120,18 @@ def team_dashboard():
 
     registered_events = _group_registrations_by_event(regs)
     registered_event_ids = {ev["event_id"] for ev in registered_events}
+    requires_ppt_team = any(bool(r.get("requires_ppt")) for r in regs)
+    ppt_event_names = []
+    _seen_ppt_ev = set()
+    for r in regs:
+        if r.get("requires_ppt") and r["event_name"] not in _seen_ppt_ev:
+            _seen_ppt_ev.add(r["event_name"])
+            ppt_event_names.append(r["event_name"])
+    ppt_display_name = (
+        os.path.basename(team["ppt_path"])
+        if team.get("ppt_path")
+        else (team.get("ppt_original_name") or "")
+    )
     just_registered = request.args.get("registered") == "1"
     whatsapp_group_link = (settings.get("whatsapp_group_link") or "").strip()
     if whatsapp_group_link and not re.match(r"^https?://", whatsapp_group_link, re.IGNORECASE):
@@ -1068,6 +1144,9 @@ def team_dashboard():
         registered_events=registered_events,
         registered_event_ids=registered_event_ids,
         all_events=all_events,
+        requires_ppt_team=requires_ppt_team,
+        ppt_event_names=ppt_event_names,
+        ppt_display_name=ppt_display_name,
         feedback_enabled=feedback_enabled,
         feedback_by_event=feedback_by_event,
         general_feedback=general_feedback,
@@ -1076,6 +1155,89 @@ def team_dashboard():
         valedictory_timing=valedictory_timing,
         valedictory_venue=valedictory_venue,
     )
+
+
+@app.route("/api/team/upload-ppt", methods=["POST"])
+@team_required
+def api_team_upload_ppt():
+    settings = _get_request_settings()
+    if _is_team_login_disabled(settings):
+        return jsonify({"success": False, "error": "Team Login is currently disabled by the Admin."}), 403
+
+    team_id = session["team_id"]
+    ppt_file = request.files.get("paper_ppt")
+    if not ppt_file or not ppt_file.filename:
+        return jsonify({"success": False, "error": "Please select a .ppt, .pptx, or .pdf file to upload."}), 400
+    if not _allowed_file(ppt_file.filename, Config.ALLOWED_PPT_EXTENSIONS):
+        return jsonify({"success": False, "error": "Presentation file must be in .ppt, .pptx, or .pdf format."}), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM teams WHERE id = %s FOR UPDATE", (team_id,))
+            team = cur.fetchone()
+            if not team:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Team record not found."}), 404
+            if team["verification_status"] != "APPROVED" or team["lot_number"] is None:
+                conn.rollback()
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": "Presentation upload is available only after Verification Desk approval and Lot Number allotment.",
+                    }
+                ), 403
+            if team.get("ppt_path"):
+                conn.rollback()
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": "Your presentation file has already been uploaded. Resubmission is not allowed.",
+                    }
+                ), 409
+
+            cur.execute(
+                """
+                SELECT 1 AS found
+                FROM event_registrations er
+                JOIN events e ON e.id = er.event_id
+                WHERE er.team_id = %s AND e.requires_ppt = 1
+                LIMIT 1
+                """,
+                (team_id,),
+            )
+            if not cur.fetchone():
+                conn.rollback()
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": "Your team is not registered for an event requiring a presentation file.",
+                    }
+                ), 400
+
+            ppt_disk_path, ppt_orig = _save_team_ppt_file(
+                ppt_file,
+                lot_number=team["lot_number"],
+                college_name=team["college_name"],
+                team_id=team_id,
+            )
+            cur.execute(
+                "UPDATE teams SET ppt_path = %s, ppt_original_name = %s WHERE id = %s",
+                (ppt_disk_path, ppt_orig, team_id),
+            )
+        conn.commit()
+        return jsonify(
+            {
+                "success": True,
+                "stored_filename": os.path.basename(ppt_disk_path),
+                "original_name": ppt_orig,
+            }
+        )
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": f"Could not upload presentation file: {exc}"}), 500
+    finally:
+        conn.close()
 
 
 @app.route("/feedback/reset")
@@ -1486,7 +1648,7 @@ def admin_dashboard():
 
             cur.execute(
                 """
-                SELECT er.*, e.name AS event_name, e.display_order,
+                SELECT er.*, e.name AS event_name, e.display_order, e.requires_ppt,
                        t.lot_number, t.college_name, t.department_name, t.leader_email,
                        t.verification_status, t.total_amount, t.receipt_verified
                 FROM event_registrations er
@@ -1622,6 +1784,47 @@ def admin_dashboard():
     receipt_verified_count = sum(1 for t in teams if t.get("receipt_verified"))
     receipt_unverified_count = total_teams - receipt_verified_count
 
+    # Build PPT Management summaries (teams requiring PPT or having uploaded PPT)
+    ppt_regs_by_team = {}
+    for r in all_regs:
+        if r.get("requires_ppt"):
+            bucket = ppt_regs_by_team.setdefault(r["team_id"], {"events": [], "participants": []})
+            if r["event_name"] not in bucket["events"]:
+                bucket["events"].append(r["event_name"])
+            bucket["participants"].append(r["participant_name"])
+
+    ppt_missing_teams = []
+    ppt_uploaded_teams = []
+    for t in teams:
+        t_ppt_info = ppt_regs_by_team.get(t["id"])
+        has_ppt = bool(t.get("ppt_path"))
+        if not t_ppt_info and not has_ppt:
+            continue
+        item = {
+            "team": t,
+            "events": t_ppt_info["events"] if t_ppt_info else ["Paper Presentation"],
+            "participants": t_ppt_info["participants"] if t_ppt_info else [],
+            "has_ppt": has_ppt,
+            "stored_filename": os.path.basename(t["ppt_path"]) if has_ppt else "",
+            "file_exists": bool(has_ppt and os.path.exists(t["ppt_path"])),
+        }
+        if has_ppt:
+            ppt_uploaded_teams.append(item)
+        else:
+            ppt_missing_teams.append(item)
+
+    ppt_pending_missing_teams = []
+    for t in pending_teams:
+        t_ppt_info = ppt_regs_by_team.get(t["id"])
+        if t_ppt_info and not t.get("ppt_path"):
+            ppt_pending_missing_teams.append(
+                {
+                    "team": t,
+                    "events": t_ppt_info["events"],
+                    "participants": t_ppt_info["participants"],
+                }
+            )
+
     has_qr, qr_ver = _payment_qr_info()
     has_music, _, music_ver = _winners_music_info(settings)
     events_with_winners_count = sum(
@@ -1639,6 +1842,9 @@ def admin_dashboard():
         regs_grouped_by_team=regs_grouped_by_team,
         regs_by_event=regs_by_event,
         team_entries_by_event=team_entries_by_event,
+        ppt_missing_teams=ppt_missing_teams,
+        ppt_uploaded_teams=ppt_uploaded_teams,
+        ppt_pending_missing_teams=ppt_pending_missing_teams,
         email_logs=email_logs,
         feedback_list=feedback_list,
         general_feedback_list=general_feedback_list,
@@ -1658,6 +1864,8 @@ def admin_dashboard():
             "latest_lot": latest_lot,
             "receipt_verified_count": receipt_verified_count,
             "receipt_unverified_count": receipt_unverified_count,
+            "ppt_missing_count": len(ppt_missing_teams),
+            "ppt_uploaded_count": len(ppt_uploaded_teams),
             "feedback_count": feedback_count,
             "events_with_winners_count": events_with_winners_count,
         },
@@ -1758,6 +1966,14 @@ def admin_verify_team(team_id):
                 WHERE id = %s
                 """,
                 (lot_number, mark_receipt_verified, mark_receipt_verified, team_id),
+            )
+            _rename_team_ppt_by_lot(
+                cur,
+                team_id,
+                lot_number,
+                team["college_name"],
+                team.get("ppt_path"),
+                team.get("ppt_original_name"),
             )
         conn.commit()
         return jsonify(
@@ -2912,7 +3128,7 @@ def admin_update_team_college_dept(team_id):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, verification_status FROM teams WHERE id = %s FOR UPDATE",
+                "SELECT id, verification_status, lot_number, ppt_path, ppt_original_name FROM teams WHERE id = %s FOR UPDATE",
                 (team_id,),
             )
             team = cur.fetchone()
@@ -2986,6 +3202,15 @@ def admin_update_team_college_dept(team_id):
                 """,
                 (new_college_id, college_name, new_dept_id, department_name, team_id),
             )
+            if team.get("lot_number") is not None and team.get("ppt_path"):
+                _rename_team_ppt_by_lot(
+                    cur,
+                    team_id,
+                    team["lot_number"],
+                    college_name,
+                    team.get("ppt_path"),
+                    team.get("ppt_original_name"),
+                )
         conn.commit()
         return jsonify(
             {
@@ -3050,6 +3275,56 @@ def admin_download_ppt(team_id):
         as_attachment=True,
         download_name=dl_name,
     )
+
+
+@app.route("/admin/api/teams/<int:team_id>/upload-ppt", methods=["POST"])
+@admin_required
+def admin_upload_team_ppt(team_id):
+    """Allows Admin to manually upload (or replace) a team's PPT file, renamed by Lot Number."""
+    ppt_file = request.files.get("paper_ppt")
+    if not ppt_file or not ppt_file.filename:
+        return jsonify({"success": False, "error": "Please select a .ppt, .pptx, or .pdf file to upload."}), 400
+    if not _allowed_file(ppt_file.filename, Config.ALLOWED_PPT_EXTENSIONS):
+        return jsonify({"success": False, "error": "Presentation file must be in .ppt, .pptx, or .pdf format."}), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, lot_number, college_name, ppt_path FROM teams WHERE id = %s FOR UPDATE",
+                (team_id,),
+            )
+            team = cur.fetchone()
+            if not team:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Team not found."}), 404
+
+            ppt_disk_path, ppt_orig = _save_team_ppt_file(
+                ppt_file,
+                lot_number=team.get("lot_number"),
+                college_name=team["college_name"],
+                team_id=team_id,
+                old_path=team.get("ppt_path"),
+            )
+            cur.execute(
+                "UPDATE teams SET ppt_path = %s, ppt_original_name = %s WHERE id = %s",
+                (ppt_disk_path, ppt_orig, team_id),
+            )
+        conn.commit()
+        return jsonify(
+            {
+                "success": True,
+                "team_id": team_id,
+                "stored_filename": os.path.basename(ppt_disk_path),
+                "original_name": ppt_orig,
+                "download_url": url_for("admin_download_ppt", team_id=team_id),
+            }
+        )
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": f"Could not upload presentation file: {exc}"}), 500
+    finally:
+        conn.close()
 
 
 @app.route("/admin/files/download-all-receipts")
@@ -3224,6 +3499,30 @@ def admin_download_all_ppts():
 @admin_required
 def admin_export_event_pdf():
     event_id_raw = request.args.get("event_id", "all")
+    from_lot_raw = request.args.get("from_lot", "")
+    lots_raw = request.args.get("lots", "")
+    from_lot, lot_list = _parse_lot_filter_params(from_lot_raw, lots_raw)
+    supplement_active = (from_lot is not None) or bool(lot_list)
+
+    lot_clauses = []
+    lot_params = []
+    subtitle_parts = []
+    if lot_list:
+        placeholders = ",".join(["%s"] * len(lot_list))
+        lot_clauses.append(f"t.lot_number IN ({placeholders})")
+        lot_params.extend(lot_list)
+        lot_preview = ", ".join(str(n) for n in lot_list[:8])
+        if len(lot_list) > 8:
+            lot_preview += ", ..."
+        subtitle_parts.append(f"LOTS: {lot_preview}")
+    if from_lot is not None:
+        lot_clauses.append("t.lot_number >= %s")
+        lot_params.append(from_lot)
+        subtitle_parts.append(f"FROM LOT #{from_lot}")
+
+    extra_sql = (" AND " + " AND ".join(lot_clauses)) if lot_clauses else ""
+    subtitle_tag = ("SUPPLEMENTARY: " + " & ".join(subtitle_parts)) if subtitle_parts else None
+
     conn = get_connection(autocommit=True)
     try:
         settings = get_settings_dict(conn)
@@ -3238,26 +3537,32 @@ def admin_export_event_pdf():
             events_with_rows = []
             for ev in events:
                 cur.execute(
-                    """
+                    f"""
                     SELECT t.lot_number, er.participant_name, t.college_name, t.department_name
                     FROM event_registrations er
                     JOIN teams t ON t.id = er.team_id
-                    WHERE er.event_id = %s AND t.verification_status = 'APPROVED'
+                    WHERE er.event_id = %s AND t.verification_status = 'APPROVED'{extra_sql}
                     ORDER BY t.lot_number ASC, er.slot_index ASC
                     """,
-                    (ev["id"],),
+                    tuple([ev["id"]] + lot_params),
                 )
                 rows = cur.fetchall()
                 events_with_rows.append({"event": ev, "rows": rows})
     finally:
         conn.close()
 
+    if supplement_active and event_id_raw == "all":
+        non_empty = [item for item in events_with_rows if item["rows"]]
+        if non_empty:
+            events_with_rows = non_empty
+
     ev_slug = _safe_zip_part(ev_title)
-    pdf_buf = generate_staff_event_report_pdf(events_with_rows, event_title=ev_title)
+    pdf_buf = generate_staff_event_report_pdf(events_with_rows, event_title=ev_title, subtitle_tag=subtitle_tag)
+    sup_tag = "_Supplementary" if supplement_active else ""
     fname = (
-        f"{ev_slug}_Event_Report_{events_with_rows[0]['event']['slug']}.pdf"
+        f"{ev_slug}{sup_tag}_Event_Report_{events_with_rows[0]['event']['slug']}.pdf"
         if len(events_with_rows) == 1
-        else f"{ev_slug}_All_Events_Staff_Report.pdf"
+        else f"{ev_slug}{sup_tag}_All_Events_Staff_Report.pdf"
     )
     return send_file(pdf_buf, mimetype="application/pdf", as_attachment=True, download_name=fname)
 

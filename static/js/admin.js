@@ -13,14 +13,29 @@
   };
 
   // Tabs
+  function activateAdminTab(tabId) {
+    const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
+    const panel = document.getElementById(tabId);
+    if (!btn || !panel) return;
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    panel.classList.add("active");
+  }
+
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", function () {
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-      this.classList.add("active");
-      document.getElementById(this.dataset.tab).classList.add("active");
+      activateAdminTab(this.dataset.tab);
     });
   });
+
+  try {
+    const restoreTab = sessionStorage.getItem("eyis_admin_restore_tab");
+    if (restoreTab) {
+      sessionStorage.removeItem("eyis_admin_restore_tab");
+      activateAdminTab(restoreTab);
+    }
+  } catch (_) {}
 
   // Approved Teams view switcher + Event & Search filtering
   window.switchApprovedTeamsView = function (view, btn) {
@@ -2484,5 +2499,116 @@
       showAdminToast("Network error while deleting backup.", true);
       btn.disabled = false;
     }
+  };
+
+  // ---------------- Admin Manual PPT Upload & Supplementary Staff Reports ----------------
+  window.adminUploadTeamPpt = async function (teamId, inputId, btn) {
+    const fileInp = document.getElementById(inputId);
+    const file = fileInp && fileInp.files && fileInp.files[0];
+    if (!file) {
+      showAdminToast("Please choose a .ppt, .pptx, or .pdf file to upload.", true);
+      return;
+    }
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    if (!["ppt", "pptx", "pdf"].includes(ext)) {
+      showAdminToast("Presentation file must be in .ppt, .pptx, or .pdf format.", true);
+      return;
+    }
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Uploading...";
+    }
+    const fd = new FormData();
+    fd.append("paper_ppt", file);
+    try {
+      const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}/upload-ppt`, {
+        method: "POST",
+        body: fd,
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to upload presentation file.", true);
+        return;
+      }
+      try {
+        sessionStorage.setItem("eyis_admin_restore_tab", "tab-ppts");
+      } catch (_) {}
+      showAdminToast(`PPT uploaded & saved as "${data.stored_filename}". Reloading...`, false);
+      setTimeout(() => window.location.reload(), 650);
+    } catch (_) {
+      showAdminToast("Network error while uploading presentation file.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  };
+
+  function syncSuppLotChipsFromInput() {
+    const lotsInp = document.getElementById("suppReportLotsInput");
+    if (!lotsInp) return;
+    const rawParts = lotsInp.value.split(",").map((s) => s.trim()).filter(Boolean);
+    const selected = new Set(rawParts);
+    document.querySelectorAll(".supp-lot-chip").forEach((chip) => {
+      const isSelected = selected.has(String(chip.dataset.lot || ""));
+      chip.classList.toggle("btn-primary", isSelected);
+      chip.classList.toggle("btn-secondary", !isSelected);
+    });
+  }
+
+  window.toggleSuppLotChip = function (chipBtn) {
+    const lotsInp = document.getElementById("suppReportLotsInput");
+    if (!lotsInp || !chipBtn) return;
+    const lotStr = String(chipBtn.dataset.lot || "").trim();
+    if (!lotStr) return;
+    const parts = lotsInp.value
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const idx = parts.indexOf(lotStr);
+    if (idx >= 0) {
+      parts.splice(idx, 1);
+    } else {
+      parts.push(lotStr);
+    }
+    lotsInp.value = parts.join(", ");
+    syncSuppLotChipsFromInput();
+  };
+
+  window.clearSuppReportFilter = function () {
+    const fromInp = document.getElementById("suppReportFromLot");
+    const lotsInp = document.getElementById("suppReportLotsInput");
+    const evSel = document.getElementById("suppReportEventSelect");
+    if (fromInp) fromInp.value = "";
+    if (lotsInp) lotsInp.value = "";
+    if (evSel) evSel.value = "all";
+    syncSuppLotChipsFromInput();
+  };
+
+  const suppLotsInpEl = document.getElementById("suppReportLotsInput");
+  if (suppLotsInpEl) {
+    suppLotsInpEl.addEventListener("input", syncSuppLotChipsFromInput);
+  }
+
+  window.downloadSupplementaryEventReport = function () {
+    const evSel = document.getElementById("suppReportEventSelect");
+    const fromInp = document.getElementById("suppReportFromLot");
+    const lotsInp = document.getElementById("suppReportLotsInput");
+    const eventId = evSel ? evSel.value : "all";
+    const fromLot = fromInp ? fromInp.value.trim() : "";
+    const lots = lotsInp ? lotsInp.value.trim() : "";
+
+    if (!fromLot && !lots) {
+      showAdminToast("Please enter a 'From Lot Number' or select specific Lot Number(s) for the supplementary report.", true);
+      return;
+    }
+
+    const params = new URLSearchParams();
+    params.set("event_id", eventId || "all");
+    if (fromLot) params.set("from_lot", fromLot);
+    if (lots) params.set("lots", lots);
+    window.location.href = "/admin/reports/event-pdf?" + params.toString();
   };
 })();

@@ -17,9 +17,6 @@
   <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px;">
     <div>
       <h2 style="margin: 0; font-size: 1.65rem; font-weight: 800;">{{ event_title }} Team Registration</h2>
-      <p style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.92rem;">
-        Register your college team for one or more symposium events.
-      </p>
     </div>
     <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">&larr; Back to Home</a>
   </div>
@@ -47,7 +44,7 @@
           <select id="departmentSelect" name="department_id" class="form-control" required disabled>
             <option value="">-- Select College First --</option>
           </select>
-          <span class="form-hint">Already approved College &amp; Department teams are removed from the list.</span>
+          <span class="form-hint">Already approved College &amp; Department teams will not be displayed in the list.</span>
         </div>
       </div>
 
@@ -98,7 +95,7 @@
       <h3 class="card-title">2. Select Events &amp; Enter Participant Names</h3>
       <p style="margin: -6px 0 14px; color: var(--text-secondary); font-size: 0.9rem;">
         Participating in all the events is <strong>not mandatory</strong>.
-        <strong>Entering all the participants' names is mandatory for each selected event</strong> (letters and spaces only, no numbers or special characters).
+        <strong>Entering all the participants' name is mandatory for each selected event</strong> (letters and spaces only, no numbers or special characters).
       </p>
 
       <div class="event-cards-grid">
@@ -141,7 +138,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
                 class="form-control participant-name-input"
                 data-event-id="{{ ev.id }}"
                 data-slot="{{ i }}"
-                placeholder="Enter full name (letters only)"
+                placeholder="Enter full name"
                 autocomplete="off"
               />
               <div class="field-error name-error">Only letters and spaces are allowed (min 2 letters).</div>
@@ -152,7 +149,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
             {% if ev.requires_ppt %}
             <div class="form-group ppt-upload-box">
               <label class="form-label text-accent" for="paperPptInput_{{ ev.id }}">
-                Upload Presentation File (.ppt / .pptx / .pdf) *
+                Upload Presentation File (.ppt / .pptx / .pdf) (Optional)
               </label>
               <input
                 type="file"
@@ -162,7 +159,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
                 data-event-id="{{ ev.id }}"
                 accept=".ppt,.pptx,.pdf"
               />
-              <span class="form-hint">Mandatory for {{ ev.name }} participants (.ppt, .pptx, or .pdf).</span>
+              <span class="form-hint">Optional during registration for {{ ev.name }} (.ppt, .pptx, or .pdf). If not uploaded now, you must upload it before 6th January 2027 via the Team Login page.</span>
             </div>
             {% endif %}
           </div>
@@ -299,10 +296,13 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
     </div>
 
     <div class="alert alert-warning">
-      <strong>Final Check Warning:</strong> Please verify all entered details carefully.
-      <strong>Details cannot be modified after final registration is submitted.</strong>
+      <strong>Final Check:</strong> Please verify all entered details carefully.
+      <strong>Registration details cannot be modified after the final submission.</strong>
       <div style="margin-top: 6px;">
-        <strong>Note:</strong> The details given (Department Name, College Name, Participant Name) will only be printed in certificates.
+        <strong>Note:</strong> The details given (Department Name, College Name, Participant Name) will be printed in certificates.
+      </div>
+      <div style="margin-top: 6px;">
+        <strong>Paper Presentation Note:</strong> If participating in Paper Presentation and you have not uploaded the PPT file during registration, you must upload it before <strong>6th January 2027</strong> only on the <strong>Team Login</strong> page.
       </div>
     </div>
 
