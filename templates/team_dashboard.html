@@ -341,17 +341,14 @@
   {% if requires_ppt_team and not team.ppt_path %}
   <!-- One-Time PPT Upload Section (Only shown for approved teams requiring PPT who did not upload during registration) -->
   <div class="card" id="teamPptUploadCard" style="margin-bottom: 22px; border-color: rgba(59, 130, 246, 0.5);">
-    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px;">
-      <div>
-        <h3 class="card-title" style="margin: 0;">Upload Paper Presentation File (.ppt / .pptx / .pdf)</h3>
-        <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
-          Required for <strong>{{ ppt_event_names | join(', ') }}</strong>. You must upload your presentation file before <strong>6th January 2027</strong>.
-        </p>
-      </div>
-      <span class="event-badge badge-warning">One-Time Upload</span>
+    <div style="margin-bottom: 10px;">
+      <h3 class="card-title" style="margin: 0;">Upload Paper Presentation File (.ppt / .pptx / .pdf)</h3>
+      <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
+        Required for <strong>{{ ppt_event_names | join(', ') }}</strong>. You must upload your presentation file before <strong>6th January 2027</strong>.
+      </p>
     </div>
     <div class="alert alert-warning" style="margin-bottom: 14px; font-size: 0.86rem;">
-      <strong>Important:</strong> You can upload your presentation file <strong>only once</strong>. Resubmission or replacement is not allowed after upload.
+      <strong>Important:</strong> You can upload your presentation file <strong>only once</strong>. Resubmission is not allowed after upload.
     </div>
     <form id="teamPptUploadForm" enctype="multipart/form-data" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
       <input
