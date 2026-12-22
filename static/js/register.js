@@ -477,6 +477,10 @@
     html += "</ul>";
 
     confirmSummaryBody.innerHTML = html;
+    const pptNoteEl = document.getElementById("confirmPptDeadlineNote");
+    if (pptNoteEl) {
+      pptNoteEl.style.display = payload.pptRequired && !payload.pptFile ? "block" : "none";
+    }
     confirmModal.classList.add("open");
   });
 
