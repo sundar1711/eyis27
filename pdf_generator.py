@@ -1235,8 +1235,8 @@ def generate_certificate_pdf(
 ):
     """
     Generates a high-resolution Landscape A4 certificate PDF with colored royal-navy header,
-    top-right department logo medallion, enlarged EYIS title, upgraded serif/sans fonts,
-    crimson participant name, tighter word spacing, and non-breaking college name.
+    top-left college logo + Estd: 1947, top-right department logo medallion, enlarged EYIS title,
+    upgraded serif/sans fonts, crimson participant name, tighter word spacing, and non-breaking college name.
     """
     ev_title = (event_title or "EYIS-2k'27").strip()
     fonts = _get_certificate_font_set()
@@ -1254,8 +1254,9 @@ def generate_certificate_pdf(
 
     _draw_certificate_border(c, width, height)
 
-    # Resolve image directory (top-left college logo removed; dept logo placed at top-right corner)
+    # Resolve image directory (college logo at top-left; dept logo at top-right corner)
     img_dir = os.path.dirname(logo_path) if logo_path else os.path.join(os.path.dirname(__file__), "static", "images")
+    college_logo_file = logo_path if (logo_path and os.path.exists(logo_path)) else os.path.join(img_dir, "college_logo.png")
     it_logo_file = os.path.join(img_dir, "it_dept_logo.png")
     wm_file = os.path.join(img_dir, "cert_eyis_watermark.png")
 
@@ -1278,6 +1279,36 @@ def generate_certificate_pdf(
     c.setFillColor(colors.HexColor("#D4A017"))
     c.rect(inner_left, header_bottom - 2.6, inner_w, 2.6, fill=1, stroke=0)
     c.restoreState()
+
+    # College Logo placed cleanly inside a white+gold circular medallion at top-left + Estd: 1947
+    col_cx = inner_left + 56.0
+    col_cy = header_bottom + header_h / 2.0 + 5.0
+    col_r = 38.0
+    c.saveState()
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#D4A017"))
+    c.setLineWidth(2.0)
+    c.circle(col_cx, col_cy, col_r, fill=1, stroke=1)
+    c.restoreState()
+
+    college_img_reader = _get_cached_cert_image(college_logo_file, max_dim=280, preserve_alpha=True)
+    if college_img_reader is not None:
+        try:
+            col_box = 66.0
+            c.drawImage(
+                college_img_reader,
+                col_cx - col_box / 2.0,
+                col_cy - col_box / 2.0,
+                width=col_box,
+                height=col_box,
+                preserveAspectRatio=True,
+                mask="auto",
+            )
+            c.setFillColor(colors.HexColor("#FDE68A"))
+            c.setFont(f_sans_b, 9.5)
+            c.drawCentredString(col_cx, header_bottom + 11.0, "Estd: 1947")
+        except Exception:
+            pass
 
     # Department Logo placed cleanly inside a white+gold circular medallion at top-right corner
     dept_cx = inner_right - 56.0
@@ -1306,11 +1337,11 @@ def generate_certificate_pdf(
         except Exception:
             pass
 
-    # Latest Header Details (centered cleanly; college name kept on a single line)
+    # Latest Header Details (centered cleanly between top-left & top-right logos; college name kept on a single line)
     styles = getSampleStyleSheet()
     college_hdr_text = "Virudhunagar Hindu Nadars\u2019 Senthikumara Nadar College"
     hdr_font_size = 21.5
-    max_hdr_w = 570.0
+    max_hdr_w = 560.0
     raw_hdr_w = c.stringWidth(college_hdr_text, f_sans_b, hdr_font_size)
     hdr_hscale = min(92.0, (max_hdr_w / raw_hdr_w) * 100.0) if raw_hdr_w > max_hdr_w else 92.0
     _draw_condensed_centered_text(
