@@ -1729,16 +1729,9 @@ def generate_payment_receipt_pdf(
     c.setFont(f_sans_b, 12.0)
     c.drawCentredString(cx, dept_pill_y + 7.0, dept_label)
 
-    # Sub-header Row: Receipt No. | PAYMENT RECEIPT Pill | Date
+    # Sub-header Row: PAYMENT RECEIPT Pill (center) | Date (right)
     sub_y = header_b - 28.0
-    c.setFillColor(colors.HexColor("#475569"))
-    c.setFont(f_sans_b, 10.0)
-    c.drawString(inner_l + 14, sub_y + 5, "No. :")
-    c.setFillColor(colors.HexColor("#0F172A"))
-    c.setFont(f_sans_b, 11.0)
-    c.drawString(inner_l + 44, sub_y + 5, receipt_no)
-
-    badge_w = 178.0
+    badge_w = 186.0
     badge_h = 24.0
     badge_x = cx - badge_w / 2.0
     c.setFillColor(colors.HexColor("#0F3A6E"))
@@ -1756,8 +1749,8 @@ def generate_payment_receipt_pdf(
     card_l = inner_l + 12
     card_r = inner_r - 12
     card_w = card_r - card_l
-    card_t = sub_y - 14.0
-    card_b = 114.0
+    card_t = sub_y - 16.0
+    card_b = 122.0
     card_h = card_t - card_b
 
     c.setFillColor(colors.white)
@@ -1768,41 +1761,26 @@ def generate_payment_receipt_pdf(
     c.setFillColor(colors.HexColor("#0F4C81"))
     c.roundRect(card_l, card_b, 5.0, card_h, 2, fill=1, stroke=0)
 
-    # Purpose / Event line
-    ev_pill_text = f"{ev_title} — State Level Inter-Collegiate Meet"
-    if pax_count > 0:
-        ev_pill_text += f"  ({pax_count} {'Participant' if pax_count == 1 else 'Participants'})"
-    c.setFillColor(colors.HexColor("#0F4C81"))
-    c.setFont(f_sans_b, 9.6)
-    c.drawString(card_l + 16, card_t - 22.0, "Towards :")
-    c.setFillColor(colors.HexColor("#C42026"))
-    c.setFont(f_sans_b, 10.2)
-    c.drawString(card_l + 66, card_t - 22.0, ev_pill_text)
-
-    c.setStrokeColor(colors.HexColor("#E2E8F0"))
-    c.setLineWidth(0.8)
-    c.line(card_l + 14, card_t - 32.0, card_r - 14, card_t - 32.0)
-
     # Received From (Department + College)
     rf_style = ParagraphStyle(
         "ReceiptReceivedFrom",
         parent=styles["Normal"],
         fontName=f_serif_b,
-        fontSize=11.4,
-        leading=15.0,
+        fontSize=12.0,
+        leading=16.0,
         alignment=TA_LEFT,
         textColor=colors.HexColor("#0F172A"),
     )
-    lot_tag = f"  [Lot #{lot_no}]" if lot_no is not None else ""
-    rf_text = f"<font name='{f_sans}' size='10.2' color='#475569'>Received from :  </font>{_esc(department_name)}, {_esc(college_name)}<font name='{f_sans_b}' size='9.8' color='#0F4C81'>{_esc(lot_tag)}</font>"
+    lot_tag = f"  [Lot\u00a0#{lot_no}]" if lot_no is not None else ""
+    rf_text = f"<font name='{f_sans}' size='10.6' color='#475569'>Received from :  </font>{_esc(department_name)}, {_esc(college_name)}<font name='{f_sans_b}' size='10.0' color='#0F4C81'>{_esc(lot_tag)}</font>"
     rf_para = Paragraph(rf_text, rf_style)
-    _, rf_h = rf_para.wrap(card_w - 30, 48)
-    rf_top = card_t - 44.0
+    _, rf_h = rf_para.wrap(card_w - 30, 56)
+    rf_top = card_t - 20.0
     rf_para.drawOn(c, card_l + 16, rf_top - rf_h)
 
-    mid_div_y = rf_top - rf_h - 10.0
-    c.setStrokeColor(colors.HexColor("#EEF2F7"))
-    c.setLineWidth(0.7)
+    mid_div_y = rf_top - rf_h - 14.0
+    c.setStrokeColor(colors.HexColor("#E2E8F0"))
+    c.setLineWidth(0.8)
     c.line(card_l + 14, mid_div_y, card_r - 14, mid_div_y)
 
     # Sum of Rupees (in words)
@@ -1810,15 +1788,15 @@ def generate_payment_receipt_pdf(
         "ReceiptAmountWords",
         parent=styles["Normal"],
         fontName=f_serif_b,
-        fontSize=11.2,
-        leading=14.5,
+        fontSize=11.8,
+        leading=15.5,
         alignment=TA_LEFT,
         textColor=colors.HexColor("#0F4C81"),
     )
-    words_text = f"<font name='{f_sans}' size='10.2' color='#475569'>Sum of Rupees :  </font>Rupees {_esc(amount_words)} Only"
+    words_text = f"<font name='{f_sans}' size='10.6' color='#475569'>Sum of Rupees :  </font>Rupees {_esc(amount_words)} Only"
     words_para = Paragraph(words_text, words_style)
-    _, words_h = words_para.wrap(card_w - 30, 40)
-    words_y = max(card_b + 12.0, mid_div_y - 12.0 - words_h)
+    _, words_h = words_para.wrap(card_w - 30, 44)
+    words_y = max(card_b + 14.0, mid_div_y - 16.0 - words_h)
     words_para.drawOn(c, card_l + 16, words_y)
 
     # Bottom Row: Colorized Rs. Box (left) & Blank Signature (right)
