@@ -2735,6 +2735,8 @@ def admin_update_settings():
         "smtp_from_name",
         "smtp_use_tls",
         "smtp_security",
+        "mail_custom_subject",
+        "mail_custom_body",
         "feedback_enabled",
         "overall_winner_team_id",
         "overall_runner_team_id",
@@ -4394,6 +4396,18 @@ def admin_send_certificates():
         subject_suffix = " & Payment Receipt" if (include_generated_receipt or include_uploaded_ss) else ""
 
         for team in teams:
+            team_file = request.files.get(f"team_extra_file_{team['id']}")
+            team_file_name = (data.get(f"team_extra_file_name_{team['id']}") or "").strip()
+            try:
+                team_extra_attachment = _build_extra_email_attachment(team_file, team_file_name)
+            except ValueError as exc:
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": f"Lot #{team['lot_number']} attachment error: {exc}",
+                    }
+                ), 400
+
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -4407,46 +4421,47 @@ def admin_send_certificates():
                 )
                 regs = cur.fetchall()
 
-            if participation_only:
-                part_regs = filter_certificate_registrations(regs, participation_only=True)
-                if not part_regs:
-                    default_skip_subj = f"{ev_title} Participation Certificates{subject_suffix} | Lot #{team['lot_number']}"
-                    subject = (
-                        " ".join(
-                            _render_email_template(
-                                custom_subject,
-                                {
-                                    "event_title": ev_title,
-                                    "lot_number": str(team["lot_number"]),
-                                    "college_name": team["college_name"],
-                                    "department_name": team["department_name"],
-                                    "leader_email": team["leader_email"],
-                                },
-                            ).splitlines()
-                        ).strip()
-                        if custom_subject
-                        else default_skip_subj
-                    ) or default_skip_subj
-                    status = "SKIPPED"
-                    err_msg = "Skipped (Participation Only): no non-winning participants in this team"
-                    skipped_count += 1
-                    with conn.cursor() as cur:
-                        cur.execute(
-                            """
-                            INSERT INTO email_logs (team_id, recipient_email, subject, status, error_message)
-                            VALUES (%s, %s, %s, %s, %s)
-                            """,
-                            (team["id"], team["leader_email"], subject, status, err_msg),
-                        )
-                    results.append(
-                        {
-                            "lot_number": team["lot_number"],
-                            "email": team["leader_email"],
-                            "status": status,
-                            "error": err_msg,
-                        }
+            part_regs = filter_certificate_registrations(regs, participation_only=True) if participation_only else regs
+            if participation_only and not part_regs and not (
+                include_generated_receipt or include_uploaded_ss or extra_attachment or team_extra_attachment
+            ):
+                default_skip_subj = f"{ev_title} Participation Certificates{subject_suffix} | Lot #{team['lot_number']}"
+                subject = (
+                    " ".join(
+                        _render_email_template(
+                            custom_subject,
+                            {
+                                "event_title": ev_title,
+                                "lot_number": str(team["lot_number"]),
+                                "college_name": team["college_name"],
+                                "department_name": team["department_name"],
+                                "leader_email": team["leader_email"],
+                            },
+                        ).splitlines()
+                    ).strip()
+                    if custom_subject
+                    else default_skip_subj
+                ) or default_skip_subj
+                status = "SKIPPED"
+                err_msg = "Skipped (Participation Only): no non-winning participants in this team"
+                skipped_count += 1
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO email_logs (team_id, recipient_email, subject, status, error_message)
+                        VALUES (%s, %s, %s, %s, %s)
+                        """,
+                        (team["id"], team["leader_email"], subject, status, err_msg),
                     )
-                    continue
+                results.append(
+                    {
+                        "lot_number": team["lot_number"],
+                        "email": team["leader_email"],
+                        "status": status,
+                        "error": err_msg,
+                    }
+                )
+                continue
 
             try:
                 subject, smtp_server = send_team_certificates_email(
@@ -4461,17 +4476,20 @@ def admin_send_certificates():
                     include_uploaded_ss=include_uploaded_ss,
                     receipt_date=effective_receipt_date,
                     extra_attachment=extra_attachment,
+                    team_extra_attachment=team_extra_attachment,
                     custom_subject=custom_subject or None,
                     custom_body=custom_body or None,
                 )
                 status = "SENT"
                 delivered_parts = []
-                if not receipt_only:
+                if not receipt_only and part_regs:
                     delivered_parts.append("Participation certificates" if participation_only else "Certificates")
                 if include_generated_receipt:
                     delivered_parts.append("Generated Payment Receipt (PDF)")
                 if include_uploaded_ss:
                     delivered_parts.append("Uploaded Payment SS")
+                if team_extra_attachment:
+                    delivered_parts.append(team_extra_attachment["filename"])
                 if extra_attachment:
                     delivered_parts.append(extra_attachment["filename"])
                 err_msg = f"{' + '.join(delivered_parts)} delivered" if delivered_parts else None

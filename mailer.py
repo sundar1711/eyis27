@@ -297,6 +297,7 @@ def _prepare_team_email_data(
     include_uploaded_ss=False,
     receipt_date=None,
     extra_attachment=None,
+    team_extra_attachment=None,
     custom_subject=None,
     custom_body=None,
 ):
@@ -310,6 +311,9 @@ def _prepare_team_email_data(
     recipient = team["leader_email"]
 
     has_extra = bool(extra_attachment and extra_attachment.get("data") and extra_attachment.get("filename"))
+    has_team_extra = bool(
+        team_extra_attachment and team_extra_attachment.get("data") and team_extra_attachment.get("filename")
+    )
 
     if receipt_only:
         default_subject = f"{ev_title} Official Payment Receipt | Lot #{lot_no} – {college_name}"
@@ -320,14 +324,19 @@ def _prepare_team_email_data(
         default_subject = f"{ev_title} {cert_label}{subject_suffix} | Lot #{lot_no} – {college_name}"
         cert_regs = filter_certificate_registrations(registrations, participation_only=participation_only)
 
-    rank_map = {1: "First Place", 2: "Second Place", 3: "Third Place"}
+    # Include full team roster (both Merit winners and Participation participants) in {participant_summary}
+    rank_map = (
+        {1: "First Place (Merit)", 2: "Second Place (Merit)", 3: "Third Place (Merit)"}
+        if participation_only
+        else {1: "First Place", 2: "Second Place", 3: "Third Place"}
+    )
     summary_lines = []
-    for reg in cert_regs:
-        r_label = "Participation" if participation_only else rank_map.get(reg.get("winner_rank"), "Participation")
+    for reg in registrations:
+        r_label = rank_map.get(reg.get("winner_rank"), "Participation")
         summary_lines.append(f"  - {reg['participant_name']} ({reg['event_name']}) : {r_label}")
 
     attached_lines = []
-    if not receipt_only:
+    if not receipt_only and cert_regs:
         cert_attachment_line = (
             "  1. Participation Certificate(s) (non-winning participants) (PDF)"
             if participation_only
@@ -338,6 +347,8 @@ def _prepare_team_email_data(
         attached_lines.append(f"  {len(attached_lines) + 1}. Official Payment Receipt (Generated PDF)")
     if include_uploaded_ss:
         attached_lines.append(f"  {len(attached_lines) + 1}. Uploaded Payment Screenshot (Payment SS)")
+    if has_team_extra:
+        attached_lines.append(f"  {len(attached_lines) + 1}. {team_extra_attachment['filename']}")
     if has_extra:
         attached_lines.append(f"  {len(attached_lines) + 1}. {extra_attachment['filename']}")
 
@@ -346,6 +357,8 @@ def _prepare_team_email_data(
         extra_phrases.append("official payment receipt (PDF)")
     if include_uploaded_ss:
         extra_phrases.append("uploaded payment screenshot (Payment SS)")
+    if has_team_extra:
+        extra_phrases.append(team_extra_attachment["filename"])
     if has_extra:
         extra_phrases.append(extra_attachment["filename"])
 
@@ -354,6 +367,12 @@ def _prepare_team_email_data(
         intro_block = (
             f"Please find attached your team's {what_phrase} for {ev_title} "
             f"(Amount: Rs. {team.get('total_amount', 0)}/-, Date: {eff_receipt_date}).\n"
+        )
+    elif not cert_regs and extra_phrases:
+        what_phrase = " and ".join(extra_phrases)
+        intro_block = (
+            f"Please find attached your team's {what_phrase} for {ev_title}:\n\n"
+            + "\n".join(summary_lines)
         )
     else:
         cert_noun = "digital participation certificates" if participation_only else "digital certificates"
@@ -464,6 +483,17 @@ def _prepare_team_email_data(
                     }
                 )
 
+    if has_team_extra:
+        attachments.append(
+            {
+                "filename": team_extra_attachment["filename"],
+                "maintype": team_extra_attachment.get("maintype") or "application",
+                "subtype": team_extra_attachment.get("subtype") or "octet-stream",
+                "content_type": team_extra_attachment.get("content_type") or "application/octet-stream",
+                "data": team_extra_attachment["data"],
+            }
+        )
+
     if has_extra:
         attachments.append(
             {
@@ -490,6 +520,7 @@ def build_team_certificates_message(
     include_uploaded_ss=False,
     receipt_date=None,
     extra_attachment=None,
+    team_extra_attachment=None,
     custom_subject=None,
     custom_body=None,
 ):
@@ -504,6 +535,7 @@ def build_team_certificates_message(
         include_uploaded_ss=include_uploaded_ss,
         receipt_date=receipt_date,
         extra_attachment=extra_attachment,
+        team_extra_attachment=team_extra_attachment,
         custom_subject=custom_subject,
         custom_body=custom_body,
     )
@@ -612,13 +644,15 @@ def send_team_certificates_email(
     include_uploaded_ss=False,
     receipt_date=None,
     extra_attachment=None,
+    team_extra_attachment=None,
     custom_subject=None,
     custom_body=None,
 ):
     """
     Generates winner/participation certificates (or skips certificates when receipt_only=True)
-    for the team, optionally attaches the generated official Payment Receipt PDF and/or
-    the team's uploaded Payment SS and/or an extra file, and emails them to team['leader_email'].
+    for the team, optionally attaches the generated official Payment Receipt PDF, the team's
+    uploaded Payment SS, a per-team uploaded file (e.g. Attendance Certificate), and/or a shared
+    extra file, and emails them to team['leader_email'].
     """
     smtp_cfg = _resolve_smtp_config(settings)
     transport = smtp_cfg["transport"]
@@ -635,6 +669,7 @@ def send_team_certificates_email(
             include_uploaded_ss=include_uploaded_ss,
             receipt_date=receipt_date,
             extra_attachment=extra_attachment,
+            team_extra_attachment=team_extra_attachment,
             custom_subject=custom_subject,
             custom_body=custom_body,
         )
@@ -654,6 +689,7 @@ def send_team_certificates_email(
         include_uploaded_ss=include_uploaded_ss,
         receipt_date=receipt_date,
         extra_attachment=extra_attachment,
+        team_extra_attachment=team_extra_attachment,
         custom_subject=custom_subject,
         custom_body=custom_body,
     )

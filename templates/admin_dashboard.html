@@ -2494,7 +2494,7 @@ function doPost(e) {
     </div>
     <div class="form-group">
       <label class="form-label" for="publishTargetTeam">Target Recipients</label>
-      <select id="publishTargetTeam" class="form-control">
+      <select id="publishTargetTeam" class="form-control" onchange="syncPublishTeamUploadRows(); updatePublishScopePreview();">
         <option value="all">All Registered Teams ({{ teams|length }} teams)</option>
         {% for t in teams %}
           <option value="{{ t.id }}">Lot #{{ t.lot_number }} — {{ t.college_name }} ({{ t.leader_email }})</option>
@@ -2526,7 +2526,37 @@ function doPost(e) {
     </div>
     <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
-        <strong style="font-size: 0.9rem;">Optional: Upload Extra File for Team Leader Mail</strong>
+        <strong style="font-size: 0.9rem;">Optional: Upload Separate File Per Team (Attendance Certificate)</strong>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <span id="publishTeamFilesCountBadge" class="event-badge" style="font-size: 0.75rem;">0 team files</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="clearAllPublishTeamFilesBtn" style="display: none; padding: 3px 8px; font-size: 0.75rem;" onclick="clearAllPublishTeamFiles()">Clear All</button>
+        </div>
+      </div>
+      <div style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 8px;">
+        Attach each team's individual Attendance Certificate (sent only to that team's email).
+      </div>
+      {% if teams %}
+      <div id="publishTeamFilesContainer" style="display: grid; gap: 8px; max-height: 210px; overflow-y: auto; padding-right: 4px;">
+        {% for t in teams %}
+        <div class="publish-team-upload-row" data-team-id="{{ t.id }}" style="border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 10px; background: rgba(255,255,255,0.02);">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px;">
+            <strong style="font-size: 0.82rem;">Lot #{{ t.lot_number }} &mdash; {{ t.college_name }}</strong>
+            <button type="button" class="btn btn-secondary btn-sm publish-team-clear-btn" data-team-id="{{ t.id }}" style="display: none; padding: 2px 7px; font-size: 0.72rem;" onclick="clearPublishTeamFile('{{ t.id }}')">Clear</button>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+            <input type="file" class="form-control publish-team-file-input" data-team-id="{{ t.id }}" onchange="onPublishTeamFilesChange()" style="flex: 1 1 200px; padding: 5px 8px; font-size: 0.78rem;" />
+            <input type="text" class="form-control publish-team-filename-input" data-team-id="{{ t.id }}" placeholder="Custom name (e.g. Lot{{ t.lot_number }}_Attendance)" oninput="updatePublishScopePreview()" style="flex: 1 1 160px; padding: 5px 8px; font-size: 0.78rem;" />
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div style="font-size: 0.8rem; color: var(--text-muted);">No approved teams available.</div>
+      {% endif %}
+    </div>
+    <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+        <strong style="font-size: 0.9rem;">Optional: Shared Extra File (Sent to All Selected Teams)</strong>
         <button type="button" class="btn btn-secondary btn-sm" id="clearPublishExtraFileBtn" style="display: none; padding: 3px 8px; font-size: 0.75rem;" onclick="clearPublishExtraFile()">Clear File</button>
       </div>
       <div class="form-group" style="margin-bottom: 10px;">
@@ -2539,9 +2569,14 @@ function doPost(e) {
       </div>
     </div>
     <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+      <input type="hidden" id="savedPublishSubject" value="{{ settings.get('mail_custom_subject', '') }}" />
+      <textarea id="savedPublishBody" style="display: none;">{{ settings.get('mail_custom_body', '') }}</textarea>
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
         <strong style="font-size: 0.9rem;">Edit Email Subject &amp; Body</strong>
-        <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 0.75rem;" onclick="resetPublishMailTemplate()">Reset to Default</button>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+          <button type="button" class="btn btn-primary btn-sm" id="savePublishMailTemplateBtn" style="padding: 3px 10px; font-size: 0.75rem;" onclick="savePublishMailTemplate()">Save Subject &amp; Body</button>
+          <button type="button" class="btn btn-secondary btn-sm" style="padding: 3px 8px; font-size: 0.75rem;" onclick="resetPublishMailTemplate()">Reset to Default</button>
+        </div>
       </div>
       <div class="form-group" style="margin-bottom: 10px;">
         <label class="form-label" for="publishCustomSubject" style="font-size: 0.82rem;">Email Subject</label>

@@ -1498,6 +1498,61 @@
     window.location.href = `/admin/payment-receipts/download-zip?team_id=${encodeURIComponent(sel.value)}&receipt_date=${d}`;
   };
 
+  window.syncPublishTeamUploadRows = function () {
+    const targetEl = document.getElementById("publishTargetTeam");
+    const targetVal = targetEl ? targetEl.value : "all";
+    document.querySelectorAll(".publish-team-upload-row").forEach((row) => {
+      const tid = row.dataset.teamId;
+      row.style.display = (targetVal === "all" || targetVal === tid) ? "" : "none";
+    });
+  };
+
+  function getSelectedTeamUploadCount() {
+    const targetEl = document.getElementById("publishTargetTeam");
+    const targetVal = targetEl ? targetEl.value : "all";
+    let count = 0;
+    document.querySelectorAll(".publish-team-file-input").forEach((inp) => {
+      const tid = inp.dataset.teamId;
+      if ((targetVal === "all" || targetVal === tid) && inp.files && inp.files.length > 0) {
+        count += 1;
+      }
+    });
+    return count;
+  }
+
+  window.onPublishTeamFilesChange = function () {
+    let totalAny = 0;
+    document.querySelectorAll(".publish-team-file-input").forEach((inp) => {
+      const tid = inp.dataset.teamId;
+      const hasFile = !!(inp.files && inp.files.length > 0);
+      if (hasFile) totalAny += 1;
+      const clr = document.querySelector(`.publish-team-clear-btn[data-team-id="${tid}"]`);
+      if (clr) clr.style.display = hasFile ? "" : "none";
+    });
+    const badge = document.getElementById("publishTeamFilesCountBadge");
+    const clrAll = document.getElementById("clearAllPublishTeamFilesBtn");
+    if (badge) {
+      badge.textContent = `${totalAny} team ${totalAny === 1 ? "file" : "files"}`;
+      badge.className = "event-badge " + (totalAny > 0 ? "badge-success" : "");
+    }
+    if (clrAll) clrAll.style.display = totalAny > 0 ? "" : "none";
+    window.updatePublishScopePreview();
+  };
+
+  window.clearPublishTeamFile = function (teamId) {
+    const fInp = document.querySelector(`.publish-team-file-input[data-team-id="${teamId}"]`);
+    const nInp = document.querySelector(`.publish-team-filename-input[data-team-id="${teamId}"]`);
+    if (fInp) fInp.value = "";
+    if (nInp) nInp.value = "";
+    window.onPublishTeamFilesChange();
+  };
+
+  window.clearAllPublishTeamFiles = function () {
+    document.querySelectorAll(".publish-team-file-input").forEach((inp) => { inp.value = ""; });
+    document.querySelectorAll(".publish-team-filename-input").forEach((inp) => { inp.value = ""; });
+    window.onPublishTeamFilesChange();
+  };
+
   window.openPublishReceiptOnly = function (targetMode) {
     const scopeEl = document.getElementById("publishCertScope");
     const targetEl = document.getElementById("publishTargetTeam");
@@ -1515,14 +1570,64 @@
         targetEl.value = "all";
       }
     }
-    publishSubjectEdited = false;
-    publishBodyEdited = false;
+    applySavedMailTemplateOrDefault();
+    window.syncPublishTeamUploadRows();
     window.updatePublishScopePreview();
     document.getElementById("publishStep1Modal").classList.add("open");
   };
 
   let publishSubjectEdited = false;
   let publishBodyEdited = false;
+
+  function applySavedMailTemplateOrDefault() {
+    const savedSubjEl = document.getElementById("savedPublishSubject");
+    const savedBodyEl = document.getElementById("savedPublishBody");
+    const subjInp = document.getElementById("publishCustomSubject");
+    const bodyInp = document.getElementById("publishCustomBody");
+    const savedSubj = savedSubjEl ? savedSubjEl.value.trim() : "";
+    const savedBody = savedBodyEl ? savedBodyEl.value : "";
+
+    publishSubjectEdited = Boolean(savedSubj);
+    publishBodyEdited = Boolean(savedBody && savedBody.trim());
+    if (subjInp && savedSubj) subjInp.value = savedSubj;
+    if (bodyInp && savedBody && savedBody.trim()) bodyInp.value = savedBody;
+  }
+
+  window.savePublishMailTemplate = async function () {
+    const subjInp = document.getElementById("publishCustomSubject");
+    const bodyInp = document.getElementById("publishCustomBody");
+    const savedSubjEl = document.getElementById("savedPublishSubject");
+    const savedBodyEl = document.getElementById("savedPublishBody");
+    const saveBtn = document.getElementById("savePublishMailTemplateBtn");
+
+    const customSubj = subjInp ? subjInp.value.trim() : "";
+    const customBody = bodyInp ? bodyInp.value : "";
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const resp = await fetch("/admin/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mail_custom_subject: customSubj,
+          mail_custom_body: customBody,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to save email subject & body.", true);
+        return;
+      }
+      if (savedSubjEl) savedSubjEl.value = customSubj;
+      if (savedBodyEl) savedBodyEl.value = customBody;
+      publishSubjectEdited = Boolean(customSubj);
+      publishBodyEdited = Boolean(customBody.trim());
+      showAdminToast("Email subject & body saved as default template!", false);
+    } catch (_) {
+      showAdminToast("Network error while saving email template.", true);
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  };
 
   function getDefaultPublishMailTemplate(certScope, includeGeneratedReceipt, includeUploadedSS, extraName) {
     const modal = document.getElementById("publishStep1Modal");
@@ -1584,13 +1689,25 @@
     publishBodyEdited = true;
   };
 
-  window.resetPublishMailTemplate = function () {
+  window.resetPublishMailTemplate = async function () {
+    const savedSubjEl = document.getElementById("savedPublishSubject");
+    const savedBodyEl = document.getElementById("savedPublishBody");
+    if (savedSubjEl) savedSubjEl.value = "";
+    if (savedBodyEl) savedBodyEl.value = "";
     publishSubjectEdited = false;
     publishBodyEdited = false;
     window.updatePublishScopePreview();
+    try {
+      await fetch("/admin/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mail_custom_subject: "", mail_custom_body: "" }),
+      });
+      showAdminToast("Email subject & body reset to default.", false);
+    } catch (_) {}
   };
 
-  function getPublishButtonLabel(certScope, includeGeneratedReceipt, includeUploadedSS, extraName) {
+  function getPublishButtonLabel(certScope, includeGeneratedReceipt, includeUploadedSS, extraName, teamFileCount) {
     const parts = [];
     if (certScope === "participation") {
       parts.push("Participation Certificates");
@@ -1599,6 +1716,7 @@
     }
     if (includeGeneratedReceipt) parts.push("Official Receipt");
     if (includeUploadedSS) parts.push("Payment SS");
+    if (teamFileCount > 0) parts.push("Team Files");
     if (extraName) parts.push("Uploaded File");
     return parts.length ? ("Send " + parts.join(" & ") + " Now") : "Send Email Now";
   }
@@ -1625,6 +1743,7 @@
     const includeGeneratedReceipt = genChk ? genChk.checked : true;
     const includeUploadedSS = ssChk ? ssChk.checked : false;
     const extraName = getEffectivePublishExtraName();
+    const teamFileCount = getSelectedTeamUploadCount();
 
     const defaults = getDefaultPublishMailTemplate(certScope, includeGeneratedReceipt, includeUploadedSS, extraName);
     if (subjInp && !publishSubjectEdited) {
@@ -1637,7 +1756,7 @@
     if (step1Box) {
       const items = [];
       if (participationOnly) {
-        items.push(`<li><strong>Only Certificate of Participation</strong> (non-winning participants only; 1st / 2nd / 3rd Place Merit certificates are excluded)</li>`);
+        items.push(`<li><strong>Only Certificate of Participation</strong> (non-winning participants only; <code>{participant_summary}</code> still includes the Merit winner list)</li>`);
       } else if (!receiptOnly) {
         items.push(`<li>Official <strong>Certificate of Merit</strong> (1st / 2nd / 3rd Place winners only) &amp; <strong>Certificate of Participation</strong> (non-winning participants only)</li>`);
       }
@@ -1650,14 +1769,17 @@
       if (!includeGeneratedReceipt && !includeUploadedSS) {
         items.push(`<li><strong>Payment Receipt / SS:</strong> <em>Not attached</em></li>`);
       }
+      if (teamFileCount > 0) {
+        items.push(`<li>Per-team uploaded file (e.g. Attendance Certificate): <strong>${teamFileCount} ${teamFileCount === 1 ? "team" : "teams"}</strong></li>`);
+      }
       if (extraName) {
-        items.push(`<li>Uploaded extra file: <strong>${escapeHtmlText(extraName)}</strong></li>`);
+        items.push(`<li>Shared extra file: <strong>${escapeHtmlText(extraName)}</strong></li>`);
       }
       let leadText;
       if (receiptOnly) {
         leadText = "Each selected Team Leader will receive an email with:";
       } else if (participationOnly) {
-        leadText = "First, your latest winner selections will be saved. Each selected Team Leader with non-winning participants will receive an email with:";
+        leadText = "First, your latest winner selections will be saved. Each selected Team Leader will receive an email with:";
       } else {
         leadText = "First, your latest winner selections will be saved. Each registered Team Leader will receive an email with:";
       }
@@ -1668,12 +1790,13 @@
       const attParts = [];
       if (includeGeneratedReceipt) attParts.push("generated Official Payment Receipt (PDF)");
       if (includeUploadedSS) attParts.push("uploaded Payment SS");
+      if (teamFileCount > 0) attParts.push(`per-team file (${teamFileCount} ${teamFileCount === 1 ? "team" : "teams"})`);
       if (extraName) attParts.push(`attached file <strong>${escapeHtmlText(extraName)}</strong>`);
       const attDesc = attParts.length ? `with ${attParts.join(" and ")}` : "<strong>without</strong> payment receipt attachments";
       if (receiptOnly) {
         step2Box.innerHTML = `<strong>Confirm Dispatch (Official Payment Receipt Only):</strong> This will generate Official Payment Receipt PDF(s) (Date: ${escapeHtmlText(getReceiptDateValue())}) and send emails ${attDesc} to the selected Team Leader email address(es).`;
       } else if (participationOnly) {
-        step2Box.innerHTML = `<strong>Confirm Dispatch (Only Participation Certificates):</strong> This will generate <strong>ONLY Participation Certificate</strong> PDFs (excluding Merit/Winner certificates) and send emails ${attDesc} to the selected Team Leader email address(es). Teams with no non-winning participants will be skipped.`;
+        step2Box.innerHTML = `<strong>Confirm Dispatch (Only Participation Certificates):</strong> This will generate <strong>ONLY Participation Certificate</strong> PDFs (excluding Merit/Winner certificates, while including the Merit list in <code>{participant_summary}</code>) and send emails ${attDesc} to the selected Team Leader email address(es).`;
       } else {
         step2Box.innerHTML = `<strong>Confirm Dispatch:</strong> This will generate PDF certificates and send emails ${attDesc} to the selected Team Leader email address(es).`;
       }
@@ -1685,7 +1808,7 @@
     }
 
     if (btn) {
-      btn.textContent = getPublishButtonLabel(certScope, includeGeneratedReceipt, includeUploadedSS, extraName);
+      btn.textContent = getPublishButtonLabel(certScope, includeGeneratedReceipt, includeUploadedSS, extraName, teamFileCount);
     }
   };
 
@@ -1694,8 +1817,8 @@
     if (scopeEl && scopeEl.value === "receipt_only") {
       scopeEl.value = "all";
     }
-    publishSubjectEdited = false;
-    publishBodyEdited = false;
+    applySavedMailTemplateOrDefault();
+    window.syncPublishTeamUploadRows();
     window.updatePublishScopePreview();
     document.getElementById("publishStep1Modal").classList.add("open");
   };
@@ -1737,7 +1860,8 @@
       certScope,
       includeGeneratedReceipt,
       includeUploadedSS,
-      getEffectivePublishExtraName()
+      getEffectivePublishExtraName(),
+      getSelectedTeamUploadCount()
     );
     const statusBox = document.getElementById("publishStatusOutput");
     const btn = document.getElementById("executePublishBtn");
@@ -1770,6 +1894,17 @@
       formData.append("extra_file", extraFile);
       formData.append("extra_file_name", extraFileName);
     }
+    document.querySelectorAll(".publish-team-file-input").forEach((inp) => {
+      const tid = inp.dataset.teamId;
+      if ((targetTeam === "all" || targetTeam === tid) && inp.files && inp.files[0]) {
+        formData.append(`team_extra_file_${tid}`, inp.files[0]);
+        const nameEl = document.querySelector(`.publish-team-filename-input[data-team-id="${tid}"]`);
+        const customName = nameEl ? nameEl.value.trim() : "";
+        if (customName) {
+          formData.append(`team_extra_file_name_${tid}`, customName);
+        }
+      }
+    });
 
     try {
       const resp = await fetch("/admin/api/send-certificates", {

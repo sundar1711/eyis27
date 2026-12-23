@@ -200,6 +200,8 @@ DEFAULT_SETTINGS = {
     "smtp_password": "",
     "smtp_from_name": "",
     "smtp_use_tls": "true",
+    "mail_custom_subject": "",
+    "mail_custom_body": "",
     "feedback_enabled": "false",
     "event_title": "EYIS-2k'27",
     "eyis_ended": "false",
