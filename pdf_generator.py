@@ -1223,6 +1223,14 @@ def _draw_certificate_border(c, width, height):
     c.rect(band + 8.5, band + 8.5, width - 2 * (band + 8.5), height - 2 * (band + 8.5), fill=0, stroke=1)
 
 
+def _format_certificate_name(name):
+    """Formats participant name in certificate Title Case (first letter of each word/initial capitalized)."""
+    cleaned = " ".join(str(name or "").split())
+    if not cleaned:
+        return ""
+    return re.sub(r"[A-Za-z]+", lambda m: m.group(0)[0].upper() + m.group(0)[1:].lower(), cleaned)
+
+
 def generate_certificate_pdf(
     participant_name,
     college_name,
@@ -1239,6 +1247,7 @@ def generate_certificate_pdf(
     upgraded serif/sans fonts, crimson participant name, tighter word spacing, and non-breaking college name.
     """
     ev_title = (event_title or "EYIS-2k'27").strip()
+    display_participant_name = _format_certificate_name(participant_name)
     fonts = _get_certificate_font_set()
     f_serif = fonts["serif"]
     f_serif_b = fonts["serif_bold"]
@@ -1250,7 +1259,7 @@ def generate_certificate_pdf(
     buffer = io.BytesIO()
     width, height = landscape(A4)  # 841.89 x 595.27 pt
     c = canvas.Canvas(buffer, pagesize=landscape(A4))
-    c.setTitle(f"{ev_title} Certificate - {participant_name}")
+    c.setTitle(f"{ev_title} Certificate - {display_participant_name}")
 
     _draw_certificate_border(c, width, height)
 
@@ -1463,7 +1472,7 @@ def generate_certificate_pdf(
 
     runs = [
         ("This is to certify that Mr./Ms.\u00a0", f_serif_i, navy_col),
-        (str(participant_name), f_serif_b, crimson_name_col),
+        (display_participant_name, f_serif_b, crimson_name_col),
         (" of ", f_serif_i, navy_col),
         (f"{department_name}, ", f_serif_b, navy_col),
         (college_display, f_serif_b, navy_col),
@@ -1793,7 +1802,7 @@ def generate_payment_receipt_pdf(
         alignment=TA_LEFT,
         textColor=colors.HexColor("#0F4C81"),
     )
-    words_text = f"<font name='{f_sans}' size='10.6' color='#475569'>Sum of Rupees :  </font>Rupees {_esc(amount_words)} Only"
+    words_text = f"<font name='{f_sans}' size='10.6' color='#475569'>Sum of Rupees :  </font>{_esc(amount_words)} Rupees Only"
     words_para = Paragraph(words_text, words_style)
     _, words_h = words_para.wrap(card_w - 30, 44)
     words_y = max(card_b + 14.0, mid_div_y - 16.0 - words_h)
