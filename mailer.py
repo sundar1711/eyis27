@@ -11,7 +11,11 @@ import urllib.request
 from email.message import EmailMessage
 
 from config import Config
-from pdf_generator import filter_certificate_registrations, generate_certificate_pdf
+from pdf_generator import (
+    filter_certificate_registrations,
+    generate_certificate_pdf,
+    generate_payment_receipt_pdf,
+)
 
 _APP_PW_GROUPED_RE = re.compile(r"^[A-Za-z0-9]{4}(?: [A-Za-z0-9]{4}){3}$")
 
@@ -288,7 +292,10 @@ def _prepare_team_email_data(
     settings,
     logo_path,
     participation_only=False,
-    include_receipt=True,
+    receipt_only=False,
+    include_generated_receipt=True,
+    include_uploaded_ss=False,
+    receipt_date=None,
     extra_attachment=None,
     custom_subject=None,
     custom_body=None,
@@ -296,16 +303,22 @@ def _prepare_team_email_data(
     ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
     ev_slug = _safe_filename(ev_title)
     event_date = settings.get("event_date", "7th January, 2027")
+    eff_receipt_date = (receipt_date or settings.get("receipt_date") or "07.01.2027").strip() or "07.01.2027"
     lot_no = team["lot_number"]
     college_name = team["college_name"]
     department_name = team["department_name"]
     recipient = team["leader_email"]
 
-    cert_label = "Participation Certificates" if participation_only else "Certificates"
     has_extra = bool(extra_attachment and extra_attachment.get("data") and extra_attachment.get("filename"))
-    subject_suffix = " & Payment Receipt" if include_receipt else ""
-    default_subject = f"{ev_title} {cert_label}{subject_suffix} | Lot #{lot_no} – {college_name}"
-    cert_regs = filter_certificate_registrations(registrations, participation_only=participation_only)
+
+    if receipt_only:
+        default_subject = f"{ev_title} Official Payment Receipt | Lot #{lot_no} – {college_name}"
+        cert_regs = []
+    else:
+        cert_label = "Participation Certificates" if participation_only else "Certificates"
+        subject_suffix = " & Payment Receipt" if (include_generated_receipt or include_uploaded_ss) else ""
+        default_subject = f"{ev_title} {cert_label}{subject_suffix} | Lot #{lot_no} – {college_name}"
+        cert_regs = filter_certificate_registrations(registrations, participation_only=participation_only)
 
     rank_map = {1: "First Place", 2: "Second Place", 3: "Third Place"}
     summary_lines = []
@@ -313,34 +326,45 @@ def _prepare_team_email_data(
         r_label = "Participation" if participation_only else rank_map.get(reg.get("winner_rank"), "Participation")
         summary_lines.append(f"  - {reg['participant_name']} ({reg['event_name']}) : {r_label}")
 
-    cert_noun = "digital participation certificates" if participation_only else "digital certificates"
-    if include_receipt and has_extra:
-        along_phrase = f" along with your submitted payment receipt and {extra_attachment['filename']}"
-    elif include_receipt:
-        along_phrase = " along with your submitted payment receipt"
-    elif has_extra:
-        along_phrase = f" along with {extra_attachment['filename']}"
-    else:
-        along_phrase = ""
-    cert_intro = f"Please find attached the {cert_noun} for your team{along_phrase}:\n\n"
-
-    cert_attachment_line = (
-        "  1. Participation Certificate(s) (non-winning participants) (PDF)"
-        if participation_only
-        else "  1. Merit Certificate(s) (1st / 2nd / 3rd Place) & Participation Certificate(s) (non-winning participants) (PDF)"
-    )
-    attached_lines = [cert_attachment_line]
-    if include_receipt:
-        attached_lines.append(f"  {len(attached_lines) + 1}. Submitted Registration Payment Receipt")
+    attached_lines = []
+    if not receipt_only:
+        cert_attachment_line = (
+            "  1. Participation Certificate(s) (non-winning participants) (PDF)"
+            if participation_only
+            else "  1. Merit Certificate(s) (1st / 2nd / 3rd Place) & Participation Certificate(s) (non-winning participants) (PDF)"
+        )
+        attached_lines.append(cert_attachment_line)
+    if include_generated_receipt:
+        attached_lines.append(f"  {len(attached_lines) + 1}. Official Payment Receipt (Generated PDF)")
+    if include_uploaded_ss:
+        attached_lines.append(f"  {len(attached_lines) + 1}. Uploaded Payment Screenshot (Payment SS)")
     if has_extra:
         attached_lines.append(f"  {len(attached_lines) + 1}. {extra_attachment['filename']}")
+
+    extra_phrases = []
+    if include_generated_receipt:
+        extra_phrases.append("official payment receipt (PDF)")
+    if include_uploaded_ss:
+        extra_phrases.append("uploaded payment screenshot (Payment SS)")
+    if has_extra:
+        extra_phrases.append(extra_attachment["filename"])
+
+    if receipt_only:
+        what_phrase = " and ".join(extra_phrases) if extra_phrases else "official payment receipt (PDF)"
+        intro_block = (
+            f"Please find attached your team's {what_phrase} for {ev_title} "
+            f"(Amount: Rs. {team.get('total_amount', 0)}/-, Date: {eff_receipt_date}).\n"
+        )
+    else:
+        cert_noun = "digital participation certificates" if participation_only else "digital certificates"
+        along_phrase = (" along with your " + " and ".join(extra_phrases)) if extra_phrases else ""
+        intro_block = f"Please find attached the {cert_noun} for your team{along_phrase}:\n\n" + "\n".join(summary_lines)
 
     default_body = (
         f"Dear Coordinator / Team Leader ({college_name} – {department_name}),\n\n"
         f"Greetings from the Department of Information Technology, Virudhunagar Hindu Nadars' Senthikumara Nadar College (Autonomous), Virudhunagar!\n\n"
         f"Thank you for participating in {ev_title} — State Level Inter-Collegiate Meet (Lot Number: {lot_no}).\n"
-        + cert_intro
-        + "\n".join(summary_lines)
+        + intro_block
         + "\n\nAttached Files:\n"
         + "\n".join(attached_lines)
         + "\n\nWarm regards,\n"
@@ -396,7 +420,24 @@ def _prepare_team_email_data(
             }
         )
 
-    if include_receipt:
+    if include_generated_receipt:
+        receipt_pdf_buf = generate_payment_receipt_pdf(
+            team=team,
+            receipt_date=eff_receipt_date,
+            event_title=ev_title,
+            logo_path=logo_path,
+        )
+        attachments.append(
+            {
+                "filename": f"{ev_slug}_Lot{lot_no}_Payment_Receipt.pdf",
+                "maintype": "application",
+                "subtype": "pdf",
+                "content_type": "application/pdf",
+                "data": receipt_pdf_buf.read(),
+            }
+        )
+
+    if include_uploaded_ss:
         receipt_path = team.get("payment_receipt_path")
         if receipt_path and os.path.exists(receipt_path):
             mime_type, _ = mimetypes.guess_type(receipt_path)
@@ -405,7 +446,7 @@ def _prepare_team_email_data(
             else:
                 maintype, subtype = "application", "octet-stream"
             orig_name = team.get("payment_receipt_original_name") or os.path.basename(receipt_path)
-            attach_name = f"Payment_Receipt_Lot{lot_no}_{orig_name}"
+            attach_name = f"Payment_SS_Lot{lot_no}_{orig_name}"
             with open(receipt_path, "rb") as rf:
                 attachments.append(
                     {
@@ -438,7 +479,10 @@ def build_team_certificates_message(
     logo_path,
     smtp_cfg,
     participation_only=False,
-    include_receipt=True,
+    receipt_only=False,
+    include_generated_receipt=True,
+    include_uploaded_ss=False,
+    receipt_date=None,
     extra_attachment=None,
     custom_subject=None,
     custom_body=None,
@@ -449,7 +493,10 @@ def build_team_certificates_message(
         settings,
         logo_path,
         participation_only=participation_only,
-        include_receipt=include_receipt,
+        receipt_only=receipt_only,
+        include_generated_receipt=include_generated_receipt,
+        include_uploaded_ss=include_uploaded_ss,
+        receipt_date=receipt_date,
         extra_attachment=extra_attachment,
         custom_subject=custom_subject,
         custom_body=custom_body,
@@ -554,15 +601,18 @@ def send_team_certificates_email(
     logo_path,
     server=None,
     participation_only=False,
-    include_receipt=True,
+    receipt_only=False,
+    include_generated_receipt=True,
+    include_uploaded_ss=False,
+    receipt_date=None,
     extra_attachment=None,
     custom_subject=None,
     custom_body=None,
 ):
     """
-    Generates winner/participation certificates (or only participation certificates when participation_only=True)
-    for the team, optionally attaches the team's uploaded payment receipt and/or an extra uploaded file,
-    and emails them to team['leader_email'] via SMTP or HTTPS transport.
+    Generates winner/participation certificates (or skips certificates when receipt_only=True)
+    for the team, optionally attaches the generated official Payment Receipt PDF and/or
+    the team's uploaded Payment SS and/or an extra file, and emails them to team['leader_email'].
     """
     smtp_cfg = _resolve_smtp_config(settings)
     transport = smtp_cfg["transport"]
@@ -574,7 +624,10 @@ def send_team_certificates_email(
             settings,
             logo_path,
             participation_only=participation_only,
-            include_receipt=include_receipt,
+            receipt_only=receipt_only,
+            include_generated_receipt=include_generated_receipt,
+            include_uploaded_ss=include_uploaded_ss,
+            receipt_date=receipt_date,
             extra_attachment=extra_attachment,
             custom_subject=custom_subject,
             custom_body=custom_body,
@@ -590,7 +643,10 @@ def send_team_certificates_email(
         logo_path,
         smtp_cfg,
         participation_only=participation_only,
-        include_receipt=include_receipt,
+        receipt_only=receipt_only,
+        include_generated_receipt=include_generated_receipt,
+        include_uploaded_ss=include_uploaded_ss,
+        receipt_date=receipt_date,
         extra_attachment=extra_attachment,
         custom_subject=custom_subject,
         custom_body=custom_body,

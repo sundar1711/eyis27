@@ -183,6 +183,7 @@ DEFAULT_SETTINGS = {
         "Please complete the UPI/Bank transfer for the calculated total amount and upload a clear screenshot or PDF receipt that clearly shows the UPI Reference Number, Transaction ID, Paid Amount, and Payment Status."
     ),
     "event_date": "7th January, 2027",
+    "receipt_date": "07.01.2027",
     "valedictory_timing": "",
     "valedictory_venue": "",
     "whatsapp_group_link": "",

@@ -3,10 +3,13 @@ import os
 import re
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.pagesizes import A4, A5, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.graphics.shapes import Drawing, Rect
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.pdfmetrics import registerFontFamily
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     PageBreak,
     Paragraph,
@@ -908,12 +911,83 @@ def filter_certificate_registrations(registrations, winners_only=False, particip
 
 
 _CERT_IMAGE_CACHE = {}
+_CUSTOM_FONTS_INITIALIZED = False
+_FONT_SET_CACHE = None
 
 
-def _get_cached_cert_image(path, max_dim=360):
+def _get_certificate_font_set():
+    """Registers bundled Caladea & Carlito TTF fonts once for crisp OS-independent PDFs."""
+    global _CUSTOM_FONTS_INITIALIZED, _FONT_SET_CACHE
+    if _CUSTOM_FONTS_INITIALIZED and _FONT_SET_CACHE is not None:
+        return _FONT_SET_CACHE
+
+    fonts_dir = os.path.join(os.path.dirname(__file__), "static", "fonts")
+    font_files = {
+        "Caladea": "Caladea-Regular.ttf",
+        "Caladea-Bold": "Caladea-Bold.ttf",
+        "Caladea-Italic": "Caladea-Italic.ttf",
+        "Caladea-BoldItalic": "Caladea-BoldItalic.ttf",
+        "Carlito": "Carlito-Regular.ttf",
+        "Carlito-Bold": "Carlito-Bold.ttf",
+    }
+    loaded = {}
+    for fname, ttf_name in font_files.items():
+        ttf_path = os.path.join(fonts_dir, ttf_name)
+        if os.path.exists(ttf_path):
+            try:
+                pdfmetrics.registerFont(TTFont(fname, ttf_path))
+                loaded[fname] = True
+            except Exception:
+                loaded[fname] = False
+        else:
+            loaded[fname] = False
+
+    if all(loaded.get(k) for k in ("Caladea", "Caladea-Bold", "Caladea-Italic", "Caladea-BoldItalic")):
+        try:
+            registerFontFamily(
+                "Caladea",
+                normal="Caladea",
+                bold="Caladea-Bold",
+                italic="Caladea-Italic",
+                boldItalic="Caladea-BoldItalic",
+            )
+        except Exception:
+            pass
+        serif_set = {
+            "serif": "Caladea",
+            "serif_bold": "Caladea-Bold",
+            "serif_italic": "Caladea-Italic",
+            "serif_bolditalic": "Caladea-BoldItalic",
+        }
+    else:
+        serif_set = {
+            "serif": "Times-Roman",
+            "serif_bold": "Times-Bold",
+            "serif_italic": "Times-Italic",
+            "serif_bolditalic": "Times-BoldItalic",
+        }
+
+    if loaded.get("Carlito") and loaded.get("Carlito-Bold"):
+        sans_set = {
+            "sans": "Carlito",
+            "sans_bold": "Carlito-Bold",
+        }
+    else:
+        sans_set = {
+            "sans": "Helvetica",
+            "sans_bold": "Helvetica-Bold",
+        }
+
+    _FONT_SET_CACHE = {**serif_set, **sans_set}
+    _CUSTOM_FONTS_INITIALIZED = True
+    return _FONT_SET_CACHE
+
+
+def _get_cached_cert_image(path, max_dim=360, preserve_alpha=False):
     """
-    Downscales and flattens certificate PNGs onto pure white RGB JPEG bytes (cached in-memory)
-    so generated PDFs stay crisp (~300 DPI) while shrinking from ~4 MB to ~100 KB for fast SMTP delivery.
+    Downscales certificate/receipt PNGs (cached in-memory).
+    When preserve_alpha=True, keeps RGBA PNG bytes so colored headers render cleanly with mask='auto'.
+    Otherwise flattens onto pure white RGB JPEG bytes for compact SMTP delivery.
     """
     if not path or not os.path.exists(path):
         return None
@@ -921,7 +995,7 @@ def _get_cached_cert_image(path, max_dim=360):
         mtime = os.path.getmtime(path)
     except OSError:
         mtime = 0
-    key = (path, max_dim, mtime)
+    key = (path, max_dim, mtime, bool(preserve_alpha))
     cached_bytes = _CERT_IMAGE_CACHE.get(key)
     if cached_bytes is None:
         with PILImage.open(path) as im:
@@ -930,10 +1004,13 @@ def _get_cached_cert_image(path, max_dim=360):
             scale = min(1.0, float(max_dim) / float(max(w, h)))
             if scale < 1.0:
                 im = im.resize((max(1, int(round(w * scale))), max(1, int(round(h * scale)))), PILImage.Resampling.LANCZOS)
-            white_bg = PILImage.new("RGB", im.size, (255, 255, 255))
-            white_bg.paste(im, mask=im.split()[3])
             out = io.BytesIO()
-            white_bg.save(out, format="JPEG", quality=90, optimize=True)
+            if preserve_alpha:
+                im.save(out, format="PNG", optimize=True)
+            else:
+                white_bg = PILImage.new("RGB", im.size, (255, 255, 255))
+                white_bg.paste(im, mask=im.split()[3])
+                white_bg.save(out, format="JPEG", quality=90, optimize=True)
             cached_bytes = out.getvalue()
             _CERT_IMAGE_CACHE[key] = cached_bytes
     return ImageReader(io.BytesIO(cached_bytes))
@@ -946,16 +1023,17 @@ def _draw_centered_rich_body(
     area_bottom,
     max_w,
     runs,
-    font_size=17.5,
-    leading=30.0,
-    word_space_extra=0.7,
+    font_size=19.5,
+    leading=30.5,
+    word_space_extra=-0.40,
+    base_font="Caladea-Italic",
 ):
     """
     Tokenizes styled runs [(text, font_name, hex_color), ...], wraps cleanly into max_w,
-    adds slightly wider word spacing (word_space_extra), and draws every line mathematically
+    adjusts word spacing (word_space_extra), and draws every line mathematically
     centered around cx and vertically centered between area_top and area_bottom.
     """
-    base_space_w = c.stringWidth(" ", "Times-Italic", font_size) + word_space_extra
+    base_space_w = max(1.8, c.stringWidth(" ", base_font, font_size) + word_space_extra)
 
     # Build tokens keeping attached punctuation/bold pieces together where there is no ASCII space
     # Each token is a list of styled chunks: [(chunk_text, font_name, color_obj), ...]
@@ -1042,6 +1120,7 @@ def _draw_centered_rich_body(
 
 def _draw_condensed_centered_text(c, cx, y, text, font_name, font_size, horiz_scale=88, fill_color=colors.black):
     """Draw horizontally condensed centered text using a PDFTextObject (OS-independent)."""
+    c.saveState()
     text_width = c.stringWidth(text, font_name, font_size) * (horiz_scale / 100.0)
     tx = c.beginText(cx - text_width / 2.0, y)
     tx.setFont(font_name, font_size)
@@ -1049,6 +1128,7 @@ def _draw_condensed_centered_text(c, cx, y, text, font_name, font_size, horiz_sc
     tx.setFillColor(fill_color)
     tx.textOut(text)
     c.drawText(tx)
+    c.restoreState()
 
 
 def _draw_arched_certificate_title(c, cx, cy, text, font_name, font_size, radius=360.0, fill_color=colors.HexColor("#1E2B58")):
@@ -1154,10 +1234,19 @@ def generate_certificate_pdf(
     event_title="EYIS-2k'27",
 ):
     """
-    Generates a high-resolution Landscape A4 certificate PDF matching the official
-    EYIS Winner / Participation certificate design using the latest event_title.
+    Generates a high-resolution Landscape A4 certificate PDF with colored royal-navy header,
+    top-right department logo medallion, enlarged EYIS title, upgraded serif/sans fonts,
+    crimson participant name, tighter word spacing, and non-breaking college name.
     """
     ev_title = (event_title or "EYIS-2k'27").strip()
+    fonts = _get_certificate_font_set()
+    f_serif = fonts["serif"]
+    f_serif_b = fonts["serif_bold"]
+    f_serif_i = fonts["serif_italic"]
+    f_serif_bi = fonts["serif_bolditalic"]
+    f_sans = fonts["sans"]
+    f_sans_b = fonts["sans_bold"]
+
     buffer = io.BytesIO()
     width, height = landscape(A4)  # 841.89 x 595.27 pt
     c = canvas.Canvas(buffer, pagesize=landscape(A4))
@@ -1165,136 +1254,139 @@ def generate_certificate_pdf(
 
     _draw_certificate_border(c, width, height)
 
-    # Resolve image directory
+    # Resolve image directory (top-left college logo removed; dept logo placed at top-right corner)
     img_dir = os.path.dirname(logo_path) if logo_path else os.path.join(os.path.dirname(__file__), "static", "images")
-    college_logo_file = logo_path if (logo_path and os.path.exists(logo_path)) else os.path.join(img_dir, "college_logo.png")
     it_logo_file = os.path.join(img_dir, "it_dept_logo.png")
-    logo_80_file = os.path.join(img_dir, "cert_logo_80.png")
-    if not os.path.exists(logo_80_file):
-        logo_80_file = os.path.join(img_dir, "logo_80.png")
     wm_file = os.path.join(img_dir, "cert_eyis_watermark.png")
 
-    # Top-Left College Logo + Estd: 1947 below it, Top-Right 80 Years Logo (1947-2027)
-    college_img_reader = _get_cached_cert_image(college_logo_file, max_dim=280)
-    if college_img_reader is not None:
-        try:
-            c.drawImage(
-                college_img_reader,
-                52,
-                height - 130,
-                width=82,
-                height=82,
-                preserveAspectRatio=True,
-            )
-            c.setFillColor(colors.HexColor("#162447"))
-            c.setFont("Helvetica-Bold", 9.5)
-            c.drawCentredString(93, height - 143, "Estd: 1947")
-        except Exception:
-            pass
-
-    logo_80_reader = _get_cached_cert_image(logo_80_file, max_dim=320)
-    if logo_80_reader is not None:
-        try:
-            c.drawImage(
-                logo_80_reader,
-                width - 144,
-                height - 142,
-                width=94,
-                height=96,
-                preserveAspectRatio=True,
-            )
-        except Exception:
-            pass
-
-    # Latest Webpage Header Details (centered cleanly between the two top corner logos)
+    # Inner frame bounds inside _draw_certificate_border
+    inner_left = 29.8
+    inner_right = width - 29.8
+    inner_top = height - 29.8
+    inner_w = inner_right - inner_left
     cx = width / 2.0
-    styles = getSampleStyleSheet()
 
+    # Colored Header Portion (Royal Navy banner with gold bottom accent bar)
+    header_bottom = height - 156.0
+    header_h = inner_top - header_bottom
+    c.saveState()
+    c.setFillColor(colors.HexColor("#0E3B6E"))
+    c.rect(inner_left, header_bottom, inner_w, header_h, fill=1, stroke=0)
+    # Subtle top accent bar & crisp gold bottom divider
+    c.setFillColor(colors.HexColor("#144D8C"))
+    c.rect(inner_left, inner_top - 6.0, inner_w, 6.0, fill=1, stroke=0)
+    c.setFillColor(colors.HexColor("#D4A017"))
+    c.rect(inner_left, header_bottom - 2.6, inner_w, 2.6, fill=1, stroke=0)
+    c.restoreState()
+
+    # Department Logo placed cleanly inside a white+gold circular medallion at top-right corner
+    dept_cx = inner_right - 56.0
+    dept_cy = header_bottom + header_h / 2.0
+    dept_r = 41.0
+    c.saveState()
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#D4A017"))
+    c.setLineWidth(2.0)
+    c.circle(dept_cx, dept_cy, dept_r, fill=1, stroke=1)
+    c.restoreState()
+
+    it_img_reader = _get_cached_cert_image(it_logo_file, max_dim=320, preserve_alpha=True)
+    if it_img_reader is not None:
+        try:
+            logo_box = 74.0
+            c.drawImage(
+                it_img_reader,
+                dept_cx - logo_box / 2.0,
+                dept_cy - logo_box / 2.0,
+                width=logo_box,
+                height=logo_box,
+                preserveAspectRatio=True,
+                mask="auto",
+            )
+        except Exception:
+            pass
+
+    # Latest Header Details (centered cleanly; college name kept on a single line)
+    styles = getSampleStyleSheet()
+    college_hdr_text = "Virudhunagar Hindu Nadars\u2019 Senthikumara Nadar College"
+    hdr_font_size = 21.5
+    max_hdr_w = 570.0
+    raw_hdr_w = c.stringWidth(college_hdr_text, f_sans_b, hdr_font_size)
+    hdr_hscale = min(92.0, (max_hdr_w / raw_hdr_w) * 100.0) if raw_hdr_w > max_hdr_w else 92.0
     _draw_condensed_centered_text(
         c,
         cx,
-        height - 68,
-        "Virudhunagar Hindu Nadars\u2019 Senthikumara Nadar College",
-        "Helvetica-Bold",
-        21.5,
-        horiz_scale=87,
-        fill_color=colors.HexColor("#0A69A8"),
+        height - 62.0,
+        college_hdr_text,
+        f_sans_b,
+        hdr_font_size,
+        horiz_scale=hdr_hscale,
+        fill_color=colors.white,
     )
 
-    c.setFillColor(colors.HexColor("#1F2937"))
-    c.setFont("Times-Roman", 11.8)
+    c.setFillColor(colors.HexColor("#E2EEFA"))
+    c.setFont(f_serif, 11.8)
     c.drawCentredString(
         cx,
-        height - 87,
+        height - 81.0,
         "(A Govt. Aided Autonomous Institution, Affiliated to Madurai Kamaraj University)",
     )
 
-    # Accredited line rendered with Platypus Paragraph for exact superscript spacing
     naac_style = ParagraphStyle(
         "CertNaacLine",
         parent=styles["Normal"],
-        fontName="Times-Roman",
+        fontName=f_serif,
         fontSize=11.8,
         leading=14,
         alignment=TA_CENTER,
-        textColor=colors.HexColor("#1F2937"),
+        textColor=colors.HexColor("#E2EEFA"),
     )
     naac_para = Paragraph(
         "(Accredited with \u2018A+\u2019 Grade (5<sup>th</sup> Cycle) by NAAC)",
         naac_style,
     )
-    _, naac_h = naac_para.wrap(500, 30)
-    naac_para.drawOn(c, cx - 250, height - 105 - (naac_h - 11.8))
+    _, naac_h = naac_para.wrap(520, 30)
+    naac_para.drawOn(c, cx - 260, height - 99.0 - (naac_h - 11.8))
 
-    c.setFillColor(colors.HexColor("#162447"))
-    c.setFont("Times-Roman", 12.6)
-    c.drawCentredString(cx, height - 123, "VIRUDHUNAGAR - 626 001, Tamil Nadu, India.")
-
-    c.setFillColor(colors.HexColor("#C42026"))
-    c.setFont("Helvetica-Bold", 20.0)
-    c.drawCentredString(cx, height - 150, "Department of Information Technology")
-
-    # Centered EYIS title pill with IT Department Globe Logo on the left-center side
-    pill_title = ev_title.replace("'", "\u2019")
-    pill_font_size = 26.5
-    while pill_font_size > 15.0 and c.stringWidth(pill_title, "Times-BoldItalic", pill_font_size) > 200.0:
-        pill_font_size -= 0.5
-    pill_w = max(224.0, c.stringWidth(pill_title, "Times-BoldItalic", pill_font_size) + 56.0)
-    pill_h = 38.0
-    pill_x = cx - pill_w / 2.0
-    pill_y = height - 210.0
-
-    it_img_reader = _get_cached_cert_image(it_logo_file, max_dim=260)
-    if it_img_reader is not None:
-        try:
-            c.drawImage(
-                it_img_reader,
-                pill_x - 118,
-                pill_y - 22,
-                width=76,
-                height=72,
-                preserveAspectRatio=True,
-            )
-        except Exception:
-            pass
-
-    # Crimson pill with crisp white EYIS title
-    c.setFillColor(colors.HexColor("#DD1E45"))
-    c.roundRect(pill_x, pill_y, pill_w, pill_h, 16, fill=1, stroke=0)
+    c.setFillColor(colors.HexColor("#FDE68A"))
+    c.setFont(f_serif_b, 12.2)
+    c.drawCentredString(cx, height - 117.0, "VIRUDHUNAGAR - 626 001, Tamil Nadu, India.")
 
     c.setFillColor(colors.white)
-    c.setFont("Times-BoldItalic", pill_font_size)
-    c.drawCentredString(cx, pill_y + 9.5, pill_title)
+    c.setFont(f_sans_b, 19.5)
+    c.drawCentredString(cx, height - 144.0, "Department of Information Technology")
 
-    # Arched navy 'Certificate' heading below the pill
+    # Enlarged Centered EYIS Title Pill (Department logo removed from left side)
+    pill_title = ev_title.replace("'", "\u2019")
+    pill_font_size = 35.0
+    while pill_font_size > 17.0 and c.stringWidth(pill_title, f_serif_bi, pill_font_size) > 310.0:
+        pill_font_size -= 0.5
+    pill_w = max(288.0, c.stringWidth(pill_title, f_serif_bi, pill_font_size) + 78.0)
+    pill_h = 48.0
+    pill_x = cx - pill_w / 2.0
+    pill_y = height - 218.0
+
+    # Crimson pill with gold rim & crisp large white EYIS title
+    c.saveState()
+    c.setFillColor(colors.HexColor("#D91B42"))
+    c.setStrokeColor(colors.HexColor("#D4A017"))
+    c.setLineWidth(1.2)
+    c.roundRect(pill_x, pill_y, pill_w, pill_h, 21, fill=1, stroke=1)
+    c.restoreState()
+
+    c.setFillColor(colors.white)
+    c.setFont(f_serif_bi, pill_font_size)
+    c.drawCentredString(cx, pill_y + (pill_h - pill_font_size * 0.68) / 2.0, pill_title)
+
+    # Arched navy 'Certificate' heading below the pill in upgraded serif font
     _draw_arched_certificate_title(
         c,
         cx,
-        pill_y - 29.0,
+        pill_y - 31.0,
         "Certificate",
-        "Times-Roman",
-        27.5,
-        radius=360.0,
+        f_serif_bi,
+        30.0,
+        radius=380.0,
         fill_color=colors.HexColor("#1E2B58"),
     )
 
@@ -1315,7 +1407,7 @@ def generate_certificate_pdf(
         except Exception:
             pass
 
-    # Certificate Body Paragraph (centered line-by-line around cx with increased word space)
+    # Certificate Body Paragraph (larger font, tighter word spacing, crimson red name, non-breaking college name)
     rank_labels = {1: "First", 2: "Second", 3: "Third"}
     is_winner = winner_rank in rank_labels
     display_date = (event_date or "").strip() or "7th January, 2027"
@@ -1323,29 +1415,43 @@ def generate_certificate_pdf(
 
     navy_col = "#162447"
     blue_col = "#0B4C8C"
-    crimson_col = "#B91C1C"
+    crimson_name_col = "#C41E24"
+
+    max_w = width - 2 * 82.0
+    body_font_size = 19.5
+    body_leading = 30.5
+
+    # Keep participant's college name on the same line whenever it fits cleanly within max_w
+    college_str = " ".join(str(college_name or "").split())
+    if college_str and c.stringWidth(college_str, f_serif_b, body_font_size) <= max_w:
+        college_display = college_str.replace(" ", "\u00a0")
+    else:
+        college_display = college_str
+
+    host_college_nbsp = "V.H.N\u00a0Senthikumara\u00a0Nadar\u00a0College(Autonomous),"
 
     runs = [
-        ("This is to certify that Mr./Ms.\u00a0", "Times-Italic", navy_col),
-        (str(participant_name), "Times-Bold", blue_col),
-        (" of ", "Times-Italic", navy_col),
-        (f"{department_name}, {college_name}", "Times-Bold", navy_col),
+        ("This is to certify that Mr./Ms.\u00a0", f_serif_i, navy_col),
+        (str(participant_name), f_serif_b, crimson_name_col),
+        (" of ", f_serif_i, navy_col),
+        (f"{department_name}, ", f_serif_b, navy_col),
+        (college_display, f_serif_b, navy_col),
     ]
     if is_winner:
         prize_word = rank_labels[winner_rank]
         runs.extend(
             [
-                (" has participated and won ", "Times-Italic", navy_col),
-                (f"{prize_word}\u00a0prize", "Times-Bold", crimson_col),
-                (" in ", "Times-Italic", navy_col),
-                (str(event_name), "Times-Bold", blue_col),
+                (" has participated and won ", f_serif_i, navy_col),
+                (f"{prize_word}\u00a0prize", f_serif_b, crimson_name_col),
+                (" in ", f_serif_i, navy_col),
+                (str(event_name), f_serif_b, blue_col),
             ]
         )
     else:
         runs.extend(
             [
-                (" has participated in ", "Times-Italic", navy_col),
-                (str(event_name), "Times-Bold", blue_col),
+                (" has participated in ", f_serif_i, navy_col),
+                (str(event_name), f_serif_b, blue_col),
             ]
         )
 
@@ -1353,29 +1459,27 @@ def generate_certificate_pdf(
     pos = 0
     for m in re.finditer(r"(\d+)(st|nd|rd|th)\b", display_date_nbsp, re.IGNORECASE):
         if m.start() > pos:
-            date_runs.append((display_date_nbsp[pos:m.start()], "Times-Bold", navy_col))
-        date_runs.append((m.group(1), "Times-Bold", navy_col))
-        date_runs.append((m.group(2), "Times-Bold", navy_col, True))
+            date_runs.append((display_date_nbsp[pos:m.start()], f_serif_b, navy_col))
+        date_runs.append((m.group(1), f_serif_b, navy_col))
+        date_runs.append((m.group(2), f_serif_b, navy_col, True))
         pos = m.end()
     if pos < len(display_date_nbsp):
-        date_runs.append((display_date_nbsp[pos:], "Times-Bold", navy_col))
+        date_runs.append((display_date_nbsp[pos:], f_serif_b, navy_col))
 
     runs.extend(
         [
             (
-                " competition conducted by the Department of Information Technology, "
-                "V.H.N Senthikumara Nadar College(Autonomous), Virudhunagar on ",
-                "Times-Italic",
+                f" competition conducted by the Department of Information Technology, {host_college_nbsp} Virudhunagar on ",
+                f_serif_i,
                 navy_col,
             ),
             *date_runs,
-            (".", "Times-Italic", navy_col),
+            (".", f_serif_i, navy_col),
         ]
     )
 
-    body_area_top = pill_y - 44.0
-    body_area_bottom = 116.0
-    max_w = width - 2 * 92.0
+    body_area_top = pill_y - 46.0
+    body_area_bottom = 114.0
     _draw_centered_rich_body(
         c,
         cx=cx,
@@ -1383,13 +1487,14 @@ def generate_certificate_pdf(
         area_bottom=body_area_bottom,
         max_w=max_w,
         runs=runs,
-        font_size=17.5,
-        leading=31.0,
-        word_space_extra=0.7,
+        font_size=body_font_size,
+        leading=body_leading,
+        word_space_extra=-0.40,
+        base_font=f_serif_i,
     )
 
-    # Two Signatures Only: Head of the Department (left) and Principal (right) — SF Coordinator removed
-    sig_y = 66.0
+    # Two Signatures Only: Head of the Department (left) and Principal (right)
+    sig_y = 64.0
     col_xs = [width * 0.27, width * 0.73]
     sig_entries = [
         ("Mr. Z. Ramya Sushil", "Head of the Department"),
@@ -1397,11 +1502,326 @@ def generate_certificate_pdf(
     ]
     for x, (person_name, role_title) in zip(col_xs, sig_entries):
         c.setFillColor(colors.HexColor("#C2185B"))
-        c.setFont("Helvetica-Bold", 13.0)
+        c.setFont(f_sans_b, 13.0)
         c.drawCentredString(x, sig_y + 15.0, person_name)
         c.setFillColor(colors.HexColor("#162447"))
-        c.setFont("Helvetica", 12.0)
+        c.setFont(f_sans, 12.0)
         c.drawCentredString(x, sig_y - 2.0, role_title)
+
+    c.showPage()
+    c.save()
+    buffer.seek(0)
+    return buffer
+
+
+def _number_to_words_indian(n):
+    """Converts a non-negative integer into English words (Indian numbering system)."""
+    try:
+        num = int(n)
+    except (TypeError, ValueError):
+        return "Zero"
+    if num <= 0:
+        return "Zero"
+
+    ones = [
+        "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+        "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+        "Seventeen", "Eighteen", "Nineteen",
+    ]
+    tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"]
+
+    def two_digits(x):
+        if x < 20:
+            return ones[x]
+        return (tens[x // 10] + (" " + ones[x % 10] if x % 10 else "")).strip()
+
+    def three_digits(x):
+        parts = []
+        if x >= 100:
+            parts.append(f"{ones[x // 100]} Hundred")
+            x %= 100
+        if x > 0:
+            parts.append(two_digits(x))
+        return " ".join(parts)
+
+    parts = []
+    crore = num // 10000000
+    num %= 10000000
+    lakh = num // 100000
+    num %= 100000
+    thousand = num // 1000
+    num %= 1000
+
+    if crore:
+        parts.append(f"{three_digits(crore)} Crore")
+    if lakh:
+        parts.append(f"{two_digits(lakh)} Lakh")
+    if thousand:
+        parts.append(f"{two_digits(thousand)} Thousand")
+    if num:
+        parts.append(three_digits(num))
+    return " ".join(parts).strip()
+
+
+def generate_payment_receipt_pdf(
+    team,
+    receipt_date="07.01.2027",
+    event_title="EYIS-2k'27",
+    logo_path=None,
+):
+    """
+    Generates a modern, colorized, pure-white-background Official Payment Receipt PDF (Landscape A5)
+    for the team's registration fee using the latest VHNSN College & IT Department header,
+    editable receipt date (default 07.01.2027), received amount, and blank signature line.
+    """
+    ev_title = (event_title or "EYIS-2k'27").strip()
+    date_display = (receipt_date or "").strip() or "07.01.2027"
+    fonts = _get_certificate_font_set()
+    f_serif = fonts["serif"]
+    f_serif_b = fonts["serif_bold"]
+    f_sans = fonts["sans"]
+    f_sans_b = fonts["sans_bold"]
+
+    lot_no = team.get("lot_number")
+    team_id = team.get("id")
+    receipt_no = f"EYIS27-{lot_no}" if lot_no is not None else f"EYIS27-T{team_id or '00'}"
+    college_name = (team.get("college_name") or "").strip() or "—"
+    department_name = (team.get("department_name") or "").strip() or "—"
+    pax_count = int(team.get("unique_participant_count") or 0)
+    try:
+        amount_val = int(team.get("total_amount") or 0)
+    except (TypeError, ValueError):
+        amount_val = 0
+    amount_words = _number_to_words_indian(amount_val)
+
+    buffer = io.BytesIO()
+    width, height = landscape(A5)  # 595.28 x 419.53 pt
+    c = canvas.Canvas(buffer, pagesize=landscape(A5))
+    c.setTitle(f"{ev_title} Payment Receipt - {receipt_no}")
+
+    # Pure white background
+    c.setFillColor(colors.white)
+    c.rect(0, 0, width, height, fill=1, stroke=0)
+
+    # Outer modern colorized double border
+    margin = 16.0
+    c.setStrokeColor(colors.HexColor("#0F4C81"))
+    c.setLineWidth(2.2)
+    c.roundRect(margin, margin, width - 2 * margin, height - 2 * margin, 10, fill=0, stroke=1)
+
+    c.setStrokeColor(colors.HexColor("#C42026"))
+    c.setLineWidth(0.9)
+    c.roundRect(margin + 4.5, margin + 4.5, width - 2 * (margin + 4.5), height - 2 * (margin + 4.5), 8, fill=0, stroke=1)
+
+    # Top subtle tinted header strip inside pure white card
+    inner_l = margin + 5.5
+    inner_r = width - (margin + 5.5)
+    inner_t = height - (margin + 5.5)
+    inner_w = inner_r - inner_l
+    header_b = height - 134.0
+    c.saveState()
+    c.setFillColor(colors.HexColor("#F2F7FD"))
+    c.roundRect(inner_l, header_b, inner_w, inner_t - header_b, 6, fill=1, stroke=0)
+    c.rect(inner_l, header_b, inner_w, 10, fill=1, stroke=0)
+    c.restoreState()
+
+    # Dual-color divider under header
+    c.setFillColor(colors.HexColor("#0F4C81"))
+    c.rect(inner_l, header_b - 2.0, inner_w * 0.65, 2.2, fill=1, stroke=0)
+    c.setFillColor(colors.HexColor("#D91B42"))
+    c.rect(inner_l + inner_w * 0.65, header_b - 2.0, inner_w * 0.35, 2.2, fill=1, stroke=0)
+
+    # Logos: Left College Logo + Estd: 1947, Right IT Dept Logo
+    img_dir = os.path.dirname(logo_path) if logo_path else os.path.join(os.path.dirname(__file__), "static", "images")
+    college_logo_file = logo_path if (logo_path and os.path.exists(logo_path)) else os.path.join(img_dir, "college_logo.png")
+    it_logo_file = os.path.join(img_dir, "it_dept_logo.png")
+
+    college_img_reader = _get_cached_cert_image(college_logo_file, max_dim=240, preserve_alpha=True)
+    if college_img_reader is not None:
+        try:
+            c.drawImage(college_img_reader, inner_l + 12, header_b + 24, width=60, height=60, preserveAspectRatio=True, mask="auto")
+            c.setFillColor(colors.HexColor("#0F4C81"))
+            c.setFont(f_sans_b, 7.8)
+            c.drawCentredString(inner_l + 42, header_b + 12, "Estd: 1947")
+        except Exception:
+            pass
+
+    it_img_reader = _get_cached_cert_image(it_logo_file, max_dim=240, preserve_alpha=True)
+    if it_img_reader is not None:
+        try:
+            c.drawImage(it_img_reader, inner_r - 74, header_b + 20, width=62, height=62, preserveAspectRatio=True, mask="auto")
+        except Exception:
+            pass
+
+    # Latest College & Department Header (centered between logos)
+    cx = width / 2.0
+    styles = getSampleStyleSheet()
+    hdr_title = "Virudhunagar Hindu Nadars\u2019 Senthikumara Nadar College"
+    hdr_size = 14.5
+    raw_w = c.stringWidth(hdr_title, f_sans_b, hdr_size)
+    max_hdr = inner_w - 166.0
+    hscale = min(96.0, (max_hdr / raw_w) * 100.0) if raw_w > max_hdr else 96.0
+    _draw_condensed_centered_text(
+        c, cx, height - 42.0, hdr_title, f_sans_b, hdr_size, horiz_scale=hscale, fill_color=colors.HexColor("#0A4D8C")
+    )
+
+    c.setFillColor(colors.HexColor("#1E293B"))
+    c.setFont(f_serif, 8.6)
+    c.drawCentredString(cx, height - 56.5, "(A Govt. Aided Autonomous Institution, Affiliated to Madurai Kamaraj University)")
+
+    naac_style = ParagraphStyle(
+        "ReceiptNaacLine",
+        parent=styles["Normal"],
+        fontName=f_serif,
+        fontSize=8.6,
+        leading=11,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#1E293B"),
+    )
+    naac_para = Paragraph("(Accredited with \u2018A+\u2019 Grade (5<sup>th</sup> Cycle) by NAAC)", naac_style)
+    _, naac_h = naac_para.wrap(380, 20)
+    naac_para.drawOn(c, cx - 190, height - 69.0 - (naac_h - 8.6))
+
+    c.setFillColor(colors.HexColor("#162447"))
+    c.setFont(f_serif_b, 9.0)
+    c.drawCentredString(cx, height - 83.0, "VIRUDHUNAGAR - 626 001, Tamil Nadu, India.")
+
+    # Crimson Department Pill
+    dept_label = "Department of Information Technology"
+    dept_pill_w = max(238.0, c.stringWidth(dept_label, f_sans_b, 12.0) + 34.0)
+    dept_pill_h = 22.0
+    dept_pill_x = cx - dept_pill_w / 2.0
+    dept_pill_y = height - 114.0
+    c.setFillColor(colors.HexColor("#C42026"))
+    c.roundRect(dept_pill_x, dept_pill_y, dept_pill_w, dept_pill_h, 6, fill=1, stroke=0)
+    c.setFillColor(colors.white)
+    c.setFont(f_sans_b, 12.0)
+    c.drawCentredString(cx, dept_pill_y + 7.0, dept_label)
+
+    # Sub-header Row: Receipt No. | PAYMENT RECEIPT Pill | Date
+    sub_y = header_b - 28.0
+    c.setFillColor(colors.HexColor("#475569"))
+    c.setFont(f_sans_b, 10.0)
+    c.drawString(inner_l + 14, sub_y + 5, "No. :")
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(f_sans_b, 11.0)
+    c.drawString(inner_l + 44, sub_y + 5, receipt_no)
+
+    badge_w = 178.0
+    badge_h = 24.0
+    badge_x = cx - badge_w / 2.0
+    c.setFillColor(colors.HexColor("#0F3A6E"))
+    c.roundRect(badge_x, sub_y - 1.0, badge_w, badge_h, 12, fill=1, stroke=0)
+    c.setFillColor(colors.white)
+    c.setFont(f_sans_b, 11.0)
+    c.drawCentredString(cx, sub_y + 7.0, "PAYMENT RECEIPT")
+
+    date_lbl = f"Date : {date_display}"
+    c.setFillColor(colors.HexColor("#0F172A"))
+    c.setFont(f_sans_b, 10.5)
+    c.drawRightString(inner_r - 14, sub_y + 5, date_lbl)
+
+    # Modern Body Details Card (pure white card with soft slate border & royal-blue left bar)
+    card_l = inner_l + 12
+    card_r = inner_r - 12
+    card_w = card_r - card_l
+    card_t = sub_y - 14.0
+    card_b = 114.0
+    card_h = card_t - card_b
+
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#CBD5E1"))
+    c.setLineWidth(1.0)
+    c.roundRect(card_l, card_b, card_w, card_h, 8, fill=1, stroke=1)
+
+    c.setFillColor(colors.HexColor("#0F4C81"))
+    c.roundRect(card_l, card_b, 5.0, card_h, 2, fill=1, stroke=0)
+
+    # Purpose / Event line
+    ev_pill_text = f"{ev_title} — State Level Inter-Collegiate Meet"
+    if pax_count > 0:
+        ev_pill_text += f"  ({pax_count} {'Participant' if pax_count == 1 else 'Participants'})"
+    c.setFillColor(colors.HexColor("#0F4C81"))
+    c.setFont(f_sans_b, 9.6)
+    c.drawString(card_l + 16, card_t - 22.0, "Towards :")
+    c.setFillColor(colors.HexColor("#C42026"))
+    c.setFont(f_sans_b, 10.2)
+    c.drawString(card_l + 66, card_t - 22.0, ev_pill_text)
+
+    c.setStrokeColor(colors.HexColor("#E2E8F0"))
+    c.setLineWidth(0.8)
+    c.line(card_l + 14, card_t - 32.0, card_r - 14, card_t - 32.0)
+
+    # Received From (Department + College)
+    rf_style = ParagraphStyle(
+        "ReceiptReceivedFrom",
+        parent=styles["Normal"],
+        fontName=f_serif_b,
+        fontSize=11.4,
+        leading=15.0,
+        alignment=TA_LEFT,
+        textColor=colors.HexColor("#0F172A"),
+    )
+    lot_tag = f"  [Lot #{lot_no}]" if lot_no is not None else ""
+    rf_text = f"<font name='{f_sans}' size='10.2' color='#475569'>Received from :  </font>{_esc(department_name)}, {_esc(college_name)}<font name='{f_sans_b}' size='9.8' color='#0F4C81'>{_esc(lot_tag)}</font>"
+    rf_para = Paragraph(rf_text, rf_style)
+    _, rf_h = rf_para.wrap(card_w - 30, 48)
+    rf_top = card_t - 44.0
+    rf_para.drawOn(c, card_l + 16, rf_top - rf_h)
+
+    mid_div_y = rf_top - rf_h - 10.0
+    c.setStrokeColor(colors.HexColor("#EEF2F7"))
+    c.setLineWidth(0.7)
+    c.line(card_l + 14, mid_div_y, card_r - 14, mid_div_y)
+
+    # Sum of Rupees (in words)
+    words_style = ParagraphStyle(
+        "ReceiptAmountWords",
+        parent=styles["Normal"],
+        fontName=f_serif_b,
+        fontSize=11.2,
+        leading=14.5,
+        alignment=TA_LEFT,
+        textColor=colors.HexColor("#0F4C81"),
+    )
+    words_text = f"<font name='{f_sans}' size='10.2' color='#475569'>Sum of Rupees :  </font>Rupees {_esc(amount_words)} Only"
+    words_para = Paragraph(words_text, words_style)
+    _, words_h = words_para.wrap(card_w - 30, 40)
+    words_y = max(card_b + 12.0, mid_div_y - 12.0 - words_h)
+    words_para.drawOn(c, card_l + 16, words_y)
+
+    # Bottom Row: Colorized Rs. Box (left) & Blank Signature (right)
+    amt_x = inner_l + 12
+    amt_y = 36.0
+    amt_w = 190.0
+    amt_h = 40.0
+    c.setFillColor(colors.HexColor("#F0F7FF"))
+    c.setStrokeColor(colors.HexColor("#0F4C81"))
+    c.setLineWidth(1.6)
+    c.roundRect(amt_x, amt_y, amt_w, amt_h, 7, fill=1, stroke=1)
+
+    c.setFillColor(colors.HexColor("#0F4C81"))
+    c.roundRect(amt_x, amt_y, 50.0, amt_h, 7, fill=1, stroke=0)
+    c.rect(amt_x + 40.0, amt_y, 10.0, amt_h, fill=1, stroke=0)
+
+    c.setFillColor(colors.white)
+    c.setFont(f_sans_b, 14.5)
+    c.drawCentredString(amt_x + 25.0, amt_y + 14.0, "Rs.")
+
+    c.setFillColor(colors.HexColor("#0A4D8C"))
+    c.setFont(f_sans_b, 16.5)
+    c.drawCentredString(amt_x + 120.0, amt_y + 13.5, f"{amount_val:,}/-")
+
+    # Blank Signature line at bottom right (left completely blank above the line)
+    sig_line_r = inner_r - 18
+    sig_line_l = sig_line_r - 150.0
+    sig_line_y = 50.0
+    c.setStrokeColor(colors.HexColor("#64748B"))
+    c.setLineWidth(0.9)
+    c.line(sig_line_l, sig_line_y, sig_line_r, sig_line_y)
+    c.setFillColor(colors.HexColor("#1E293B"))
+    c.setFont(f_sans_b, 10.5)
+    c.drawCentredString((sig_line_l + sig_line_r) / 2.0, sig_line_y - 14.0, "Signature")
 
     c.showPage()
     c.save()

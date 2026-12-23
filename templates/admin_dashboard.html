@@ -69,7 +69,7 @@
     <button type="button" class="tab-btn" data-tab="tab-events">Events, Rules &amp; Coordinators</button>
     <button type="button" class="tab-btn" data-tab="tab-colleges">Colleges &amp; Departments</button>
     <button type="button" class="tab-btn" data-tab="tab-reports">Staff B&amp;W PDF Reports</button>
-    <button type="button" class="tab-btn" data-tab="tab-certificates">Certificates &amp; Mail</button>
+    <button type="button" class="tab-btn" data-tab="tab-certificates">Certificates, Receipts &amp; Mail</button>
     <button type="button" class="tab-btn" data-tab="tab-feedback">Feedback &amp; Permission ({{ stats.feedback_count }})</button>
     <button type="button" class="tab-btn" data-tab="tab-control">
       Competition Control &amp; Shutdown{% if eyis_ended %} (ENDED){% endif %}
@@ -119,12 +119,12 @@
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
           {% if pending_teams %}
           <a href="{{ url_for('admin_download_all_receipts', scope='pending') }}" class="btn btn-secondary btn-sm">
-            Download Pending Receipts (ZIP)
+            Download Pending Payment SS (ZIP)
           </a>
           {% endif %}
           {% if pending_teams or teams or rejected_teams %}
           <a href="{{ url_for('admin_download_all_receipts', scope='all') }}" class="btn btn-secondary btn-sm">
-            Download All Receipts (ZIP)
+            Download All Payment SS (ZIP)
           </a>
           {% endif %}
           <button type="button" class="btn btn-secondary btn-sm" onclick="window.location.reload()">Refresh Queue</button>
@@ -191,7 +191,7 @@
                 <div><strong>₹{{ t.total_amount }}</strong> ({{ t.unique_participant_count }} pax)</div>
                 <div style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px;">
                   <a href="{{ url_for('admin_download_receipt', team_id=t.id) }}" target="_blank" class="btn btn-primary btn-sm" style="padding: 4px 10px; font-size: 0.78rem;">
-                    View Receipt
+                    View Payment SS
                   </a>
                   {% if t.ppt_path %}
                   <a href="{{ url_for('admin_download_ppt', team_id=t.id) }}" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;">
@@ -250,7 +250,7 @@
               <th>College &amp; Department</th>
               <th>Team Leader Email</th>
               <th>Reason</th>
-              <th>Receipt</th>
+              <th>Payment SS</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -276,7 +276,7 @@
               </td>
               <td>{{ t.leader_email }}</td>
               <td style="color: var(--danger);">{{ t.rejection_reason }}</td>
-              <td><a href="{{ url_for('admin_download_receipt', team_id=t.id) }}" target="_blank" class="btn btn-secondary btn-sm">View Receipt</a></td>
+              <td><a href="{{ url_for('admin_download_receipt', team_id=t.id) }}" target="_blank" class="btn btn-secondary btn-sm">View Payment SS</a></td>
               <td>
                 <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                   <button
@@ -318,7 +318,10 @@
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
           {% if teams %}
           <a href="{{ url_for('admin_download_all_receipts', scope='approved') }}" class="btn btn-secondary btn-sm">
-            Download All Receipts (ZIP)
+            Download Payment SS (ZIP)
+          </a>
+          <a href="{{ url_for('admin_download_payment_receipts_zip', team_id='all') }}" class="btn btn-secondary btn-sm">
+            Download Generated Receipts (ZIP)
           </a>
           <a href="{{ url_for('admin_download_all_ppts') }}" class="btn btn-secondary btn-sm">
             Download All PPTs (ZIP)
@@ -346,15 +349,15 @@
           </button>
           {% if teams %}
           <span id="receiptVerifySummaryBadge" class="event-badge {{ 'badge-success' if stats.receipt_unverified_count == 0 else 'badge-warning' }}">
-            Receipt Double-Check: {{ stats.receipt_verified_count }} Verified &middot; {{ stats.receipt_unverified_count }} Not Verified
+            Payment SS Check: {{ stats.receipt_verified_count }} Verified &middot; {{ stats.receipt_unverified_count }} Not Verified
           </span>
           {% endif %}
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
           <select id="approvedReceiptFilter" class="form-control" style="width: auto; min-width: 170px; padding: 8px 12px;">
-            <option value="all">All Receipt Status</option>
-            <option value="verified">Receipt Verified</option>
-            <option value="unverified">Receipt Not Verified</option>
+            <option value="all">All Payment SS Status</option>
+            <option value="verified">Payment SS Verified</option>
+            <option value="unverified">Payment SS Not Verified</option>
           </select>
           <select id="approvedEventFilter" class="form-control" style="width: auto; min-width: 190px; padding: 8px 12px;">
             <option value="all">All Events</option>
@@ -400,7 +403,7 @@
                     <span class="lot-pill">{{ entry.lot_number }}</span>
                     <div style="margin-top: 6px;">
                       <span class="event-badge {{ 'badge-success' if entry.receipt_verified else 'badge-warning' }}" data-receipt-badge="{{ entry.team_id }}">
-                        {{ 'Receipt Verified' if entry.receipt_verified else 'Not Verified' }}
+                        {{ 'Payment SS Verified' if entry.receipt_verified else 'SS Not Verified' }}
                       </span>
                     </div>
                   </td>
@@ -449,8 +452,14 @@
                   </td>
                   <td>
                     <div style="display: flex; flex-wrap: wrap; gap: 6px;">
-                      <a href="{{ url_for('admin_download_receipt', team_id=entry.team_id) }}" target="_blank" class="btn btn-secondary btn-sm">
-                        Receipt
+                      <a href="{{ url_for('admin_download_receipt', team_id=entry.team_id) }}" target="_blank" class="btn btn-secondary btn-sm" title="View payment screenshot uploaded by team">
+                        Payment SS
+                      </a>
+                      <a href="{{ url_for('admin_preview_payment_receipt', team_id=entry.team_id) }}" target="_blank" class="btn btn-primary btn-sm" title="View generated official Payment Receipt PDF">
+                        Receipt PDF
+                      </a>
+                      <a href="{{ url_for('admin_download_payment_receipts_zip', team_id=entry.team_id) }}" class="btn btn-secondary btn-sm" title="Download generated Payment Receipt as ZIP">
+                        Receipt ZIP
                       </a>
                       <button
                         type="button"
@@ -465,7 +474,7 @@
                         data-verified="{{ '1' if entry.receipt_verified else '0' }}"
                         onclick="openDoubleVerifyReceiptModal(this)"
                       >
-                        {{ 'Re-verify Receipt' if entry.receipt_verified else 'Double Verify Receipt' }}
+                        {{ 'Re-verify SS' if entry.receipt_verified else 'Double Verify SS' }}
                       </button>
                       <a href="{{ url_for('admin_export_team_verification_pdf', team_id=entry.team_id) }}" class="btn btn-primary btn-sm">
                         Team PDF
@@ -575,12 +584,18 @@
                 <div><strong>₹{{ t.total_amount }}</strong> ({{ t.unique_participant_count }} pax)</div>
                 <div style="margin-top: 6px;">
                   <span class="event-badge {{ 'badge-success' if t.receipt_verified else 'badge-warning' }}" data-receipt-badge="{{ t.id }}">
-                    {{ 'Receipt Verified' if t.receipt_verified else 'Not Verified' }}
+                    {{ 'Payment SS Verified' if t.receipt_verified else 'SS Not Verified' }}
                   </span>
                 </div>
                 <div style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px;">
-                  <a href="{{ url_for('admin_download_receipt', team_id=t.id) }}" target="_blank" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;">
-                    Receipt
+                  <a href="{{ url_for('admin_download_receipt', team_id=t.id) }}" target="_blank" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;" title="View payment screenshot uploaded by team">
+                    Payment SS
+                  </a>
+                  <a href="{{ url_for('admin_preview_payment_receipt', team_id=t.id) }}" target="_blank" class="btn btn-primary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;" title="View generated official Payment Receipt PDF">
+                    Receipt PDF
+                  </a>
+                  <a href="{{ url_for('admin_download_payment_receipts_zip', team_id=t.id) }}" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;" title="Download generated Payment Receipt as ZIP">
+                    Receipt ZIP
                   </a>
                   <button
                     type="button"
@@ -596,7 +611,7 @@
                     data-verified="{{ '1' if t.receipt_verified else '0' }}"
                     onclick="openDoubleVerifyReceiptModal(this)"
                   >
-                    {{ 'Re-verify Receipt' if t.receipt_verified else 'Double Verify' }}
+                    {{ 'Re-verify SS' if t.receipt_verified else 'Verify SS' }}
                   </button>
                   {% if t.ppt_path %}
                   <a href="{{ url_for('admin_download_ppt', team_id=t.id) }}" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;">
@@ -1444,9 +1459,74 @@
       {% endif %}
     </div>
 
+    <!-- Official Payment Receipt Generation System (Generated PDF, ZIP & Mail) -->
+    <div class="card" style="margin-bottom: 20px;">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
+        <div>
+          <h3 class="card-title" style="margin: 0;">2. Official Payment Receipt Generator (Generated PDF &amp; ZIP)</h3>
+          <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
+            Generates colorized, white-background official <strong>Payment Receipts</strong> (distinct from team-uploaded <strong>Payment SS</strong>) with the received amount, blank signature line, and editable date.
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="previewSamplePaymentReceipt()">
+            Preview Sample Receipt
+          </button>
+        </div>
+      </div>
+
+      <div class="sub-panel-box" style="padding: 14px; border-radius: 10px; margin-bottom: 16px;">
+        <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;">
+          <div class="form-group" style="margin-bottom: 0; flex: 1 1 220px; max-width: 280px;">
+            <label class="form-label" for="receiptDateInput">Receipt Date (Editable, Default: 07.01.2027)</label>
+            <input type="text" id="receiptDateInput" class="form-control" value="{{ settings.get('receipt_date') or '07.01.2027' }}" placeholder="07.01.2027" maxlength="40" />
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="saveReceiptDateBtn" onclick="saveReceiptDate()">
+            Save Receipt Date
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="resetReceiptDateDefault()">
+            Reset to 07.01.2027
+          </button>
+        </div>
+      </div>
+
+      {% if teams %}
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center;">
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+          <button type="button" class="btn btn-primary" onclick="downloadAllPaymentReceiptsZip()">
+            Download All Teams Payment Receipts (ZIP)
+          </button>
+          <select id="receiptZipTeamSelect" class="form-control" style="width: auto; min-width: 230px; padding: 9px 12px;">
+            {% for t in teams %}
+              <option value="{{ t.id }}">Lot #{{ t.lot_number }} — {{ t.college_name }} (₹{{ t.total_amount }})</option>
+            {% endfor %}
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="previewSelectedTeamReceipt()">
+            Preview Team Receipt (PDF)
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadSelectedTeamReceiptZip()">
+            Download Team Receipt (ZIP)
+          </button>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <button type="button" class="btn btn-secondary" onclick="openPublishReceiptOnly('selected')">
+            Email Receipt to Selected Team
+          </button>
+          <button type="button" class="btn btn-success" onclick="openPublishReceiptOnly('all')">
+            Email Official Receipt to All Teams
+          </button>
+        </div>
+      </div>
+      {% else %}
+      <div style="font-size: 0.86rem; color: var(--text-muted);">
+        Approve at least one team to generate, download (ZIP), or email official Payment Receipts.
+      </div>
+      {% endif %}
+    </div>
+
     <!-- Mail / SMTP Settings -->
     <div class="card" style="margin-bottom: 20px;">
-      <h3 class="card-title">2. Email Transmission Configuration (Railway &amp; Local)</h3>
+      <h3 class="card-title">3. Email Transmission Configuration (Railway &amp; Local)</h3>
       <p style="margin: -6px 0 14px; font-size: 0.86rem; color: var(--text-secondary);">
         {% if env_smtp_configured %}
           <code>.env</code> / Environment mail credentials detected. Values entered below override environment variables.
@@ -1545,7 +1625,7 @@ function doPost(e) {
 
     <!-- Email Logs -->
     <div class="card">
-      <h3 class="card-title">3. Certificate &amp; Receipt Email Dispatch Logs</h3>
+      <h3 class="card-title">4. Certificate &amp; Receipt Email Dispatch Logs</h3>
       <div class="table-responsive">
         <table class="data-table">
           <thead>
@@ -2340,10 +2420,11 @@ function doPost(e) {
       </ul>
     </div>
     <div class="form-group">
-      <label class="form-label" for="publishCertScope">Certificate Publication Option</label>
+      <label class="form-label" for="publishCertScope">Email Dispatch Type</label>
       <select id="publishCertScope" class="form-control" onchange="updatePublishScopePreview()">
         <option value="all">All Certificates (Merit + Participation)</option>
         <option value="participation">Only Publish Participation Certificates (Non-Winners Only)</option>
+        <option value="receipt_only">Only Official Payment Receipt (No Certificates)</option>
       </select>
     </div>
     <div class="form-group">
@@ -2355,14 +2436,28 @@ function doPost(e) {
         {% endfor %}
       </select>
     </div>
-    <div class="form-group">
-      <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.92rem;">
-        <input type="checkbox" id="publishIncludeReceipt" checked style="margin-top: 3px; width: 16px; height: 16px;" onchange="updatePublishScopePreview()" />
-        <span>
-          <strong>Send with Payment Receipt</strong>
-          <span style="display: block; font-size: 0.8rem; color: var(--text-secondary);">Uncheck to email only certificates (and any uploaded file below) without attaching the team's payment receipt.</span>
-        </span>
-      </label>
+    <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">
+      <div style="font-size: 0.86rem; font-weight: 700; margin-bottom: 8px;" class="text-accent">
+        Payment Attachment Selection (Generated Receipt vs Uploaded Payment SS)
+      </div>
+      <div class="form-group" style="margin-bottom: 10px;">
+        <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.92rem;">
+          <input type="checkbox" id="publishIncludeGeneratedReceipt" checked style="margin-top: 3px; width: 16px; height: 16px;" onchange="updatePublishScopePreview()" />
+          <span>
+            <strong>Attach Official Payment Receipt (Generated PDF)</strong>
+            <span style="display: block; font-size: 0.8rem; color: var(--text-secondary);">Colorized white-background official receipt PDF with received team amount &amp; editable date.</span>
+          </span>
+        </label>
+      </div>
+      <div class="form-group" style="margin-bottom: 0;">
+        <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.92rem;">
+          <input type="checkbox" id="publishIncludeUploadedSS" style="margin-top: 3px; width: 16px; height: 16px;" onchange="updatePublishScopePreview()" />
+          <span>
+            <strong>Attach Uploaded Payment SS (Team Screenshot)</strong>
+            <span style="display: block; font-size: 0.8rem; color: var(--text-secondary);">Original payment screenshot / PDF uploaded by the team during registration.</span>
+          </span>
+        </label>
+      </div>
     </div>
     <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px;">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
@@ -2431,19 +2526,19 @@ function doPost(e) {
 <div class="modal-backdrop" id="approveTeamStep1Modal">
   <div class="modal-dialog">
     <div class="modal-header">
-      <h3 class="modal-title">Verification 1 of 2: Review Team &amp; Payment Receipt</h3>
+      <h3 class="modal-title">Verification 1 of 2: Review Team &amp; Payment SS (Uploaded)</h3>
       <button type="button" class="modal-close" onclick="closeModal('approveTeamStep1Modal')">&times;</button>
     </div>
     <input type="hidden" id="approveTeamTargetId" />
     <div id="approveTeamDetailsBox" class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 0.92rem; display: grid; gap: 6px;"></div>
     <div style="margin-bottom: 14px;">
       <a id="approveTeamReceiptLink" href="#" target="_blank" class="btn btn-primary btn-sm">
-        Open Payment Receipt in New Tab
+        Open Uploaded Payment SS in New Tab
       </a>
     </div>
     <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.9rem; margin-bottom: 10px;">
       <input type="checkbox" id="approveTeamCheckReceipt" style="margin-top: 3px; width: 16px; height: 16px;" />
-      <span>I have reviewed the payment receipt and verified the participant details and fee amount.</span>
+      <span>I have reviewed the uploaded payment screenshot (Payment SS) and verified the participant details and fee amount.</span>
     </label>
     <div id="approveStep1ErrorBox" class="alert alert-error" style="display: none;"></div>
     <div class="modal-actions">
@@ -2467,8 +2562,8 @@ function doPost(e) {
     <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.9rem; margin-bottom: 12px;">
       <input type="checkbox" id="approveTeamMarkReceiptVerified" style="margin-top: 3px; width: 16px; height: 16px;" />
       <span>
-        Also mark payment receipt as <strong>Double-Verified ("Receipt Verified")</strong> now
-        <span style="display: block; font-size: 0.8rem; color: var(--text-secondary);">Leave unchecked if receipts will be double-verified separately in the Approved Teams tab.</span>
+        Also mark uploaded Payment SS as <strong>Double-Verified ("Payment SS Verified")</strong> now
+        <span style="display: block; font-size: 0.8rem; color: var(--text-secondary);">Leave unchecked if uploaded Payment SS will be double-verified separately in the Approved Teams tab.</span>
       </span>
     </label>
     <div id="approveStep2ErrorBox" class="alert alert-error" style="display: none;"></div>
@@ -2485,29 +2580,29 @@ function doPost(e) {
 <div class="modal-backdrop" id="doubleVerifyReceiptModal">
   <div class="modal-dialog">
     <div class="modal-header">
-      <h3 class="modal-title">Double Verify Approved Team Receipt</h3>
+      <h3 class="modal-title">Double Verify Approved Team Payment SS</h3>
       <button type="button" class="modal-close" onclick="closeModal('doubleVerifyReceiptModal')">&times;</button>
     </div>
     <input type="hidden" id="doubleVerifyTeamId" />
     <div id="doubleVerifyDetailsBox" class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 0.92rem; display: grid; gap: 6px;"></div>
     <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px;">
       <a id="doubleVerifyReceiptLink" href="#" target="_blank" class="btn btn-primary btn-sm">
-        View Payment Receipt
+        View Uploaded Payment SS
       </a>
-      <span id="doubleVerifyCurrentStatusBadge" class="event-badge badge-warning">Not Verified</span>
+      <span id="doubleVerifyCurrentStatusBadge" class="event-badge badge-warning">SS Not Verified</span>
     </div>
     <p style="margin: 0 0 12px; font-size: 0.88rem; color: var(--text-secondary);">
-      Verify whether this approved team's payment receipt is valid and matches the fee amount, or mark it as <strong>Not Verified</strong>.
+      Verify whether this approved team's uploaded payment screenshot (Payment SS) is valid and matches the fee amount, or mark it as <strong>SS Not Verified</strong>.
     </p>
     <div id="doubleVerifyErrorBox" class="alert alert-error" style="display: none;"></div>
     <div class="modal-actions" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
       <button type="button" class="btn btn-secondary" onclick="closeModal('doubleVerifyReceiptModal')">Cancel</button>
       <div style="display: flex; flex-wrap: wrap; gap: 8px;">
         <button type="button" class="btn btn-danger" id="markReceiptUnverifiedBtn" onclick="submitDoubleVerifyReceipt(false)">
-          Mark Not Verified
+          Mark SS Not Verified
         </button>
         <button type="button" class="btn btn-success" id="markReceiptVerifiedBtn" onclick="submitDoubleVerifyReceipt(true)">
-          Mark Receipt Verified
+          Mark Payment SS Verified
         </button>
       </div>
     </div>

@@ -45,6 +45,7 @@ from pdf_generator import (
     filter_certificate_registrations,
     generate_certificate_pdf,
     generate_detailed_feedback_pdf,
+    generate_payment_receipt_pdf,
     generate_staff_event_report_pdf,
     generate_team_participations_pdf,
     generate_team_verification_pdf,
@@ -2699,6 +2700,7 @@ def admin_update_settings():
         "payment_payee_name",
         "payment_upi_mc",
         "event_date",
+        "receipt_date",
         "valedictory_timing",
         "valedictory_venue",
         "whatsapp_group_link",
@@ -2730,6 +2732,11 @@ def admin_update_settings():
         if not ev_title or len(ev_title) < 2 or len(ev_title) > 80:
             return jsonify({"success": False, "error": "Competition / Symposium Title must be 2–80 characters."}), 400
         data["event_title"] = ev_title
+    if "receipt_date" in data:
+        r_date = " ".join(str(data.get("receipt_date") or "").strip().split()) or "07.01.2027"
+        if len(r_date) > 40:
+            return jsonify({"success": False, "error": "Receipt date must be 40 characters or fewer."}), 400
+        data["receipt_date"] = r_date
 
     conn = get_connection(autocommit=False)
     try:
@@ -4026,6 +4033,121 @@ def admin_download_certificates_zip():
         conn.close()
 
 
+@app.route("/admin/payment-receipt/preview")
+@admin_required
+def admin_preview_payment_receipt():
+    team_id_raw = (request.args.get("team_id") or "").strip()
+    date_override = " ".join((request.args.get("receipt_date") or "").strip().split())
+    as_download = _parse_bool_flag(request.args.get("download"), default=False)
+
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        ev_slug = _safe_zip_part(ev_title)
+        receipt_date = date_override or (settings.get("receipt_date") or "07.01.2027").strip() or "07.01.2027"
+
+        team = None
+        if team_id_raw.isdigit():
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM teams WHERE id = %s", (int(team_id_raw),))
+                team = cur.fetchone()
+            if not team:
+                return "Team not found.", 404
+    finally:
+        conn.close()
+
+    if team is None:
+        team = {
+            "id": 0,
+            "lot_number": 21,
+            "college_name": "Sample Arts & Science College",
+            "department_name": "B.Sc. Information Technology",
+            "unique_participant_count": 4,
+            "total_amount": 944,
+        }
+        dl_name = f"{ev_slug}_Sample_Payment_Receipt.pdf"
+    else:
+        lot_part = f"Lot{team['lot_number']}" if team.get("lot_number") is not None else f"Team{team['id']}"
+        dl_name = f"{ev_slug}_{lot_part}_{_safe_zip_part(team['college_name'])}_Payment_Receipt.pdf"
+
+    pdf_buf = generate_payment_receipt_pdf(
+        team=team,
+        receipt_date=receipt_date,
+        event_title=ev_title,
+        logo_path=LOGO_PATH,
+    )
+    return send_file(
+        pdf_buf,
+        mimetype="application/pdf",
+        as_attachment=as_download,
+        download_name=dl_name,
+    )
+
+
+@app.route("/admin/payment-receipts/download-zip")
+@admin_required
+def admin_download_payment_receipts_zip():
+    """
+    Packages generated Official Payment Receipt PDFs into a ZIP archive.
+    - team_id=<id>: ZIP containing that team's generated Payment Receipt PDF.
+    - team_id=all: ZIP containing generated Payment Receipt PDFs for all approved teams.
+    """
+    team_id_raw = (request.args.get("team_id") or "all").strip()
+    date_override = " ".join((request.args.get("receipt_date") or "").strip().split())
+
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        ev_slug = _safe_zip_part(ev_title)
+        receipt_date = date_override or (settings.get("receipt_date") or "07.01.2027").strip() or "07.01.2027"
+        with conn.cursor() as cur:
+            if team_id_raw != "all" and team_id_raw.isdigit():
+                cur.execute(
+                    "SELECT * FROM teams WHERE id = %s AND verification_status = 'APPROVED'",
+                    (int(team_id_raw),),
+                )
+                teams = cur.fetchall()
+            else:
+                cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC, id ASC")
+                teams = cur.fetchall()
+    finally:
+        conn.close()
+
+    if not teams:
+        return "No approved teams found to generate payment receipts.", 404
+
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for team in teams:
+            pdf_buf = generate_payment_receipt_pdf(
+                team=team,
+                receipt_date=receipt_date,
+                event_title=ev_title,
+                logo_path=LOGO_PATH,
+            )
+            lot_no = team.get("lot_number")
+            college_slug = _safe_zip_part(team["college_name"])
+            dept_slug = _safe_zip_part(team["department_name"])
+            pdf_name = f"{ev_slug}_Lot{lot_no}_{college_slug}_{dept_slug}_Payment_Receipt.pdf"
+            zf.writestr(pdf_name, pdf_buf.read())
+
+    zip_buf.seek(0)
+    if len(teams) == 1 and team_id_raw != "all":
+        t0 = teams[0]
+        dl_name = f"{ev_slug}_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_Payment_Receipt.zip"
+    else:
+        dl_name = f"{ev_slug}_All_Teams_Generated_Payment_Receipts.zip"
+
+    return send_file(
+        zip_buf,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=dl_name,
+    )
+
+
 @app.route("/admin/api/test-smtp", methods=["POST"])
 @admin_required
 def admin_test_smtp():
@@ -4098,16 +4220,29 @@ def admin_send_certificates():
 
     team_id_target = data.get("team_id")  # None/"all" or specific team_id
     cert_scope = (data.get("cert_scope") or "all").strip().lower()
-    if cert_scope not in ("all", "participation"):
-        return jsonify({"success": False, "error": "Invalid certificate publication option."}), 400
+    if cert_scope not in ("all", "participation", "receipt_only"):
+        return jsonify({"success": False, "error": "Invalid certificate / receipt dispatch option."}), 400
     participation_only = cert_scope == "participation"
-    include_receipt = _parse_bool_flag(data.get("include_receipt"), default=True)
+    receipt_only = cert_scope == "receipt_only"
+
+    if "include_generated_receipt" in data:
+        include_generated_receipt = _parse_bool_flag(data.get("include_generated_receipt"), default=True)
+    elif "include_receipt" in data:
+        include_generated_receipt = _parse_bool_flag(data.get("include_receipt"), default=True)
+    else:
+        include_generated_receipt = True
+
+    include_uploaded_ss = _parse_bool_flag(data.get("include_uploaded_ss"), default=False)
+    receipt_date_override = " ".join((data.get("receipt_date") or "").strip().split())
+    if receipt_only and not include_generated_receipt and not include_uploaded_ss:
+        include_generated_receipt = True
+
     confirm_phrase = (data.get("confirm_phrase") or "").strip().upper()
     if confirm_phrase != "PUBLISH":
         return jsonify(
             {
                 "success": False,
-                "error": "Second-step confirmation failed. Please type PUBLISH to confirm sending certificates.",
+                "error": "Second-step confirmation failed. Please type PUBLISH to confirm sending emails.",
             }
         ), 400
 
@@ -4127,6 +4262,9 @@ def admin_send_certificates():
     try:
         settings = get_settings_dict(conn)
         ev_title = _get_event_title(settings)
+        effective_receipt_date = (
+            receipt_date_override or (settings.get("receipt_date") or "07.01.2027").strip() or "07.01.2027"
+        )
         with conn.cursor() as cur:
             if team_id_target and str(team_id_target).isdigit():
                 cur.execute(
@@ -4151,7 +4289,7 @@ def admin_send_certificates():
         sent_count = 0
         skipped_count = 0
         failed_count = 0
-        subject_suffix = " & Payment Receipt" if include_receipt else ""
+        subject_suffix = " & Payment Receipt" if (include_generated_receipt or include_uploaded_ss) else ""
 
         for team in teams:
             with conn.cursor() as cur:
@@ -4216,26 +4354,32 @@ def admin_send_certificates():
                     LOGO_PATH,
                     server=smtp_server,
                     participation_only=participation_only,
-                    include_receipt=include_receipt,
+                    receipt_only=receipt_only,
+                    include_generated_receipt=include_generated_receipt,
+                    include_uploaded_ss=include_uploaded_ss,
+                    receipt_date=effective_receipt_date,
                     extra_attachment=extra_attachment,
                     custom_subject=custom_subject or None,
                     custom_body=custom_body or None,
                 )
                 status = "SENT"
-                delivered_parts = ["Participation certificates" if participation_only else "Certificates"]
-                if include_receipt:
-                    delivered_parts.append("payment receipt")
+                delivered_parts = []
+                if not receipt_only:
+                    delivered_parts.append("Participation certificates" if participation_only else "Certificates")
+                if include_generated_receipt:
+                    delivered_parts.append("Generated Payment Receipt (PDF)")
+                if include_uploaded_ss:
+                    delivered_parts.append("Uploaded Payment SS")
                 if extra_attachment:
                     delivered_parts.append(extra_attachment["filename"])
-                err_msg = (
-                    f"{' + '.join(delivered_parts)} delivered"
-                    if (participation_only or not include_receipt or extra_attachment)
-                    else None
-                )
+                err_msg = f"{' + '.join(delivered_parts)} delivered" if delivered_parts else None
                 sent_count += 1
             except Exception as exc:
-                cert_label = "Participation Certificates" if participation_only else "Certificates"
-                default_fail_subj = f"{ev_title} {cert_label}{subject_suffix} | Lot #{team['lot_number']}"
+                if receipt_only:
+                    default_fail_subj = f"{ev_title} Official Payment Receipt | Lot #{team['lot_number']}"
+                else:
+                    cert_label = "Participation Certificates" if participation_only else "Certificates"
+                    default_fail_subj = f"{ev_title} {cert_label}{subject_suffix} | Lot #{team['lot_number']}"
                 subject = (
                     " ".join(
                         _render_email_template(
