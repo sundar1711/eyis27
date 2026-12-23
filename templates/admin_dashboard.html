@@ -1457,6 +1457,71 @@
         Note: Downloaded ZIPs automatically save your current winner selections and include <strong>1st, 2nd &amp; 3rd Place Merit Certificates</strong> (<code>_Winner_1/2/3.pdf</code>) for winners, and <strong>Participation Certificates</strong> (<code>_Participation.pdf</code>) only for non-winning participants. Use <strong>Download Only Participation Certificates (ZIP)</strong> or <strong>Download Team Participation ZIP</strong> to download only participation certificates.
       </p>
       {% endif %}
+
+      <hr style="border: none; border-top: 1px solid var(--border-subtle); margin: 22px 0;" />
+      <div class="sub-panel-box" style="padding: 16px;">
+        <div style="margin-bottom: 12px;">
+          <h4 style="margin: 0; font-size: 1.04rem;" class="text-strong">Upload Signatures (Merit &amp; Participation Certificates + Payment Receipt)</h4>
+          <p style="margin: 4px 0 0; font-size: 0.84rem; color: var(--text-secondary);">
+            Upload <strong>HOD</strong> and <strong>Principal</strong> signature images. Low-resolution photos/scans are automatically upscaled and cleaned (transparent background, crisp ink, zero stroke distortion). HOD signature is applied to both Certificates and Payment Receipts; Principal signature is applied to Certificates.
+          </p>
+        </div>
+        <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+          <!-- HOD Signature -->
+          <div style="border: 1px solid var(--border-subtle); border-radius: 10px; padding: 14px; background: rgba(255,255,255,0.03);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;">
+              <div>
+                <strong style="font-size: 0.94rem;">HOD Signature</strong>
+                <div style="font-size: 0.78rem; color: var(--text-secondary);">Mr. Z. Ramya Sushil (Certificates &amp; Payment Receipt)</div>
+              </div>
+              <span id="hodSigBadge" class="event-badge {{ 'badge-success' if has_hod_sig else 'badge-warning' }}">
+                {{ 'Uploaded' if has_hod_sig else 'Not Uploaded' }}
+              </span>
+            </div>
+            <div style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 8px; height: 84px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; padding: 8px;">
+              <img
+                id="hodSigPreview"
+                src="{{ url_for('admin_serve_signature', role='hod', v=hod_sig_version) if has_hod_sig else '' }}"
+                alt="HOD Signature Preview"
+                style="max-width: 100%; max-height: 68px; object-fit: contain; {{ '' if has_hod_sig else 'display: none;' }}"
+              />
+              <span id="hodSigEmptyText" style="font-size: 0.8rem; color: #64748b; {{ 'display: none;' if has_hod_sig else '' }}">No HOD signature uploaded</span>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+              <input type="file" id="hodSigInput" accept=".png,.jpg,.jpeg,.webp" class="form-control" style="flex: 1 1 180px; padding: 6px 8px; font-size: 0.82rem;" />
+              <button type="button" class="btn btn-primary btn-sm" id="uploadHodSigBtn" onclick="uploadSignature('hod')">Upload</button>
+              <button type="button" class="btn btn-danger btn-sm" id="removeHodSigBtn" onclick="removeSignature('hod')" style="{{ '' if has_hod_sig else 'display: none;' }}">Remove</button>
+            </div>
+          </div>
+
+          <!-- Principal Signature -->
+          <div style="border: 1px solid var(--border-subtle); border-radius: 10px; padding: 14px; background: rgba(255,255,255,0.03);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;">
+              <div>
+                <strong style="font-size: 0.94rem;">Principal Signature</strong>
+                <div style="font-size: 0.78rem; color: var(--text-secondary);">Dr. A. Sarathi (Merit &amp; Participation Certificates)</div>
+              </div>
+              <span id="principalSigBadge" class="event-badge {{ 'badge-success' if has_principal_sig else 'badge-warning' }}">
+                {{ 'Uploaded' if has_principal_sig else 'Not Uploaded' }}
+              </span>
+            </div>
+            <div style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 8px; height: 84px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; padding: 8px;">
+              <img
+                id="principalSigPreview"
+                src="{{ url_for('admin_serve_signature', role='principal', v=principal_sig_version) if has_principal_sig else '' }}"
+                alt="Principal Signature Preview"
+                style="max-width: 100%; max-height: 68px; object-fit: contain; {{ '' if has_principal_sig else 'display: none;' }}"
+              />
+              <span id="principalSigEmptyText" style="font-size: 0.8rem; color: #64748b; {{ 'display: none;' if has_principal_sig else '' }}">No Principal signature uploaded</span>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+              <input type="file" id="principalSigInput" accept=".png,.jpg,.jpeg,.webp" class="form-control" style="flex: 1 1 180px; padding: 6px 8px; font-size: 0.82rem;" />
+              <button type="button" class="btn btn-primary btn-sm" id="uploadPrincipalSigBtn" onclick="uploadSignature('principal')">Upload</button>
+              <button type="button" class="btn btn-danger btn-sm" id="removePrincipalSigBtn" onclick="removeSignature('principal')" style="{{ '' if has_principal_sig else 'display: none;' }}">Remove</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Official Payment Receipt Generation System (Generated PDF, ZIP & Mail) -->
@@ -1465,7 +1530,7 @@
         <div>
           <h3 class="card-title" style="margin: 0;">2. Official Payment Receipt Generator (Generated PDF &amp; ZIP)</h3>
           <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
-            Generates colorized, white-background official <strong>Payment Receipts</strong> (distinct from team-uploaded <strong>Payment SS</strong>) with the received amount, blank signature line, and editable date.
+            Generates colorized, white-background official <strong>Payment Receipts</strong> (distinct from team-uploaded <strong>Payment SS</strong>) with the received amount, HOD signature, and editable date.
           </p>
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 8px;">

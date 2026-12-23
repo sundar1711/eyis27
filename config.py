@@ -35,11 +35,15 @@ class Config:
     PPT_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "ppts")
     QR_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "qr")
     MUSIC_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "music")
+    SIGNATURE_UPLOAD_FOLDER = os.path.join(UPLOAD_ROOT, "signatures")
     PAYMENT_QR_PATH = os.path.join(QR_UPLOAD_FOLDER, "payment_qr.png")
+    HOD_SIGNATURE_PATH = os.path.join(SIGNATURE_UPLOAD_FOLDER, "hod_signature.png")
+    PRINCIPAL_SIGNATURE_PATH = os.path.join(SIGNATURE_UPLOAD_FOLDER, "principal_signature.png")
 
     ALLOWED_PPT_EXTENSIONS = {"ppt", "pptx", "pdf"}
     ALLOWED_RECEIPT_EXTENSIONS = {"png", "jpg", "jpeg", "pdf"}
     ALLOWED_QR_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
+    ALLOWED_SIGNATURE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
     ALLOWED_AUDIO_EXTENSIONS = {"mp3", "wav", "ogg", "m4a", "aac", "webm"}
 
     ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")

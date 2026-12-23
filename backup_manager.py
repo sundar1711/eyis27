@@ -100,6 +100,7 @@ def compute_state_signature(conn, config_cls):
         ("ppts", config_cls.PPT_UPLOAD_FOLDER),
         ("qr", config_cls.QR_UPLOAD_FOLDER),
         ("music", config_cls.MUSIC_UPLOAD_FOLDER),
+        ("signatures", config_cls.SIGNATURE_UPLOAD_FOLDER),
     ):
         hasher.update(f"DIR:{folder_label}\n".encode("utf-8"))
         if os.path.isdir(folder_path):
@@ -469,10 +470,11 @@ def create_full_backup_zip(conn, config_cls, event_title, backup_type="manual"):
                         else:
                             ppts_count += 1
 
-        # Include payment QR and winners background music if present
+        # Include payment QR, winners background music, and uploaded signatures if present
         for extra_dir, zip_subdir in (
             (config_cls.QR_UPLOAD_FOLDER, "other_uploads/qr"),
             (config_cls.MUSIC_UPLOAD_FOLDER, "other_uploads/music"),
+            (config_cls.SIGNATURE_UPLOAD_FOLDER, "other_uploads/signatures"),
         ):
             if os.path.isdir(extra_dir):
                 for fname in sorted(os.listdir(extra_dir)):

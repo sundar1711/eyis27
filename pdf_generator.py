@@ -21,6 +21,7 @@ from reportlab.platypus import (
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 from PIL import Image as PILImage
+from PIL import ImageChops, ImageEnhance, ImageFilter, ImageOps
 
 
 def _bw_styles():
@@ -1231,6 +1232,117 @@ def _format_certificate_name(name):
     return re.sub(r"[A-Za-z]+", lambda m: m.group(0)[0].upper() + m.group(0)[1:].lower(), cleaned)
 
 
+def enhance_signature_image(raw_bytes, target_width=1100):
+    """
+    Converts an uploaded signature photo/scan into a crisp, high-resolution,
+    transparent-background RGBA PNG without altering any signature strokes.
+    Returns (BytesIO, width, height).
+    """
+    im = ImageOps.exif_transpose(PILImage.open(io.BytesIO(raw_bytes))).convert("RGBA")
+    w, h = im.size
+    if w < 10 or h < 10:
+        raise ValueError("Uploaded signature image is too small.")
+
+    r_ch, g_ch, b_ch, a_ch = im.split()
+    a_min, a_max = a_ch.getextrema()
+    # Check if uploaded PNG already has transparent background
+    has_existing_alpha = a_min < 200 and a_max > 180
+
+    if has_existing_alpha:
+        bbox = a_ch.point(lambda p: 255 if p > 20 else 0).getbbox()
+        if bbox:
+            im = im.crop(bbox)
+        cw, ch = im.size
+        if cw < target_width:
+            scale = min(4.0, float(target_width) / float(cw))
+            im = im.resize(
+                (max(1, int(round(cw * scale))), max(1, int(round(ch * scale)))),
+                PILImage.Resampling.LANCZOS,
+            )
+        r_ch, g_ch, b_ch, a_ch = im.split()
+        a_ch = a_ch.filter(ImageFilter.UnsharpMask(radius=0.9, percent=65, threshold=2))
+        rgb = PILImage.merge("RGB", (r_ch, g_ch, b_ch))
+        rgb = ImageEnhance.Contrast(rgb).enhance(1.12)
+        im = PILImage.merge("RGBA", (*rgb.split(), a_ch))
+    else:
+        # Upscale low-resolution scans/photos first with Lanczos so edges remain smooth
+        if w < target_width:
+            scale = min(4.0, float(target_width) / float(w))
+            im = im.resize(
+                (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
+                PILImage.Resampling.LANCZOS,
+            )
+        rgb = im.convert("RGB")
+        gray = rgb.convert("L")
+        uw, uh = gray.size
+
+        # Local paper illumination estimate handles uneven lighting/shadows without cutting strokes
+        blur_radius = max(28, min(uw, uh) // 4)
+        local_bg = gray.filter(ImageFilter.BoxBlur(blur_radius))
+        diff = ImageChops.subtract(local_bg, gray)
+
+        # Smooth anti-aliased alpha ramp: remove paper grain/JPEG noise while keeping thin strokes intact
+        low_cut, high_cut = 14, 44
+        span = float(high_cut - low_cut)
+        lut = [
+            0 if v <= low_cut else (255 if v >= high_cut else int(round(255.0 * (v - low_cut) / span)))
+            for v in range(256)
+        ]
+        alpha = diff.point(lut)
+
+        # Crop tight around detected ink
+        bbox = alpha.point(lambda p: 255 if p > 18 else 0).getbbox()
+        if not bbox:
+            raise ValueError("Could not detect signature ink in the uploaded image. Please upload a clearer signature.")
+        rgb = rgb.crop(bbox)
+        alpha = alpha.crop(bbox)
+
+        # Gently deepen faint ink and sharpen edges without altering ink color or geometry
+        rgb = ImageEnhance.Contrast(rgb).enhance(1.22)
+        rgb = ImageEnhance.Brightness(rgb).enhance(0.92)
+        alpha = alpha.filter(ImageFilter.UnsharpMask(radius=0.9, percent=70, threshold=2))
+        im = PILImage.merge("RGBA", (*rgb.split(), alpha))
+
+    # Add comfortable transparent margin around the signature
+    pad = 16
+    fw, fh = im.size
+    padded = PILImage.new("RGBA", (fw + 2 * pad, fh + 2 * pad), (0, 0, 0, 0))
+    padded.paste(im, (pad, pad), im)
+
+    out = io.BytesIO()
+    padded.save(out, format="PNG", optimize=True)
+    out.seek(0)
+    return out, padded.width, padded.height
+
+
+def _draw_signature_image(c, sig_path, center_x, bottom_y, max_w=136.0, max_h=40.0):
+    """Draws an uploaded transparent signature PNG centered above a signature label/line."""
+    if not sig_path or not os.path.exists(sig_path):
+        return False
+    reader = _get_cached_cert_image(sig_path, max_dim=900, preserve_alpha=True)
+    if reader is None:
+        return False
+    try:
+        iw, ih = reader.getSize()
+        if iw <= 0 or ih <= 0:
+            return False
+        scale = min(max_w / float(iw), max_h / float(ih))
+        dw = float(iw) * scale
+        dh = float(ih) * scale
+        c.drawImage(
+            reader,
+            center_x - dw / 2.0,
+            bottom_y,
+            width=dw,
+            height=dh,
+            preserveAspectRatio=True,
+            mask="auto",
+        )
+        return True
+    except Exception:
+        return False
+
+
 def generate_certificate_pdf(
     participant_name,
     college_name,
@@ -1240,6 +1352,8 @@ def generate_certificate_pdf(
     event_date="7th January, 2027",
     logo_path=None,
     event_title="EYIS-2k'27",
+    hod_sig_path=None,
+    principal_sig_path=None,
 ):
     """
     Generates a high-resolution Landscape A4 certificate PDF with colored royal-navy header,
@@ -1519,7 +1633,7 @@ def generate_certificate_pdf(
     )
 
     body_area_top = pill_y - 46.0
-    body_area_bottom = 114.0
+    body_area_bottom = 122.0
     _draw_centered_rich_body(
         c,
         cx=cx,
@@ -1534,13 +1648,14 @@ def generate_certificate_pdf(
     )
 
     # Two Signatures Only: Head of the Department (left) and Principal (right)
-    sig_y = 64.0
+    sig_y = 54.0
     col_xs = [width * 0.27, width * 0.73]
     sig_entries = [
-        ("Mr. Z. Ramya Sushil", "Head of the Department"),
-        ("Dr. A. Sarathi", "Principal"),
+        ("Mr. Z. Ramya Sushil", "Head of the Department", hod_sig_path),
+        ("Dr. A. Sarathi", "Principal", principal_sig_path),
     ]
-    for x, (person_name, role_title) in zip(col_xs, sig_entries):
+    for x, (person_name, role_title, sig_img_path) in zip(col_xs, sig_entries):
+        _draw_signature_image(c, sig_img_path, x, sig_y + 28.0, max_w=138.0, max_h=40.0)
         c.setFillColor(colors.HexColor("#C2185B"))
         c.setFont(f_sans_b, 13.0)
         c.drawCentredString(x, sig_y + 15.0, person_name)
@@ -1608,6 +1723,7 @@ def generate_payment_receipt_pdf(
     receipt_date="07.01.2027",
     event_title="EYIS-2k'27",
     logo_path=None,
+    hod_sig_path=None,
 ):
     """
     Generates a modern, colorized, pure-white-background Official Payment Receipt PDF (Landscape A5)
@@ -1830,16 +1946,18 @@ def generate_payment_receipt_pdf(
     c.setFont(f_sans_b, 16.5)
     c.drawCentredString(amt_x + 120.0, amt_y + 13.5, f"{amount_val:,}/-")
 
-    # Blank Signature line at bottom right (left completely blank above the line)
+    # HOD Signature above the Signature line at bottom right (blank if not uploaded)
     sig_line_r = inner_r - 18
     sig_line_l = sig_line_r - 150.0
     sig_line_y = 50.0
+    sig_cx = (sig_line_l + sig_line_r) / 2.0
+    _draw_signature_image(c, hod_sig_path, sig_cx, sig_line_y + 4.0, max_w=134.0, max_h=46.0)
     c.setStrokeColor(colors.HexColor("#64748B"))
     c.setLineWidth(0.9)
     c.line(sig_line_l, sig_line_y, sig_line_r, sig_line_y)
     c.setFillColor(colors.HexColor("#1E293B"))
     c.setFont(f_sans_b, 10.5)
-    c.drawCentredString((sig_line_l + sig_line_r) / 2.0, sig_line_y - 14.0, "Signature")
+    c.drawCentredString(sig_cx, sig_line_y - 14.0, "Signature")
 
     c.showPage()
     c.save()

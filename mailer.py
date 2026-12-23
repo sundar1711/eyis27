@@ -395,6 +395,9 @@ def _prepare_team_email_data(
         body = default_body
 
     attachments = []
+    hod_sig_path = Config.HOD_SIGNATURE_PATH if os.path.exists(Config.HOD_SIGNATURE_PATH) else None
+    principal_sig_path = Config.PRINCIPAL_SIGNATURE_PATH if os.path.exists(Config.PRINCIPAL_SIGNATURE_PATH) else None
+
     for reg in cert_regs:
         pdf_buf = generate_certificate_pdf(
             participant_name=reg["participant_name"],
@@ -405,6 +408,8 @@ def _prepare_team_email_data(
             event_date=event_date,
             logo_path=logo_path,
             event_title=ev_title,
+            hod_sig_path=hod_sig_path,
+            principal_sig_path=principal_sig_path,
         )
         rank_tag = f"Winner_{reg['winner_rank']}" if reg.get("winner_rank") in (1, 2, 3) else "Participation"
         cert_name = (
@@ -426,6 +431,7 @@ def _prepare_team_email_data(
             receipt_date=eff_receipt_date,
             event_title=ev_title,
             logo_path=logo_path,
+            hod_sig_path=hod_sig_path,
         )
         attachments.append(
             {

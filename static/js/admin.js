@@ -1344,6 +1344,94 @@
     window.updatePublishScopePreview();
   };
 
+  window.uploadSignature = async function (role) {
+    const isHod = role === "hod";
+    const fileInp = document.getElementById(isHod ? "hodSigInput" : "principalSigInput");
+    const uploadBtn = document.getElementById(isHod ? "uploadHodSigBtn" : "uploadPrincipalSigBtn");
+    const removeBtn = document.getElementById(isHod ? "removeHodSigBtn" : "removePrincipalSigBtn");
+    const previewImg = document.getElementById(isHod ? "hodSigPreview" : "principalSigPreview");
+    const emptyTxt = document.getElementById(isHod ? "hodSigEmptyText" : "principalSigEmptyText");
+    const badge = document.getElementById(isHod ? "hodSigBadge" : "principalSigBadge");
+    const label = isHod ? "HOD" : "Principal";
+
+    if (!fileInp || !fileInp.files || !fileInp.files.length) {
+      showAdminToast(`Please choose a ${label} signature image first.`, true);
+      return;
+    }
+
+    const origText = uploadBtn.textContent;
+    uploadBtn.disabled = true;
+    uploadBtn.textContent = "Enhancing...";
+
+    const fd = new FormData();
+    fd.append("signature_image", fileInp.files[0]);
+
+    try {
+      const resp = await fetch(`/admin/api/signature/${encodeURIComponent(role)}`, {
+        method: "POST",
+        body: fd,
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || `Failed to upload ${label} signature.`, true);
+        return;
+      }
+      if (previewImg) {
+        previewImg.src = data.preview_url;
+        previewImg.style.display = "";
+      }
+      if (emptyTxt) emptyTxt.style.display = "none";
+      if (removeBtn) removeBtn.style.display = "";
+      if (badge) {
+        badge.textContent = "Uploaded";
+        badge.className = "event-badge badge-success";
+      }
+      fileInp.value = "";
+      showAdminToast(`${label} signature enhanced (${data.width}×${data.height}px) and saved!`, false);
+    } catch (_) {
+      showAdminToast(`Network error while uploading ${label} signature.`, true);
+    } finally {
+      uploadBtn.disabled = false;
+      uploadBtn.textContent = origText;
+    }
+  };
+
+  window.removeSignature = async function (role) {
+    const isHod = role === "hod";
+    const label = isHod ? "HOD" : "Principal";
+    if (!confirm(`Remove the uploaded ${label} signature?`)) return;
+
+    const removeBtn = document.getElementById(isHod ? "removeHodSigBtn" : "removePrincipalSigBtn");
+    const previewImg = document.getElementById(isHod ? "hodSigPreview" : "principalSigPreview");
+    const emptyTxt = document.getElementById(isHod ? "hodSigEmptyText" : "principalSigEmptyText");
+    const badge = document.getElementById(isHod ? "hodSigBadge" : "principalSigBadge");
+
+    if (removeBtn) removeBtn.disabled = true;
+    try {
+      const resp = await fetch(`/admin/api/signature/${encodeURIComponent(role)}`, { method: "DELETE" });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || `Failed to remove ${label} signature.`, true);
+        return;
+      }
+      if (previewImg) {
+        previewImg.src = "";
+        previewImg.style.display = "none";
+      }
+      if (emptyTxt) emptyTxt.style.display = "";
+      if (removeBtn) removeBtn.style.display = "none";
+      if (badge) {
+        badge.textContent = "Not Uploaded";
+        badge.className = "event-badge badge-warning";
+      }
+      showAdminToast(`${label} signature removed.`, false);
+    } catch (_) {
+      showAdminToast(`Network error while removing ${label} signature.`, true);
+    } finally {
+      if (removeBtn) removeBtn.disabled = false;
+    }
+  };
+
   function getReceiptDateValue() {
     const inp = document.getElementById("receiptDateInput");
     const val = inp ? inp.value.trim() : "";

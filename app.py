@@ -42,6 +42,7 @@ from mailer import (
     test_smtp_connection,
 )
 from pdf_generator import (
+    enhance_signature_image,
     filter_certificate_registrations,
     generate_certificate_pdf,
     generate_detailed_feedback_pdf,
@@ -66,6 +67,7 @@ os.makedirs(Config.RECEIPT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.PPT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.QR_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.MUSIC_UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(Config.SIGNATURE_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.BACKUP_FOLDER, exist_ok=True)
 
 _db_init_lock = threading.Lock()
@@ -479,6 +481,19 @@ def _payment_qr_info():
     if os.path.exists(Config.PAYMENT_QR_PATH):
         return True, int(os.path.getmtime(Config.PAYMENT_QR_PATH))
     return False, 0
+
+
+def _signature_paths_and_info():
+    has_hod = os.path.exists(Config.HOD_SIGNATURE_PATH)
+    has_principal = os.path.exists(Config.PRINCIPAL_SIGNATURE_PATH)
+    return {
+        "has_hod_sig": has_hod,
+        "hod_sig_version": int(os.path.getmtime(Config.HOD_SIGNATURE_PATH)) if has_hod else 0,
+        "has_principal_sig": has_principal,
+        "principal_sig_version": int(os.path.getmtime(Config.PRINCIPAL_SIGNATURE_PATH)) if has_principal else 0,
+        "hod_sig_path": Config.HOD_SIGNATURE_PATH if has_hod else None,
+        "principal_sig_path": Config.PRINCIPAL_SIGNATURE_PATH if has_principal else None,
+    }
 
 
 @app.route("/payment-qr.png")
@@ -1828,6 +1843,7 @@ def admin_dashboard():
 
     has_qr, qr_ver = _payment_qr_info()
     has_music, _, music_ver = _winners_music_info(settings)
+    sig_info = _signature_paths_and_info()
     events_with_winners_count = sum(
         1 for ev in events if any(e.get("winner_rank") for e in team_entries_by_event.get(ev["id"], []))
     )
@@ -1873,6 +1889,10 @@ def admin_dashboard():
         env_smtp_configured=bool(Config.SMTP_USERNAME and Config.SMTP_PASSWORD),
         has_payment_qr=has_qr,
         qr_version=qr_ver,
+        has_hod_sig=sig_info["has_hod_sig"],
+        hod_sig_version=sig_info["hod_sig_version"],
+        has_principal_sig=sig_info["has_principal_sig"],
+        principal_sig_version=sig_info["principal_sig_version"],
         has_winners_music=has_music,
         winners_music_version=music_ver,
         winners_music_original_name=(settings.get("winners_music_original_name") or "").strip(),
@@ -3801,12 +3821,81 @@ def admin_save_winners():
         conn.close()
 
 
+@app.route("/admin/files/signature/<role>")
+@admin_required
+def admin_serve_signature(role):
+    role_key = (role or "").strip().lower()
+    if role_key == "hod":
+        sig_path = Config.HOD_SIGNATURE_PATH
+    elif role_key == "principal":
+        sig_path = Config.PRINCIPAL_SIGNATURE_PATH
+    else:
+        return "Invalid signature role.", 404
+    if not os.path.exists(sig_path):
+        return "Signature not uploaded.", 404
+    with open(sig_path, "rb") as sf:
+        data = sf.read()
+    resp = send_file(io.BytesIO(data), mimetype="image/png", as_attachment=False)
+    resp.headers["Cache-Control"] = "no-store, max-age=0"
+    return resp
+
+
+@app.route("/admin/api/signature/<role>", methods=["POST", "DELETE"])
+@admin_required
+def admin_manage_signature(role):
+    role_key = (role or "").strip().lower()
+    if role_key == "hod":
+        sig_path = Config.HOD_SIGNATURE_PATH
+        role_label = "HOD"
+    elif role_key == "principal":
+        sig_path = Config.PRINCIPAL_SIGNATURE_PATH
+        role_label = "Principal"
+    else:
+        return jsonify({"success": False, "error": "Invalid signature role."}), 400
+
+    if request.method == "DELETE":
+        if os.path.exists(sig_path):
+            try:
+                os.remove(sig_path)
+            except OSError as exc:
+                return jsonify({"success": False, "error": f"Could not remove {role_label} signature: {exc}"}), 500
+        return jsonify({"success": True, "role": role_key})
+
+    sig_file = request.files.get("signature_image")
+    if not sig_file or not sig_file.filename:
+        return jsonify({"success": False, "error": f"Please select a {role_label} signature image file."}), 400
+    if not _allowed_file(sig_file.filename, Config.ALLOWED_SIGNATURE_EXTENSIONS):
+        return jsonify(
+            {"success": False, "error": "Signature image must be PNG, JPG, JPEG, or WEBP."}
+        ), 400
+
+    try:
+        raw = sig_file.read()
+        out_buf, out_w, out_h = enhance_signature_image(raw)
+        os.makedirs(Config.SIGNATURE_UPLOAD_FOLDER, exist_ok=True)
+        with open(sig_path, "wb") as f:
+            f.write(out_buf.read())
+        ver = int(os.path.getmtime(sig_path))
+        return jsonify(
+            {
+                "success": True,
+                "role": role_key,
+                "width": out_w,
+                "height": out_h,
+                "preview_url": url_for("admin_serve_signature", role=role_key, v=ver),
+            }
+        )
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Could not process {role_label} signature: {exc}"}), 400
+
+
 @app.route("/admin/certificate/preview")
 @admin_required
 def admin_preview_certificate():
     rank_raw = request.args.get("rank", "")
     winner_rank = int(rank_raw) if rank_raw in ("1", "2", "3") else None
     reg_id_raw = request.args.get("reg_id", "")
+    sig_info = _signature_paths_and_info()
 
     conn = get_connection(autocommit=True)
     try:
@@ -3839,6 +3928,8 @@ def admin_preview_certificate():
                         event_date=event_date,
                         logo_path=LOGO_PATH,
                         event_title=ev_title,
+                        hod_sig_path=sig_info["hod_sig_path"],
+                        principal_sig_path=sig_info["principal_sig_path"],
                     )
                     return send_file(
                         buf,
@@ -3858,6 +3949,8 @@ def admin_preview_certificate():
         event_date=event_date,
         logo_path=LOGO_PATH,
         event_title=ev_title,
+        hod_sig_path=sig_info["hod_sig_path"],
+        principal_sig_path=sig_info["principal_sig_path"],
     )
     return send_file(
         buf,
@@ -3889,6 +3982,7 @@ def admin_download_certificates_zip():
     participation_only = cert_type == "participation"
 
     conn = get_connection(autocommit=True)
+    sig_info = _signature_paths_and_info()
     try:
         settings = get_settings_dict(conn)
         ev_title = _get_event_title(settings)
@@ -3924,6 +4018,8 @@ def admin_download_certificates_zip():
                             event_date=event_date,
                             logo_path=LOGO_PATH,
                             event_title=ev_title,
+                            hod_sig_path=sig_info["hod_sig_path"],
+                            principal_sig_path=sig_info["principal_sig_path"],
                         )
                         ev_folder = f"{int(reg['display_order']):02d}_{_safe_zip_part(reg['event_name'])}"
                         pdf_name = (
@@ -3988,6 +4084,8 @@ def admin_download_certificates_zip():
                             event_date=event_date,
                             logo_path=LOGO_PATH,
                             event_title=ev_title,
+                            hod_sig_path=sig_info["hod_sig_path"],
+                            principal_sig_path=sig_info["principal_sig_path"],
                         )
                         rank_tag = (
                             f"Winner_{reg['winner_rank']}"
@@ -4071,11 +4169,13 @@ def admin_preview_payment_receipt():
         lot_part = f"Lot{team['lot_number']}" if team.get("lot_number") is not None else f"Team{team['id']}"
         dl_name = f"{ev_slug}_{lot_part}_{_safe_zip_part(team['college_name'])}_Payment_Receipt.pdf"
 
+    sig_info = _signature_paths_and_info()
     pdf_buf = generate_payment_receipt_pdf(
         team=team,
         receipt_date=receipt_date,
         event_title=ev_title,
         logo_path=LOGO_PATH,
+        hod_sig_path=sig_info["hod_sig_path"],
     )
     return send_file(
         pdf_buf,
@@ -4118,6 +4218,7 @@ def admin_download_payment_receipts_zip():
     if not teams:
         return "No approved teams found to generate payment receipts.", 404
 
+    sig_info = _signature_paths_and_info()
     zip_buf = io.BytesIO()
     with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for team in teams:
@@ -4126,6 +4227,7 @@ def admin_download_payment_receipts_zip():
                 receipt_date=receipt_date,
                 event_title=ev_title,
                 logo_path=LOGO_PATH,
+                hod_sig_path=sig_info["hod_sig_path"],
             )
             lot_no = team.get("lot_number")
             college_slug = _safe_zip_part(team["college_name"])
