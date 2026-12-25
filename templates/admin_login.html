@@ -8,13 +8,22 @@
     <h2 class="card-title" style="font-size: 1.4rem;">Symposium Admin Login</h2>
     {% if verify_secret %}
     <p style="margin: -6px 0 18px; color: var(--text-secondary); font-size: 0.9rem;">
-      Credentials verified. Enter the <strong>Admin Secret Code</strong> to unlock the Admin Panel.
+      Credentials verified. Select which admin is logging in and enter the <strong>Admin Secret Code</strong> to unlock the Admin Panel.
     </p>
     <form method="POST" action="{{ url_for('admin_login') }}">
       <input type="hidden" name="step" value="secret" />
       <input type="hidden" name="next" value="{{ next_url or '' }}" />
       <div class="form-group">
-        <label class="form-label" for="secret_code">Admin Secret Code</label>
+        <label class="form-label" for="admin_name">Select Admin <span style="color: var(--danger);">*</span></label>
+        <select id="admin_name" name="admin_name" class="form-control" required autofocus>
+          <option value="" disabled {% if not selected_admin_name %}selected{% endif %}>-- Select Admin --</option>
+          {% for adm in admin_names %}
+          <option value="{{ adm }}" {% if selected_admin_name == adm %}selected{% endif %}>{{ adm }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="secret_code">Admin Secret Code <span style="color: var(--danger);">*</span></label>
         <div style="position: relative; display: flex; align-items: center;">
           <input
             type="password"
@@ -25,7 +34,6 @@
             placeholder="Enter admin secret code"
             autocomplete="off"
             required
-            autofocus
           />
           <button
             type="button"

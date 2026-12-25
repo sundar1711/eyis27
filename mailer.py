@@ -858,20 +858,26 @@ def build_admin_approval_notification_email(
     approved_teams,
     approved_at_str,
     admin_panel_url,
+    approved_by="Admin",
 ):
     """Builds subject, plain-text fallback, and concise HTML body after admin approves one or more teams."""
     teams = list(approved_teams or [])
+    admin_label = (approved_by or "Admin").strip() or "Admin"
     if len(teams) == 1:
         t0 = teams[0]
-        subject = f"Team Approved (Lot #{t0['lot_number']}): {t0['college_name']} ({t0['department_name']}) — {ev_title}"
+        subject = (
+            f"Team Approved (Lot #{t0['lot_number']} by {admin_label}): "
+            f"{t0['college_name']} ({t0['department_name']}) — {ev_title}"
+        )
         header_title = f"Team Approved — Lot #{t0['lot_number']}"
     else:
         lot_labels = ", ".join(f"#{t['lot_number']}" for t in teams)
-        subject = f"Approved {len(teams)} Teams (Lots {lot_labels}) — {ev_title}"
+        subject = f"Approved {len(teams)} Teams (Lots {lot_labels} by {admin_label}) — {ev_title}"
         header_title = f"{len(teams)} Teams Approved"
 
     text_blocks = [
         f"{header_title} — {ev_title}",
+        f"Approved By: {admin_label}",
         f"Approved Date & Time: {approved_at_str}",
         "",
     ]
@@ -924,6 +930,7 @@ def build_admin_approval_notification_email(
 
     safe_title = html.escape(ev_title)
     safe_header = html.escape(header_title)
+    safe_admin = html.escape(admin_label)
     safe_dt = html.escape(approved_at_str)
     safe_url = html.escape(admin_panel_url, quote=True)
 
@@ -940,6 +947,9 @@ def build_admin_approval_notification_email(
     </tr>
     <tr>
       <td style="padding:18px 20px;">
+        <div style="font-size:13px;color:#334155;margin-bottom:4px;">
+          <strong>Approved By:</strong> {safe_admin}
+        </div>
         <div style="font-size:13px;color:#334155;margin-bottom:6px;">
           <strong>Approved Date &amp; Time:</strong> {safe_dt}
         </div>
@@ -964,6 +974,7 @@ def send_admin_approval_notification_email(
     approved_teams,
     approved_at_str,
     admin_panel_url,
+    approved_by="Admin",
 ):
     """Sends an HTML approval confirmation email to the configured admin recipient addresses."""
     ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
@@ -972,6 +983,7 @@ def send_admin_approval_notification_email(
         approved_teams=approved_teams,
         approved_at_str=approved_at_str,
         admin_panel_url=admin_panel_url,
+        approved_by=approved_by,
     )
     return _send_html_notification_email(recipient_email, settings, subject, text_body, html_body)
 

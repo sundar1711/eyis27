@@ -265,6 +265,7 @@ def _send_admin_approval_email_async(
     approved_teams_data,
     approved_at_str,
     admin_panel_url,
+    approved_by="Admin",
 ):
     recipients = _get_admin_notification_emails(settings_snapshot)
     if not recipients or not approved_teams_data:
@@ -278,6 +279,7 @@ def _send_admin_approval_email_async(
                 approved_teams=approved_teams_data,
                 approved_at_str=approved_at_str,
                 admin_panel_url=admin_panel_url,
+                approved_by=approved_by,
             )
         except Exception as exc:
             app.logger.warning("Failed to send admin approval notification email: %s", exc)
@@ -287,7 +289,11 @@ def _send_admin_approval_email_async(
 
 
 def _is_admin_authenticated():
-    return bool(session.get("is_admin") and session.get("admin_secret_ok"))
+    return bool(
+        session.get("is_admin")
+        and session.get("admin_secret_ok")
+        and session.get("admin_name") in Config.ADMIN_NAMES
+    )
 
 
 def admin_required(fn):
@@ -1755,20 +1761,39 @@ def admin_login():
             return redirect(url_for("admin_login", next=next_url))
         return redirect(url_for("admin_login"))
 
+    admin_names = list(Config.ADMIN_NAMES)
+
     if request.method == "POST":
         step = (request.form.get("step") or "credentials").strip()
         if step == "secret":
             if not session.get("admin_pending_secret"):
                 flash("Please sign in with username and password first.", "error")
                 return redirect(url_for("admin_login", next=next_url) if next_url else url_for("admin_login"))
+            selected_admin_name = (request.form.get("admin_name") or "").strip()
             secret_code = (request.form.get("secret_code") or "").strip()
+            if selected_admin_name not in admin_names:
+                flash("Please select which admin is logging in.", "error")
+                return render_template(
+                    "admin_login.html",
+                    verify_secret=True,
+                    next_url=next_url,
+                    admin_names=admin_names,
+                    selected_admin_name=selected_admin_name,
+                )
             if hmac.compare_digest(secret_code, Config.ADMIN_SECRET_CODE):
                 session.pop("admin_pending_secret", None)
                 session["is_admin"] = True
                 session["admin_secret_ok"] = True
+                session["admin_name"] = selected_admin_name
                 return redirect(next_url or url_for("admin_dashboard"))
             flash("Invalid admin secret code.", "error")
-            return render_template("admin_login.html", verify_secret=True, next_url=next_url)
+            return render_template(
+                "admin_login.html",
+                verify_secret=True,
+                next_url=next_url,
+                admin_names=admin_names,
+                selected_admin_name=selected_admin_name,
+            )
 
         username = (request.form.get("username") or "").strip()
         password = request.form.get("password") or ""
@@ -1776,13 +1801,21 @@ def admin_login():
         valid_pass = hmac.compare_digest(password, Config.ADMIN_PASSWORD)
         if valid_user and valid_pass:
             session["admin_pending_secret"] = True
-            return render_template("admin_login.html", verify_secret=True, next_url=next_url)
+            return render_template(
+                "admin_login.html",
+                verify_secret=True,
+                next_url=next_url,
+                admin_names=admin_names,
+                selected_admin_name="",
+            )
         flash("Invalid admin username or password.", "error")
 
     return render_template(
         "admin_login.html",
         verify_secret=bool(session.get("admin_pending_secret")),
         next_url=next_url,
+        admin_names=admin_names,
+        selected_admin_name="",
     )
 
 
@@ -1791,6 +1824,7 @@ def admin_logout():
     session.pop("is_admin", None)
     session.pop("admin_secret_ok", None)
     session.pop("admin_pending_secret", None)
+    session.pop("admin_name", None)
     return redirect(url_for("admin_login"))
 
 
@@ -2011,6 +2045,7 @@ def admin_dashboard():
     )
     return render_template(
         "admin_dashboard.html",
+        admin_name=session.get("admin_name", "Admin"),
         colleges=colleges,
         departments=departments,
         events=events,
@@ -2197,6 +2232,7 @@ def admin_verify_team(team_id):
         ist_now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
         approved_at_str = ist_now.strftime("%d %b %Y, %I:%M %p IST")
         admin_panel_url = f"{_get_public_base_url()}/admin?tab=teams"
+        approved_by = (session.get("admin_name") or "Admin").strip()
         _send_admin_approval_email_async(
             settings_snapshot=settings_snapshot,
             approved_teams_data=[
@@ -2209,6 +2245,7 @@ def admin_verify_team(team_id):
             ],
             approved_at_str=approved_at_str,
             admin_panel_url=admin_panel_url,
+            approved_by=approved_by,
         )
         return jsonify(
             {
@@ -2320,11 +2357,13 @@ def admin_verify_teams_bulk():
                 for item in approved_list
                 if not item["already_approved"]
             ]
+            approved_by = (session.get("admin_name") or "Admin").strip()
             _send_admin_approval_email_async(
                 settings_snapshot=settings_snapshot,
                 approved_teams_data=approved_teams_data,
                 approved_at_str=approved_at_str,
                 admin_panel_url=admin_panel_url,
+                approved_by=approved_by,
             )
 
         return jsonify(

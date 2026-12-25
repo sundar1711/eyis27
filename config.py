@@ -49,6 +49,11 @@ class Config:
     ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
     ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "eyis27")
     ADMIN_SECRET_CODE = os.getenv("ADMIN_SECRET_CODE", "itdepteyis")
+    ADMIN_NAMES = tuple(
+        name.strip()
+        for name in os.getenv("ADMIN_NAMES", "Sundar,Vishnu").split(",")
+        if name.strip()
+    ) or ("Sundar", "Vishnu")
 
     MYSQL_HOST = _url_cfg.get("host") or os.getenv("MYSQL_HOST") or os.getenv("MYSQLHOST") or "127.0.0.1"
     MYSQL_PORT = int(_url_cfg.get("port") or os.getenv("MYSQL_PORT") or os.getenv("MYSQLPORT") or "3306")
