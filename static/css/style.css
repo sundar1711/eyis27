@@ -431,8 +431,13 @@ main {
   justify-content: center;
 }
 
+.logo-link {
+  display: block;
+  line-height: 0;
+}
+
 .logo-estd {
-  margin-top: 3px;
+  margin-top: 2px;
   font-size: 0.72rem;
   font-weight: 700;
   line-height: 1.1;
@@ -443,6 +448,7 @@ main {
 }
 
 .logo-img {
+  display: block;
   height: 76px;
   width: auto;
   max-width: 96px;

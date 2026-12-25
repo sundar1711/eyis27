@@ -57,8 +57,8 @@
       </button>
     </div>
     <div class="header-grid">
-      <div class="logo-box">
-        <a href="{{ url_for('index') }}" title="{{ event_title }} Home">
+      <div class="logo-box logo-box-col">
+        <a href="{{ url_for('index') }}" title="{{ event_title }} Home" class="logo-link">
           <img
             src="{{ url_for('static', filename='images/college_logo.png') }}"
             alt="Virudhunagar Hindu Nadars' Senthikumara Nadar College Logo"
@@ -67,6 +67,7 @@
             height="96"
           />
         </a>
+        <div class="logo-estd">Estd: 1947</div>
       </div>
       <div class="header-center">
         <h1 class="college-title">VIRUDHUNAGAR HINDU NADARS&rsquo; SENTHIKUMARA NADAR COLLEGE</h1>
@@ -75,15 +76,14 @@
         <p class="college-meta-sub">VIRUDHUNAGAR - 626 001, Tamil Nadu, India.</p>
         <p class="dept-subtitle">Department of Information Technology</p>
       </div>
-      <div class="logo-box logo-box-col">
+      <div class="logo-box">
         <img
-          src="{{ url_for('static', filename='images/cert_logo_80.png') }}"
+          src="{{ url_for('static', filename='images/logo_80.png') }}"
           alt="Virudhunagar Hindu Nadars' Senthikumara Nadar College 80 Years Logo"
           class="logo-img-80"
           width="102"
           height="102"
         />
-        <div class="logo-estd">Estd: 1947</div>
       </div>
     </div>
   </header>
