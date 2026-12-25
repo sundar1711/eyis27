@@ -988,6 +988,164 @@ def send_admin_approval_notification_email(
     return _send_html_notification_email(recipient_email, settings, subject, text_body, html_body)
 
 
+def build_admin_team_action_email(
+    ev_title,
+    subject_title,
+    header_title,
+    header_color,
+    action_by,
+    action_at_str,
+    detail_rows,
+    participants=None,
+    teams_summary=None,
+    admin_panel_url="",
+    button_label="Open Admin Panel",
+):
+    """Builds subject, plain-text fallback, and concise HTML body for team reject, delete, or modification alerts."""
+    admin_label = (action_by or "Admin").strip() or "Admin"
+    subject = f"{subject_title} (by {admin_label}) — {ev_title}"
+
+    rows = [
+        ("Action By", admin_label),
+        ("Date & Time", action_at_str),
+    ]
+    for label, value in (detail_rows or []):
+        if value is not None and str(value).strip() != "":
+            rows.append((str(label), str(value)))
+
+    text_lines = [f"{header_title} — {ev_title}", ""]
+    detail_rows_html = []
+    for label, value in rows:
+        text_lines.append(f"{label}: {value}")
+        detail_rows_html.append(
+            "<tr>"
+            f"<td style=\"padding:6px 0;width:155px;color:#475569;font-size:13px;font-weight:700;vertical-align:top;\">{html.escape(label)}</td>"
+            f"<td style=\"padding:6px 0;color:#0f172a;font-size:13px;\">{html.escape(value)}</td>"
+            "</tr>"
+        )
+
+    participants_block_html = ""
+    if participants:
+        participant_text, p_rows_html = _format_participants_summary(participants)
+        text_lines.extend(["", "Participants:", participant_text])
+        participants_block_html = f"""
+        <div style="font-size:13px;font-weight:700;color:#334155;margin:14px 0 6px;">Participants</div>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e2e8f0;border-collapse:collapse;">
+          <thead>
+            <tr style="background:#f8fafc;">
+              <th align="left" style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;width:36px;">#</th>
+              <th align="left" style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;">Participant Name</th>
+              <th align="left" style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;">Event</th>
+            </tr>
+          </thead>
+          <tbody>
+            {p_rows_html}
+          </tbody>
+        </table>"""
+
+    teams_block_html = ""
+    if teams_summary:
+        text_lines.extend(["", "Affected Teams:"])
+        t_rows = []
+        for idx, t in enumerate(teams_summary, start=1):
+            lot_label = f"Lot #{t['lot_number']}" if t.get("lot_number") is not None else (t.get("verification_status") or "PENDING")
+            c_name = str(t.get("college_name") or "")
+            d_name = str(t.get("department_name") or "")
+            text_lines.append(f"  {idx}. [{lot_label}] {c_name} ({d_name})")
+            t_rows.append(
+                "<tr>"
+                f"<td style=\"padding:6px 10px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:12px;\">{idx}</td>"
+                f"<td style=\"padding:6px 10px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:12px;font-weight:700;\">{html.escape(lot_label)}</td>"
+                f"<td style=\"padding:6px 10px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:12px;\">{html.escape(c_name)} ({html.escape(d_name)})</td>"
+                "</tr>"
+            )
+        teams_block_html = f"""
+        <div style="font-size:13px;font-weight:700;color:#334155;margin:14px 0 6px;">Affected Teams</div>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e2e8f0;border-collapse:collapse;">
+          <thead>
+            <tr style="background:#f8fafc;">
+              <th align="left" style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;width:36px;">#</th>
+              <th align="left" style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;">Lot / Status</th>
+              <th align="left" style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;">College &amp; Department</th>
+            </tr>
+          </thead>
+          <tbody>
+            {"".join(t_rows)}
+          </tbody>
+        </table>"""
+
+    button_block_html = ""
+    if admin_panel_url:
+        text_lines.extend(["", f"{button_label}:", admin_panel_url])
+        safe_url = html.escape(admin_panel_url, quote=True)
+        button_block_html = f"""
+        <div style="margin-top:18px;text-align:center;">
+          <a href="{safe_url}" target="_blank" rel="noopener noreferrer"
+             style="display:inline-block;padding:10px 20px;background:#1e3a8a;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;border-radius:8px;">
+            {html.escape(button_label)}
+          </a>
+        </div>"""
+
+    text_body = "\n".join(text_lines) + "\n"
+    html_body = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;padding:18px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;">
+    <tr>
+      <td style="padding:16px 20px;background:{html.escape(header_color)};color:#ffffff;">
+        <div style="font-size:12px;letter-spacing:0.6px;text-transform:uppercase;opacity:0.9;">{html.escape(ev_title)}</div>
+        <div style="font-size:18px;font-weight:700;margin-top:4px;">{html.escape(header_title)}</div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:18px 20px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+          {"".join(detail_rows_html)}
+        </table>
+        {participants_block_html}
+        {teams_block_html}
+        {button_block_html}
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+    return subject, text_body, html_body
+
+
+def send_admin_team_action_email(
+    recipient_email,
+    settings,
+    subject_title,
+    header_title,
+    header_color,
+    action_by,
+    action_at_str,
+    detail_rows,
+    participants=None,
+    teams_summary=None,
+    admin_panel_url="",
+    button_label="Open Admin Panel",
+):
+    """Sends an HTML team action alert email (reject, delete, modification) to configured admin addresses."""
+    ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
+    subject, text_body, html_body = build_admin_team_action_email(
+        ev_title=ev_title,
+        subject_title=subject_title,
+        header_title=header_title,
+        header_color=header_color,
+        action_by=action_by,
+        action_at_str=action_at_str,
+        detail_rows=detail_rows,
+        participants=participants,
+        teams_summary=teams_summary,
+        admin_panel_url=admin_panel_url,
+        button_label=button_label,
+    )
+    return _send_html_notification_email(recipient_email, settings, subject, text_body, html_body)
+
+
 def send_team_certificates_email(
     team,
     registrations,
