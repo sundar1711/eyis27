@@ -1017,27 +1017,21 @@ def _get_cached_cert_image(path, max_dim=360, preserve_alpha=False):
     return ImageReader(io.BytesIO(cached_bytes))
 
 
-def _draw_centered_rich_body(
-    c,
-    cx,
-    area_top,
-    area_bottom,
-    max_w,
-    runs,
-    font_size=19.5,
-    leading=30.5,
-    word_space_extra=-0.40,
-    base_font="Caladea-Italic",
-):
-    """
-    Tokenizes styled runs [(text, font_name, hex_color), ...], wraps cleanly into max_w,
-    adjusts word spacing (word_space_extra), and draws every line mathematically
-    centered around cx and vertically centered between area_top and area_bottom.
-    """
+def _resolve_college_logo_path(logo_path):
+    """Returns the uploaded 80-years college emblem asset when present, falling back to logo_path."""
+    img_dir = os.path.dirname(logo_path) if logo_path else os.path.join(os.path.dirname(__file__), "static", "images")
+    cert_80_file = os.path.join(img_dir, "cert_logo_80.png")
+    if os.path.exists(cert_80_file):
+        return cert_80_file
+    if logo_path and os.path.exists(logo_path):
+        return logo_path
+    return os.path.join(img_dir, "college_logo.png")
+
+
+def _wrap_rich_runs(c, runs, max_w, font_size=19.5, word_space_extra=-0.40, base_font="Caladea-Italic"):
+    """Tokenizes styled runs [(text, font_name, hex_color[, is_sup]), ...] and wraps them into max_w."""
     base_space_w = max(1.8, c.stringWidth(" ", base_font, font_size) + word_space_extra)
 
-    # Build tokens keeping attached punctuation/bold pieces together where there is no ASCII space
-    # Each token is a list of styled chunks: [(chunk_text, font_name, color_obj), ...]
     tokens = []
     cur_token = []
 
@@ -1054,7 +1048,6 @@ def _draw_centered_rich_body(
         parts = text.split(" ")
         for p_idx, part in enumerate(parts):
             if part:
-                # Replace non-breaking space marker \u00a0 with visual slightly-wider space
                 display_part = part.replace("\u00a0", " ")
                 cur_token.append((display_part, font_name, col_obj, is_sup))
             if p_idx < len(parts) - 1:
@@ -1062,13 +1055,11 @@ def _draw_centered_rich_body(
     flush_token()
 
     sup_size = font_size * 0.60
-    sup_raise = font_size * 0.36
 
     def token_width(tok):
         total = 0.0
         for txt, fn, _, is_sup in tok:
             fs = sup_size if is_sup else font_size
-            # Slightly widen internal nbsp inside a token too
             nbsp_cnt = txt.count(" ")
             total += c.stringWidth(txt, fn, fs) + nbsp_cnt * (word_space_extra * 0.75)
         return total
@@ -1088,7 +1079,23 @@ def _draw_centered_rich_body(
             cur_w += added
     if cur_line:
         lines.append((cur_line, cur_w))
+    return lines, base_space_w
 
+
+def _draw_rich_lines(
+    c,
+    cx,
+    area_top,
+    area_bottom,
+    lines,
+    base_space_w,
+    font_size=19.5,
+    leading=30.5,
+    word_space_extra=-0.40,
+):
+    """Draws wrapped rich-text lines centered around cx and vertically centered in [area_bottom, area_top]."""
+    sup_size = font_size * 0.60
+    sup_raise = font_size * 0.36
     num_lines = len(lines)
     total_h = font_size + max(0, num_lines - 1) * leading
     avail_h = area_top - area_bottom
@@ -1117,6 +1124,35 @@ def _draw_centered_rich_body(
                 else:
                     c.drawString(x, y_pos, txt)
                     x += c.stringWidth(txt, fn, fs)
+
+
+def _draw_centered_rich_body(
+    c,
+    cx,
+    area_top,
+    area_bottom,
+    max_w,
+    runs,
+    font_size=19.5,
+    leading=30.5,
+    word_space_extra=-0.40,
+    base_font="Caladea-Italic",
+):
+    """Wraps styled runs into max_w and draws them centered around cx."""
+    lines, base_space_w = _wrap_rich_runs(
+        c, runs, max_w, font_size=font_size, word_space_extra=word_space_extra, base_font=base_font
+    )
+    _draw_rich_lines(
+        c,
+        cx,
+        area_top,
+        area_bottom,
+        lines,
+        base_space_w,
+        font_size=font_size,
+        leading=leading,
+        word_space_extra=word_space_extra,
+    )
 
 
 def _draw_condensed_centered_text(c, cx, y, text, font_name, font_size, horiz_scale=88, fill_color=colors.black):
@@ -1377,9 +1413,9 @@ def generate_certificate_pdf(
 
     _draw_certificate_border(c, width, height)
 
-    # Resolve image directory (college logo at top-left; dept logo at top-right corner)
+    # Resolve image directory (uploaded 80-years emblem at top-left; dept logo at top-right corner)
     img_dir = os.path.dirname(logo_path) if logo_path else os.path.join(os.path.dirname(__file__), "static", "images")
-    college_logo_file = logo_path if (logo_path and os.path.exists(logo_path)) else os.path.join(img_dir, "college_logo.png")
+    college_logo_file = _resolve_college_logo_path(logo_path)
     it_logo_file = os.path.join(img_dir, "it_dept_logo.png")
     wm_file = os.path.join(img_dir, "cert_eyis_watermark.png")
 
@@ -1403,33 +1439,28 @@ def generate_certificate_pdf(
     c.rect(inner_left, header_bottom - 2.6, inner_w, 2.6, fill=1, stroke=0)
     c.restoreState()
 
-    # College Logo placed cleanly inside a white+gold circular medallion at top-left + Estd: 1947
-    col_cx = inner_left + 56.0
-    col_cy = header_bottom + header_h / 2.0 + 5.0
-    col_r = 38.0
-    c.saveState()
-    c.setFillColor(colors.white)
-    c.setStrokeColor(colors.HexColor("#D4A017"))
-    c.setLineWidth(2.0)
-    c.circle(col_cx, col_cy, col_r, fill=1, stroke=1)
-    c.restoreState()
-
-    college_img_reader = _get_cached_cert_image(college_logo_file, max_dim=280, preserve_alpha=True)
+    # Uploaded 80-Years College Logo placed directly at top-left (without circular medallion) + close Estd: 1947
+    col_cx = inner_left + 58.0
+    college_img_reader = _get_cached_cert_image(college_logo_file, max_dim=360, preserve_alpha=True)
     if college_img_reader is not None:
         try:
-            col_box = 66.0
+            iw, ih = college_img_reader.getSize()
+            scale = min(88.0 / float(iw), 84.0 / float(ih)) if iw > 0 and ih > 0 else 1.0
+            dw = float(iw) * scale
+            dh = float(ih) * scale
+            logo_bottom_y = header_bottom + 23.0
             c.drawImage(
                 college_img_reader,
-                col_cx - col_box / 2.0,
-                col_cy - col_box / 2.0,
-                width=col_box,
-                height=col_box,
+                col_cx - dw / 2.0,
+                logo_bottom_y,
+                width=dw,
+                height=dh,
                 preserveAspectRatio=True,
                 mask="auto",
             )
             c.setFillColor(colors.HexColor("#FDE68A"))
             c.setFont(f_sans_b, 9.5)
-            c.drawCentredString(col_cx, header_bottom + 11.0, "Estd: 1947")
+            c.drawCentredString(col_cx, logo_bottom_y - 10.0, "Estd: 1947")
         except Exception:
             pass
 
@@ -1571,20 +1602,13 @@ def generate_certificate_pdf(
     blue_col = "#0B4C8C"
     crimson_name_col = "#C41E24"
 
-    max_w = width - 2 * 82.0
-    body_font_size = 19.5
-    body_leading = 30.5
+    max_w = width - 2 * 52.0
+    word_space_extra = -0.40
 
-    # Keep participant's college name on the same line whenever it fits cleanly within max_w
-    college_str = " ".join(str(college_name or "").split())
-    if college_str and c.stringWidth(college_str, f_serif_b, body_font_size) <= max_w:
-        college_display = college_str.replace(" ", "\u00a0")
-    else:
-        college_display = college_str
-
+    college_display = " ".join(str(college_name or "").split())
     host_college_nbsp = "V.H.N\u00a0Senthikumara\u00a0Nadar\u00a0College(Autonomous),"
 
-    runs = [
+    body_runs = [
         ("This is to certify that Mr./Ms.\u00a0", f_serif_i, navy_col),
         (display_participant_name, f_serif_b, crimson_name_col),
         (" of ", f_serif_i, navy_col),
@@ -1593,7 +1617,7 @@ def generate_certificate_pdf(
     ]
     if is_winner:
         prize_word = rank_labels[winner_rank]
-        runs.extend(
+        body_runs.extend(
             [
                 (" has participated and won ", f_serif_i, navy_col),
                 (f"{prize_word}\u00a0prize", f_serif_b, crimson_name_col),
@@ -1602,49 +1626,72 @@ def generate_certificate_pdf(
             ]
         )
     else:
-        runs.extend(
+        body_runs.extend(
             [
                 (" has participated in ", f_serif_i, navy_col),
                 (str(event_name), f_serif_b, blue_col),
             ]
         )
 
-    date_runs = []
+    body_runs.append(
+        (
+            f" competition conducted by the Department of Information Technology, {host_college_nbsp} Virudhunagar",
+            f_serif_i,
+            navy_col,
+        )
+    )
+
+    date_parts = []
     pos = 0
     for m in re.finditer(r"(\d+)(st|nd|rd|th)\b", display_date_nbsp, re.IGNORECASE):
         if m.start() > pos:
-            date_runs.append((display_date_nbsp[pos:m.start()], f_serif_b, navy_col))
-        date_runs.append((m.group(1), f_serif_b, navy_col))
-        date_runs.append((m.group(2), f_serif_b, navy_col, True))
+            date_parts.append((display_date_nbsp[pos:m.start()], f_serif_b, navy_col))
+        date_parts.append((m.group(1), f_serif_b, navy_col))
+        date_parts.append((m.group(2), f_serif_b, navy_col, True))
         pos = m.end()
     if pos < len(display_date_nbsp):
-        date_runs.append((display_date_nbsp[pos:], f_serif_b, navy_col))
+        date_parts.append((display_date_nbsp[pos:], f_serif_b, navy_col))
 
-    runs.extend(
-        [
-            (
-                f" competition conducted by the Department of Information Technology, {host_college_nbsp} Virudhunagar on ",
-                f_serif_i,
-                navy_col,
-            ),
-            *date_runs,
-            (".", f_serif_i, navy_col),
-        ]
+    date_line_runs = [
+        ("on ", f_serif_i, navy_col),
+        *date_parts,
+        (".", f_serif_i, navy_col),
+    ]
+
+    # Fit the main statement cleanly into at most 3 wide lines spanning the page, with the date centered on the 4th line
+    body_font_size = 12.5
+    body_lines = []
+    base_space_w = 0.0
+    fs = 18.5
+    while fs >= 12.5:
+        wrapped_lines, sw = _wrap_rich_runs(
+            c, body_runs, max_w, font_size=fs, word_space_extra=word_space_extra, base_font=f_serif_i
+        )
+        body_font_size = fs
+        body_lines = wrapped_lines
+        base_space_w = sw
+        if len(wrapped_lines) <= 3:
+            break
+        fs -= 0.25
+
+    date_lines, _ = _wrap_rich_runs(
+        c, date_line_runs, max_w, font_size=body_font_size, word_space_extra=word_space_extra, base_font=f_serif_i
     )
+    all_lines = body_lines + date_lines
+    body_leading = max(24.0, body_font_size * 1.68)
 
     body_area_top = pill_y - 46.0
     body_area_bottom = 122.0
-    _draw_centered_rich_body(
+    _draw_rich_lines(
         c,
         cx=cx,
         area_top=body_area_top,
         area_bottom=body_area_bottom,
-        max_w=max_w,
-        runs=runs,
+        lines=all_lines,
+        base_space_w=base_space_w,
         font_size=body_font_size,
         leading=body_leading,
-        word_space_extra=-0.40,
-        base_font=f_serif_i,
+        word_space_extra=word_space_extra,
     )
 
     # Two Signatures Only: Head of the Department (left) and Principal (right)
@@ -1787,18 +1834,32 @@ def generate_payment_receipt_pdf(
     c.setFillColor(colors.HexColor("#D91B42"))
     c.rect(inner_l + inner_w * 0.65, header_b - 2.0, inner_w * 0.35, 2.2, fill=1, stroke=0)
 
-    # Logos: Left College Logo + Estd: 1947, Right IT Dept Logo
+    # Logos: Left uploaded 80-Years College Logo + close Estd: 1947, Right IT Dept Logo
     img_dir = os.path.dirname(logo_path) if logo_path else os.path.join(os.path.dirname(__file__), "static", "images")
-    college_logo_file = logo_path if (logo_path and os.path.exists(logo_path)) else os.path.join(img_dir, "college_logo.png")
+    college_logo_file = _resolve_college_logo_path(logo_path)
     it_logo_file = os.path.join(img_dir, "it_dept_logo.png")
 
-    college_img_reader = _get_cached_cert_image(college_logo_file, max_dim=240, preserve_alpha=True)
+    college_img_reader = _get_cached_cert_image(college_logo_file, max_dim=320, preserve_alpha=True)
     if college_img_reader is not None:
         try:
-            c.drawImage(college_img_reader, inner_l + 12, header_b + 24, width=60, height=60, preserveAspectRatio=True, mask="auto")
+            iw, ih = college_img_reader.getSize()
+            scale = min(66.0 / float(iw), 64.0 / float(ih)) if iw > 0 and ih > 0 else 1.0
+            dw = float(iw) * scale
+            dh = float(ih) * scale
+            col_cx = inner_l + 44.0
+            logo_bottom_y = header_b + 22.0
+            c.drawImage(
+                college_img_reader,
+                col_cx - dw / 2.0,
+                logo_bottom_y,
+                width=dw,
+                height=dh,
+                preserveAspectRatio=True,
+                mask="auto",
+            )
             c.setFillColor(colors.HexColor("#0F4C81"))
             c.setFont(f_sans_b, 7.8)
-            c.drawCentredString(inner_l + 42, header_b + 12, "Estd: 1947")
+            c.drawCentredString(col_cx, logo_bottom_y - 9.5, "Estd: 1947")
         except Exception:
             pass
 
@@ -1854,16 +1915,18 @@ def generate_payment_receipt_pdf(
     c.setFont(f_sans_b, 12.0)
     c.drawCentredString(cx, dept_pill_y + 7.0, dept_label)
 
-    # Sub-header Row: PAYMENT RECEIPT Pill (center) | Date (right)
+    # Sub-header Row: PAYMENT RECEIPT - EYIS-2k'27 Pill (center) | Date (right)
     sub_y = header_b - 28.0
-    badge_w = 186.0
+    badge_label = f"PAYMENT RECEIPT - {ev_title}"
+    badge_font_size = 10.8
+    badge_w = max(218.0, c.stringWidth(badge_label, f_sans_b, badge_font_size) + 34.0)
     badge_h = 24.0
     badge_x = cx - badge_w / 2.0
     c.setFillColor(colors.HexColor("#0F3A6E"))
     c.roundRect(badge_x, sub_y - 1.0, badge_w, badge_h, 12, fill=1, stroke=0)
     c.setFillColor(colors.white)
-    c.setFont(f_sans_b, 11.0)
-    c.drawCentredString(cx, sub_y + 7.0, "PAYMENT RECEIPT")
+    c.setFont(f_sans_b, badge_font_size)
+    c.drawCentredString(cx, sub_y + 7.2, badge_label)
 
     date_lbl = f"Date : {date_display}"
     c.setFillColor(colors.HexColor("#0F172A"))
@@ -1924,10 +1987,14 @@ def generate_payment_receipt_pdf(
     words_y = max(card_b + 14.0, mid_div_y - 16.0 - words_h)
     words_para.drawOn(c, card_l + 16, words_y)
 
-    # Bottom Row: Colorized Rs. Box (left) & Blank Signature (right)
+    # Bottom Row: Compact Colorized Rs. Box (left) & Blank Signature (right)
+    amt_str = f"{amount_val:,}/-"
+    amt_font_size = 16.5
+    rs_box_w = 48.0
+    amt_text_w = c.stringWidth(amt_str, f_sans_b, amt_font_size)
     amt_x = inner_l + 12
     amt_y = 36.0
-    amt_w = 190.0
+    amt_w = max(112.0, rs_box_w + amt_text_w + 26.0)
     amt_h = 40.0
     c.setFillColor(colors.HexColor("#F0F7FF"))
     c.setStrokeColor(colors.HexColor("#0F4C81"))
@@ -1935,29 +2002,32 @@ def generate_payment_receipt_pdf(
     c.roundRect(amt_x, amt_y, amt_w, amt_h, 7, fill=1, stroke=1)
 
     c.setFillColor(colors.HexColor("#0F4C81"))
-    c.roundRect(amt_x, amt_y, 50.0, amt_h, 7, fill=1, stroke=0)
-    c.rect(amt_x + 40.0, amt_y, 10.0, amt_h, fill=1, stroke=0)
+    c.roundRect(amt_x, amt_y, rs_box_w, amt_h, 7, fill=1, stroke=0)
+    c.rect(amt_x + rs_box_w - 10.0, amt_y, 10.0, amt_h, fill=1, stroke=0)
 
     c.setFillColor(colors.white)
     c.setFont(f_sans_b, 14.5)
-    c.drawCentredString(amt_x + 25.0, amt_y + 14.0, "Rs.")
+    c.drawCentredString(amt_x + rs_box_w / 2.0, amt_y + 14.0, "Rs.")
 
     c.setFillColor(colors.HexColor("#0A4D8C"))
-    c.setFont(f_sans_b, 16.5)
-    c.drawCentredString(amt_x + 120.0, amt_y + 13.5, f"{amount_val:,}/-")
+    c.setFont(f_sans_b, amt_font_size)
+    c.drawCentredString(amt_x + rs_box_w + (amt_w - rs_box_w) / 2.0, amt_y + 13.5, amt_str)
 
-    # HOD Signature above the Signature line at bottom right (blank if not uploaded)
+    # HOD Signature above the line + HOD Name & Title below at bottom right
     sig_line_r = inner_r - 18
-    sig_line_l = sig_line_r - 150.0
-    sig_line_y = 50.0
+    sig_line_l = sig_line_r - 156.0
+    sig_line_y = 56.0
     sig_cx = (sig_line_l + sig_line_r) / 2.0
-    _draw_signature_image(c, hod_sig_path, sig_cx, sig_line_y + 4.0, max_w=134.0, max_h=46.0)
+    _draw_signature_image(c, hod_sig_path, sig_cx, sig_line_y + 4.0, max_w=134.0, max_h=44.0)
     c.setStrokeColor(colors.HexColor("#64748B"))
     c.setLineWidth(0.9)
     c.line(sig_line_l, sig_line_y, sig_line_r, sig_line_y)
-    c.setFillColor(colors.HexColor("#1E293B"))
+    c.setFillColor(colors.HexColor("#C2185B"))
     c.setFont(f_sans_b, 10.5)
-    c.drawCentredString(sig_cx, sig_line_y - 14.0, "Signature")
+    c.drawCentredString(sig_cx, sig_line_y - 13.0, "Mr. Z. Ramya Sushil")
+    c.setFillColor(colors.HexColor("#1E293B"))
+    c.setFont(f_sans, 9.2)
+    c.drawCentredString(sig_cx, sig_line_y - 25.0, "Head of the Department")
 
     c.showPage()
     c.save()
