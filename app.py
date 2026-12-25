@@ -500,6 +500,10 @@ def _is_eyis_ended(settings=None):
     return str((settings or {}).get("eyis_ended", "false")).strip().lower() == "true"
 
 
+def _is_show_results_enabled(settings=None):
+    return str((settings or {}).get("show_results", "false")).strip().lower() == "true"
+
+
 def _is_team_login_disabled(settings=None):
     return str((settings or {}).get("team_login_disabled", "false")).strip().lower() == "true"
 
@@ -551,6 +555,7 @@ def _inject_global_site_state():
     return {
         "event_title": _get_event_title(settings),
         "eyis_ended": _is_eyis_ended(settings),
+        "show_results_enabled": _is_show_results_enabled(settings),
         "team_login_disabled": _is_team_login_disabled(settings),
     }
 
@@ -636,12 +641,22 @@ def index():
         g._cached_settings = settings
         events = _fetch_all_events(conn)
         if _is_eyis_ended(settings):
-            events_with_winners = _fetch_events_with_winners(conn)
-            overall_winner, overall_runner = _fetch_overall_winners(conn, settings)
-            has_music, _, music_ver = _winners_music_info(settings)
+            show_results = _is_show_results_enabled(settings)
+            if show_results:
+                events_with_winners = _fetch_events_with_winners(conn)
+                overall_winner, overall_runner = _fetch_overall_winners(conn, settings)
+                has_music, _, music_ver = _winners_music_info(settings)
+                music_active = bool(has_music and _is_winners_music_enabled(settings))
+            else:
+                events_with_winners = []
+                overall_winner = None
+                overall_runner = None
+                music_ver = 0
+                music_active = False
             return render_template(
                 "index_ended.html",
                 events=events,
+                show_results=show_results,
                 events_with_winners=events_with_winners,
                 overall_winner=overall_winner,
                 overall_runner=overall_runner,
@@ -649,7 +664,7 @@ def index():
                 event_date=(settings.get("event_date") or "").strip(),
                 feedback_enabled=_is_feedback_enabled(settings),
                 logged_in_team=bool(session.get("team_id")),
-                winners_music_active=bool(has_music and _is_winners_music_enabled(settings)),
+                winners_music_active=music_active,
                 winners_music_version=music_ver,
                 winners_music_volume=_get_winners_music_volume(settings),
             )
@@ -698,7 +713,7 @@ def serve_winners_music():
     """Serves uploaded background music strictly for the Winners Page (or Admin preview)."""
     settings = _get_request_settings()
     if not _is_admin_authenticated():
-        if not _is_eyis_ended(settings) or not _is_winners_music_enabled(settings):
+        if not _is_eyis_ended(settings) or not _is_show_results_enabled(settings) or not _is_winners_music_enabled(settings):
             return "Winners background music is unavailable.", 404
     has_music, music_path, _ = _winners_music_info(settings)
     if not has_music or not music_path:
@@ -3495,10 +3510,50 @@ def admin_shutdown_symposium():
 
             _upsert_setting(cur, "eyis_ended", "true")
             _upsert_setting(cur, "eyis_ended_at", datetime.now().strftime("%d %b %Y, %I:%M %p"))
+            _upsert_setting(cur, "show_results", "false")
             if disable_team_login:
                 _upsert_setting(cur, "team_login_disabled", "true")
         conn.commit()
-        return jsonify({"success": True, "eyis_ended": True, "team_login_disabled": disable_team_login})
+        return jsonify(
+            {
+                "success": True,
+                "eyis_ended": True,
+                "show_results": False,
+                "team_login_disabled": disable_team_login,
+            }
+        )
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/symposium/show-results", methods=["POST"])
+@admin_required
+def admin_toggle_show_results():
+    data = request.get_json(silent=True) or {}
+    conn = get_connection(autocommit=False)
+    try:
+        settings = get_settings_dict(conn)
+        if "show_results" in data:
+            new_state = bool(data.get("show_results"))
+        else:
+            new_state = not _is_show_results_enabled(settings)
+
+        if new_state and not _is_eyis_ended(settings):
+            conn.rollback()
+            return jsonify(
+                {
+                    "success": False,
+                    "error": "Please shut down the event first before enabling Show Results.",
+                }
+            ), 400
+
+        with conn.cursor() as cur:
+            _upsert_setting(cur, "show_results", "true" if new_state else "false")
+        conn.commit()
+        return jsonify({"success": True, "show_results": new_state})
     except Exception as exc:
         conn.rollback()
         return jsonify({"success": False, "error": str(exc)}), 500
@@ -3515,10 +3570,11 @@ def admin_reopen_symposium():
     try:
         with conn.cursor() as cur:
             _upsert_setting(cur, "eyis_ended", "false")
+            _upsert_setting(cur, "show_results", "false")
             if enable_team_login:
                 _upsert_setting(cur, "team_login_disabled", "false")
         conn.commit()
-        return jsonify({"success": True, "eyis_ended": False})
+        return jsonify({"success": True, "eyis_ended": False, "show_results": False})
     except Exception as exc:
         conn.rollback()
         return jsonify({"success": False, "error": str(exc)}), 500

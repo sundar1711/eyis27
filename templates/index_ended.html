@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 
-{% block title %}{{ event_title }} — Results &amp; Winners | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
+{% block title %}{{ event_title }} — {{ 'Results & Winners' if show_results else 'Event Ended' }} | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
 
 {% block eyis_brand_bar %}{% endblock %}
 
 {% block head_extra %}
+{% if show_results %}
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800;900&family=Outfit:wght@600;700;800;900&display=swap" rel="stylesheet" />
 <style>
   /* Distinct Colorful Winning Showcase Theme (Apart from standard EYIS theme) */
@@ -635,9 +636,11 @@
     }
   }
 </style>
+{% endif %}
 {% endblock %}
 
 {% block content %}
+{% if show_results %}
 <canvas id="partyConfettiCanvas" aria-hidden="true"></canvas>
 
 <div class="party-wrapper">
@@ -787,8 +790,41 @@
     </div>
   </section>
 </div>
+{% else %}
+<div style="max-width: 720px; margin: 48px auto 64px;">
+  <div class="card" style="text-align: center; padding: 38px 26px;">
+    <span class="event-badge badge-warning" style="margin-bottom: 14px;">Event Ended</span>
+    <h1 style="margin: 0 0 12px; font-size: clamp(1.65rem, 3.6vw, 2.3rem);">
+      {{ event_title }} Has Ended
+    </h1>
+    <p style="margin: 0 auto 18px; max-width: 580px; color: var(--text-secondary); font-size: 1rem; line-height: 1.6;">
+      Thank you to all participating colleges, departments, and students for being part of <strong>{{ event_title }}</strong>{% if event_date %} ({{ event_date }}){% endif %}.
+      Registrations are now closed.
+    </p>
+    {% if eyis_ended_at %}
+    <div style="font-size: 0.86rem; color: var(--text-secondary); margin-bottom: 20px;">
+      Ended at: <strong>{{ eyis_ended_at }}</strong>
+    </div>
+    {% endif %}
+    {% if feedback_enabled or (not team_login_disabled) %}
+    <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; align-items: center;">
+      {% if feedback_enabled %}
+        <a href="{{ url_for('public_feedback_page') }}" class="btn btn-primary">Share Event Feedback</a>
+      {% endif %}
+      {% if not team_login_disabled %}
+        {% if logged_in_team %}
+          <a href="{{ url_for('team_dashboard') }}" class="btn btn-secondary">My Team Dashboard</a>
+        {% else %}
+          <a href="{{ url_for('team_login') }}" class="btn btn-secondary">Team Login</a>
+        {% endif %}
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
 
-{% if winners_music_active %}
+{% if show_results and winners_music_active %}
 <audio
   id="winnersBgAudio"
   src="{{ url_for('serve_winners_music', v=winners_music_version) }}"
@@ -818,6 +854,7 @@
 {% endblock %}
 
 {% block scripts %}
+{% if show_results %}
 <script>
   (function () {
     document.body.classList.add("party-ended-mode");
@@ -1175,5 +1212,6 @@
     }
   })();
 </script>
+{% endif %}
 {% endif %}
 {% endblock %}

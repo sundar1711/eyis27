@@ -2322,15 +2322,19 @@ function doPost(e) {
       {% if eyis_ended %}
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
         <div>
-          <span class="event-badge badge-warning" style="margin-bottom: 8px;">Ended / Results &amp; Winners Mode Active</span>
+          <span class="event-badge badge-warning" style="margin-bottom: 8px;">Event Ended Mode Active</span>
           <h3 class="card-title" style="margin: 0 0 6px;">{{ event_title }} Has Been Shut Down</h3>
           <p style="margin: 0; font-size: 0.9rem; color: var(--text-secondary);">
-            The public Home Page is currently displaying Results &amp; Winners Mode with <strong>{{ event_title }} Ended</strong>, the <strong>Overall Championship Winner</strong>, and all <strong>Event Winners</strong>. Registrations are closed.
+            {% if show_results_enabled %}
+              Registrations are closed and the public Home Page is currently showing <strong>Results &amp; Winners</strong> (Overall Championship Winner &amp; Event Winners).
+            {% else %}
+              Registrations are closed and the public Home Page is showing <strong>Event Ended Only</strong> (without winners). Use <strong>Show Results</strong> below when you are ready to reveal winners.
+            {% endif %}
             {% if settings.get('eyis_ended_at') %}<br />Ended at: <strong>{{ settings.get('eyis_ended_at') }}</strong>{% endif %}
           </p>
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 10px;">
-          <a href="{{ url_for('index') }}" target="_blank" class="btn btn-secondary">View Results &amp; Winners Home Page</a>
+          <a href="{{ url_for('index') }}" target="_blank" class="btn btn-secondary">View Public Home Page</a>
           <button type="button" class="btn btn-success" onclick="reopenSymposium(this)">
             Return Back to Normal Mode
           </button>
@@ -2340,9 +2344,9 @@ function doPost(e) {
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
         <div>
           <span class="event-badge badge-danger" style="margin-bottom: 8px;">End-of-Event Action (Double Verified)</span>
-          <h3 class="card-title" style="margin: 0 0 6px;">Shutdown {{ event_title }} (Switch to Results &amp; Winners Mode)</h3>
+          <h3 class="card-title" style="margin: 0 0 6px;">4. Shutdown {{ event_title }} (Show Event Ended Only)</h3>
           <p style="margin: 0; font-size: 0.9rem; color: var(--text-secondary);">
-            Clicking Shutdown will close registrations, end {{ event_title }}, and switch the Public Home Page to colorful <strong>Results &amp; Winners Mode</strong> showcasing the <strong>Overall Winner</strong> (with College/Dept &amp; Lot No.) and all <strong>Event-Wise Winners</strong>. You can return to normal mode anytime.
+            Clicking Shutdown will close registrations and show <strong>Event Ended Only</strong> on the public Home Page. Overall Winners and Event-Wise Winners will remain hidden until you click <strong>Show Results</strong> below.
           </p>
         </div>
         <button type="button" class="btn btn-danger btn-lg" onclick="openShutdownStep1()">
@@ -2350,6 +2354,48 @@ function doPost(e) {
         </button>
       </div>
       {% endif %}
+    </div>
+
+    <!-- Show Results (Overall Winners & Each Event Winners) -->
+    <div class="card" style="margin-bottom: 20px; border-color: {{ 'rgba(34, 197, 94, 0.55)' if (eyis_ended and show_results_enabled) else 'rgba(245, 158, 11, 0.45)' }};">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
+        <div>
+          {% if not eyis_ended %}
+            <span class="event-badge badge-warning" style="margin-bottom: 8px;">Available After Shutdown</span>
+          {% elif show_results_enabled %}
+            <span class="event-badge badge-success" style="margin-bottom: 8px;">Results Live (Overall &amp; Event Winners Visible)</span>
+          {% else %}
+            <span class="event-badge badge-warning" style="margin-bottom: 8px;">Results Hidden (Event Ended Only Mode)</span>
+          {% endif %}
+          <h3 class="card-title" style="margin: 0 0 6px;">Show Results (Overall Winners &amp; Each Event Winners)</h3>
+          <p style="margin: 0; font-size: 0.9rem; color: var(--text-secondary);">
+            {% if not eyis_ended %}
+              Shut down {{ event_title }} above first to show the Event Ended page, then click <strong>Show Results</strong> here to display the <strong>Overall Championship Winners</strong> and <strong>Each Event Winners</strong> on the public Home Page.
+            {% elif show_results_enabled %}
+              The public Home Page is currently showcasing the <strong>Overall Championship Winner</strong>, <strong>Overall Runner-Up</strong>, and all <strong>Event-Wise Winners</strong>. You can hide results anytime to switch back to Event Ended Only.
+            {% else %}
+              Click <strong>Show Results</strong> to publish and display the <strong>Overall Championship Winners</strong> and <strong>Each Event Winners</strong> on the public Home Page.
+            {% endif %}
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+          {% if eyis_ended and show_results_enabled %}
+            <a href="{{ url_for('index') }}" target="_blank" class="btn btn-primary">View Results &amp; Winners Page</a>
+            <button type="button" class="btn btn-secondary" onclick="toggleShowResults(this, false)">
+              Hide Results (Event Ended Only)
+            </button>
+          {% else %}
+            <button
+              type="button"
+              class="btn btn-success btn-lg"
+              onclick="toggleShowResults(this, true)"
+              {% if not eyis_ended %}disabled title="Shut down the event first before showing results"{% endif %}
+            >
+              Show Results
+            </button>
+          {% endif %}
+        </div>
+      </div>
     </div>
 
     <!-- Full System Backup (Receipts, PPTs, Team Details & Latest SQL Schema) -->
@@ -2485,7 +2531,7 @@ function doPost(e) {
       <button type="button" class="modal-close" onclick="closeModal('shutdownStep2Modal')">&times;</button>
     </div>
     <div class="alert alert-error">
-      <strong>Final Check:</strong> The Home Page will switch to colorful <strong>Results &amp; Winners Mode</strong> (<strong>{{ event_title }} Ended &amp; Winners</strong>) and team registrations will close.
+      <strong>Final Check:</strong> Team registrations will close and the Home Page will switch to <strong>{{ event_title }} Has Ended</strong> (Event Ended Only). You can reveal Overall &amp; Event Winners afterwards using <strong>Show Results</strong>.
     </div>
     <div class="form-group">
       <label class="form-label" for="confirmShutdownPhrase">Type <code>SHUTDOWN</code> below to confirm:</label>

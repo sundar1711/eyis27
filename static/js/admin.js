@@ -2895,7 +2895,7 @@
         return;
       }
       closeModal("shutdownStep2Modal");
-      showAdminToast("Competition shut down! Results & Winners Mode Home Page is now live. Reloading...", false);
+      showAdminToast("Competition shut down (Event Ended Only mode)! Click Show Results below when ready to publish winners. Reloading...", false);
       setTimeout(() => window.location.reload(), 700);
     } catch (_) {
       errBox.textContent = "Network error while shutting down.";
@@ -2903,6 +2903,49 @@
     } finally {
       btn.disabled = false;
       btn.textContent = orig;
+    }
+  };
+
+  window.toggleShowResults = async function (btn, enable) {
+    const promptMsg = enable
+      ? "Show Results on the public Home Page? This will display Overall Championship Winners and each Event's Winners."
+      : "Hide Results and switch the public Home Page back to Event Ended Only mode?";
+    if (!confirm(promptMsg)) {
+      return;
+    }
+    const orig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = enable ? "Publishing Results..." : "Hiding Results...";
+    }
+    try {
+      const resp = await fetch("/admin/api/symposium/show-results", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ show_results: !!enable }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to update Show Results setting.", true);
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+        return;
+      }
+      showAdminToast(
+        data.show_results
+          ? "Results are now live! Overall & Event Winners are visible on the Home Page. Reloading..."
+          : "Results hidden! Public Home Page is now in Event Ended Only mode. Reloading...",
+        false
+      );
+      setTimeout(() => window.location.reload(), 650);
+    } catch (_) {
+      showAdminToast("Network error while updating Show Results.", true);
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
     }
   };
 

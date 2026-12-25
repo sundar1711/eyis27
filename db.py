@@ -208,6 +208,7 @@ DEFAULT_SETTINGS = {
     "event_title": "EYIS-2k'27",
     "eyis_ended": "false",
     "eyis_ended_at": "",
+    "show_results": "false",
     "overall_winner_team_id": "",
     "overall_runner_team_id": "",
     "team_login_disabled": "false",
