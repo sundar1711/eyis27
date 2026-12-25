@@ -9,13 +9,9 @@
     <span class="hero-badge badge-warning" style="margin-bottom: 12px;">Registration Closed</span>
     <h2 class="card-title" style="font-size: 1.5rem;">{{ event_title }} Registrations Are Closed</h2>
     <p style="margin: 0 0 18px; color: var(--text-secondary); font-size: 0.96rem;">
-      {% if closed_due_to_started %}
-        <strong>{{ event_title }}</strong> has started and is currently in progress. Online team registrations are closed.
-      {% else %}
-        <strong>{{ event_title }}</strong> has ended for this year. Visit the Home Page to check updates and results!
-      {% endif %}
+      <strong>{{ event_title }}</strong> has ended for this year. Visit the Home Page to view the Overall Championship Winners and Event-Wise Champions!
     </p>
-    <a href="{{ url_for('index') }}" class="btn btn-primary">Go to Home Page &rarr;</a>
+    <a href="{{ url_for('index') }}" class="btn btn-primary">View {{ event_title }} Winners &rarr;</a>
   </div>
   {% else %}
   <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px;">

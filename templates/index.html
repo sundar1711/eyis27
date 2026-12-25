@@ -18,24 +18,12 @@
     <div class="hero-center-col">
       <span class="hero-badge">State Level Technical Symposium</span>
       <h2 class="event-hero-title">{{ event_title }}</h2>
-      <p class="event-hero-sub">
-        {% if event_started %}
-          Event In Progress &mdash; Registrations Closed
-        {% else %}
-          State Level Inter-Collegiate Meet
-        {% endif %}
-      </p>
+      <p class="event-hero-sub">State Level Inter-Collegiate Meet</p>
 
       <div class="hero-actions">
-        {% if event_started %}
-          <span class="btn btn-secondary btn-lg" style="cursor: default; border-color: rgba(34, 197, 94, 0.55); color: #86efac;">
-            {{ event_title }} Has Started (Live)
-          </span>
-        {% else %}
-          <button type="button" id="openRegisterNoticeBtn" class="btn btn-primary btn-lg">
-            Register Your Team
-          </button>
-        {% endif %}
+        <button type="button" id="openRegisterNoticeBtn" class="btn btn-primary btn-lg">
+          Register Your Team
+        </button>
         {% if not team_login_disabled %}
           {% if logged_in_team %}
             <a href="{{ url_for('team_dashboard') }}" class="btn btn-secondary btn-lg">
@@ -129,8 +117,6 @@
     function closeModal() {
       modal.classList.remove("open");
     }
-
-    if (!openBtn || !modal) return;
 
     openBtn.addEventListener("click", function () {
       agreeChk.checked = false;

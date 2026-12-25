@@ -2827,49 +2827,6 @@
     }
   };
 
-  window.toggleStartEvent = async function (btn, start) {
-    const promptMsg = start
-      ? "Start the event now? This will mark the event as Live / In Progress and close new team registrations (Team Login stays open)."
-      : "Reopen team registrations and return to Pre-Event Mode?";
-    if (!confirm(promptMsg)) {
-      return;
-    }
-    const orig = btn ? btn.textContent : "";
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = start ? "Starting..." : "Updating...";
-    }
-    try {
-      const resp = await fetch("/admin/api/symposium/start-event", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ started: !!start }),
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.success) {
-        showAdminToast(data.error || "Failed to update event state.", true);
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = orig;
-        }
-        return;
-      }
-      showAdminToast(
-        data.event_started
-          ? "Event Started! Live mode is now active and registrations are closed. Reloading..."
-          : "Registrations reopened (Pre-Event Mode). Reloading...",
-        false
-      );
-      setTimeout(() => window.location.reload(), 650);
-    } catch (_) {
-      showAdminToast("Network error while updating event state.", true);
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = orig;
-      }
-    }
-  };
-
   window.openShutdownStep1 = function () {
     const { winnerId, runnerId, winnerText, runnerText } = getSelectedOverallIds();
     if (winnerId && runnerId && winnerId === runnerId) {
