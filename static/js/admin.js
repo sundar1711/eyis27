@@ -358,12 +358,24 @@
     }
   };
 
-  // Admin Verification Alert Email (Edit & Test)
-  window.saveAdminNotificationEmail = async function (btn) {
-    const inp = document.getElementById("adminNotificationEmailInput");
+  // Admin Verification Alert Emails (Edit & Test — supports 2+ recipients)
+  function updateAdminNotifBadge(email1, email2) {
     const badge = document.getElementById("adminNotifEmailStatusBadge");
-    if (!inp) return;
-    const email = inp.value.trim().toLowerCase();
+    if (!badge) return;
+    const activeCnt = (email1 ? 1 : 0) + (email2 ? 1 : 0);
+    badge.textContent =
+      activeCnt > 0
+        ? `Alerts Active (${activeCnt} field${activeCnt > 1 ? "s" : ""})`
+        : "Not Set";
+    badge.className = "event-badge " + (activeCnt > 0 ? "badge-success" : "badge-warning");
+  }
+
+  window.saveAdminNotificationEmail = async function (btn) {
+    const inp1 = document.getElementById("adminNotificationEmailInput");
+    const inp2 = document.getElementById("adminNotificationEmail2Input");
+    if (!inp1) return;
+    const email1 = inp1.value.trim().toLowerCase();
+    const email2 = inp2 ? inp2.value.trim().toLowerCase() : "";
     const origText = btn ? btn.textContent : "";
     if (btn) {
       btn.disabled = true;
@@ -373,26 +385,28 @@
       const resp = await fetch("/admin/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ admin_notification_email: email }),
+        body: JSON.stringify({
+          admin_notification_email: email1,
+          admin_notification_email_2: email2,
+        }),
       });
       const data = await resp.json();
       if (!resp.ok || !data.success) {
-        showAdminToast(data.error || "Failed to save admin notification email.", true);
+        showAdminToast(data.error || "Failed to save admin notification emails.", true);
         return;
       }
-      inp.value = email;
-      if (badge) {
-        badge.textContent = email ? "Alerts Active" : "Not Set";
-        badge.className = "event-badge " + (email ? "badge-success" : "badge-warning");
-      }
+      inp1.value = email1;
+      if (inp2) inp2.value = email2;
+      updateAdminNotifBadge(email1, email2);
+      const configured = [email1, email2].filter(Boolean);
       showAdminToast(
-        email
-          ? `Admin verification alert email saved (${email}).`
-          : "Admin verification alert email cleared (alerts disabled).",
+        configured.length
+          ? `Admin verification alert email(s) saved: ${configured.join(", ")}.`
+          : "Admin verification alert emails cleared (alerts disabled).",
         false
       );
     } catch (_) {
-      showAdminToast("Network error while saving admin notification email.", true);
+      showAdminToast("Network error while saving admin notification emails.", true);
     } finally {
       if (btn) {
         btn.disabled = false;
@@ -402,10 +416,12 @@
   };
 
   window.testAdminNotificationEmail = async function (btn) {
-    const inp = document.getElementById("adminNotificationEmailInput");
-    const email = inp ? inp.value.trim().toLowerCase() : "";
-    if (!email) {
-      showAdminToast("Please enter an Admin Notification Email address first.", true);
+    const inp1 = document.getElementById("adminNotificationEmailInput");
+    const inp2 = document.getElementById("adminNotificationEmail2Input");
+    const email1 = inp1 ? inp1.value.trim().toLowerCase() : "";
+    const email2 = inp2 ? inp2.value.trim().toLowerCase() : "";
+    if (!email1 && !email2) {
+      showAdminToast("Please enter at least one Admin Notification Email address first.", true);
       return;
     }
     const origText = btn ? btn.textContent : "";
@@ -417,23 +433,25 @@
       const saveResp = await fetch("/admin/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ admin_notification_email: email }),
+        body: JSON.stringify({
+          admin_notification_email: email1,
+          admin_notification_email_2: email2,
+        }),
       });
       const saveData = await saveResp.json();
       if (!saveResp.ok || !saveData.success) {
         showAdminToast(saveData.error || "Invalid notification email address.", true);
         return;
       }
-      const badge = document.getElementById("adminNotifEmailStatusBadge");
-      if (badge) {
-        badge.textContent = "Alerts Active";
-        badge.className = "event-badge badge-success";
-      }
+      updateAdminNotifBadge(email1, email2);
 
       const resp = await fetch("/admin/api/test-admin-notification", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ admin_notification_email: email }),
+        body: JSON.stringify({
+          admin_notification_email: email1,
+          admin_notification_email_2: email2,
+        }),
       });
       const data = await resp.json();
       showAdminToast(

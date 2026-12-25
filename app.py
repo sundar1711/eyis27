@@ -173,6 +173,40 @@ def _get_public_base_url():
     return request.url_root.rstrip("/")
 
 
+def _parse_valid_email_list(raw_value, field_label="Email"):
+    """Parses comma/semicolon-separated emails, validates each with EMAIL_REGEX, and returns (normalized_str, emails_list, err_msg)."""
+    raw = str(raw_value or "").strip()
+    if not raw:
+        return "", [], None
+    emails = []
+    seen = set()
+    for part in raw.replace(";", ",").split(","):
+        addr = part.strip().lower()
+        if not addr:
+            continue
+        if not EMAIL_REGEX.match(addr):
+            return "", [], f"Invalid {field_label} address: '{part.strip()}'."
+        if addr not in seen:
+            seen.add(addr)
+            emails.append(addr)
+    return ", ".join(emails), emails, None
+
+
+def _get_admin_notification_emails(settings):
+    """Collects all valid configured admin verification alert recipient emails (primary + secondary)."""
+    recipients = []
+    seen = set()
+    for key in ("admin_notification_email", "admin_notification_email_2"):
+        _, parsed, err = _parse_valid_email_list(settings.get(key) or "")
+        if err:
+            continue
+        for addr in parsed:
+            if addr not in seen:
+                seen.add(addr)
+                recipients.append(addr)
+    return recipients
+
+
 def _send_admin_verification_email_async(
     settings_snapshot,
     college_name,
@@ -181,14 +215,14 @@ def _send_admin_verification_email_async(
     submitted_at_str,
     admin_verify_url,
 ):
-    recipient = (settings_snapshot.get("admin_notification_email") or "").strip()
-    if not recipient or not EMAIL_REGEX.match(recipient):
+    recipients = _get_admin_notification_emails(settings_snapshot)
+    if not recipients:
         return
 
     def _worker():
         try:
             send_admin_verification_request_email(
-                recipient_email=recipient,
+                recipient_email=recipients,
                 settings=settings_snapshot,
                 college_name=college_name,
                 department_name=department_name,
@@ -2936,6 +2970,7 @@ def admin_update_settings():
         "mail_custom_subject",
         "mail_custom_body",
         "admin_notification_email",
+        "admin_notification_email_2",
         "feedback_enabled",
         "overall_winner_team_id",
         "overall_runner_team_id",
@@ -2958,11 +2993,15 @@ def admin_update_settings():
         if len(r_date) > 40:
             return jsonify({"success": False, "error": "Receipt date must be 40 characters or fewer."}), 400
         data["receipt_date"] = r_date
-    if "admin_notification_email" in data:
-        notif_email = str(data.get("admin_notification_email") or "").strip().lower()
-        if notif_email and not EMAIL_REGEX.match(notif_email):
-            return jsonify({"success": False, "error": "Please enter a valid Admin Notification Email address."}), 400
-        data["admin_notification_email"] = notif_email
+    for key, label in (
+        ("admin_notification_email", "Admin Notification Email 1"),
+        ("admin_notification_email_2", "Admin Notification Email 2"),
+    ):
+        if key in data:
+            normalized, _, err_msg = _parse_valid_email_list(data.get(key), field_label=label)
+            if err_msg:
+                return jsonify({"success": False, "error": err_msg}), 400
+            data[key] = normalized
 
     conn = get_connection(autocommit=False)
     try:
@@ -4478,7 +4517,6 @@ def admin_test_smtp():
 @admin_required
 def admin_test_notification_email():
     data = request.get_json(silent=True) or {}
-    override_email = (data.get("admin_notification_email") or "").strip().lower()
 
     conn = get_connection(autocommit=True)
     try:
@@ -4486,12 +4524,27 @@ def admin_test_notification_email():
     finally:
         conn.close()
 
-    target_email = override_email or (settings.get("admin_notification_email") or "").strip()
-    if not target_email or not EMAIL_REGEX.match(target_email):
+    if "admin_notification_email" in data or "admin_notification_email_2" in data:
+        merged_settings = dict(settings)
+        if "admin_notification_email" in data:
+            norm1, _, err1 = _parse_valid_email_list(data.get("admin_notification_email"), "Admin Notification Email 1")
+            if err1:
+                return jsonify({"success": False, "error": err1}), 400
+            merged_settings["admin_notification_email"] = norm1
+        if "admin_notification_email_2" in data:
+            norm2, _, err2 = _parse_valid_email_list(data.get("admin_notification_email_2"), "Admin Notification Email 2")
+            if err2:
+                return jsonify({"success": False, "error": err2}), 400
+            merged_settings["admin_notification_email_2"] = norm2
+        target_emails = _get_admin_notification_emails(merged_settings)
+    else:
+        target_emails = _get_admin_notification_emails(settings)
+
+    if not target_emails:
         return jsonify(
             {
                 "success": False,
-                "error": "Please enter and save a valid Admin Notification Email address first.",
+                "error": "Please enter and save at least one valid Admin Notification Email address first.",
             }
         ), 400
 
@@ -4504,7 +4557,7 @@ def admin_test_notification_email():
     ]
     try:
         send_admin_verification_request_email(
-            recipient_email=target_email,
+            recipient_email=target_emails,
             settings=settings,
             college_name="Sample College (Test Alert)",
             department_name="B.Sc. Information Technology",
@@ -4515,7 +4568,7 @@ def admin_test_notification_email():
         return jsonify(
             {
                 "success": True,
-                "message": f"Test verification alert email sent to {target_email}.",
+                "message": f"Test verification alert email sent to: {', '.join(target_emails)}.",
             }
         )
     except Exception as exc:

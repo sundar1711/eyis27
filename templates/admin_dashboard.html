@@ -111,29 +111,48 @@
     <div class="card" style="margin-bottom: 20px; border-color: rgba(59, 130, 246, 0.35);">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px;">
         <div>
-          <h3 class="card-title" style="margin: 0;">Admin Verification Alert Email (Receiving Address)</h3>
+          <h3 class="card-title" style="margin: 0;">Admin Verification Alert Emails (Receiving Addresses)</h3>
           <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--text-secondary);">
-            Receive an HTML email whenever a new team requests verification (with College/Department, Participant Names, Date &amp; Time, and a direct Approve link). Uses your Mail Configuration in <strong>Certificates, Receipts &amp; Mail</strong>.
+            Receive an HTML email whenever a new team requests verification (with College/Department, Participant Names, Date &amp; Time, and a direct Approve link). Add up to two admin addresses below (or comma-separated emails) — uses your Mail Configuration in <strong>Certificates, Receipts &amp; Mail</strong>.
           </p>
         </div>
+        {% set has_notif_1 = settings.get('admin_notification_email', '').strip() %}
+        {% set has_notif_2 = settings.get('admin_notification_email_2', '').strip() %}
+        {% set notif_active_cnt = (1 if has_notif_1 else 0) + (1 if has_notif_2 else 0) %}
         <span
           id="adminNotifEmailStatusBadge"
-          class="event-badge {{ 'badge-success' if settings.get('admin_notification_email', '').strip() else 'badge-warning' }}"
+          class="event-badge {{ 'badge-success' if notif_active_cnt > 0 else 'badge-warning' }}"
         >
-          {{ 'Alerts Active' if settings.get('admin_notification_email', '').strip() else 'Not Set' }}
+          {{ 'Alerts Active (' ~ notif_active_cnt ~ ' field' ~ ('s' if notif_active_cnt > 1 else '') ~ ')' if notif_active_cnt > 0 else 'Not Set' }}
         </span>
       </div>
+      <div class="form-grid" style="margin-bottom: 10px;">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="adminNotificationEmailInput">Admin Email 1 (Primary)</label>
+          <input
+            type="text"
+            inputmode="email"
+            id="adminNotificationEmailInput"
+            class="form-control"
+            value="{{ settings.get('admin_notification_email', '') }}"
+            placeholder="admin1@example.com"
+          />
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="adminNotificationEmail2Input">Admin Email 2 (Secondary / Optional)</label>
+          <input
+            type="text"
+            inputmode="email"
+            id="adminNotificationEmail2Input"
+            class="form-control"
+            value="{{ settings.get('admin_notification_email_2', '') }}"
+            placeholder="admin2@example.com"
+          />
+        </div>
+      </div>
       <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
-        <input
-          type="email"
-          id="adminNotificationEmailInput"
-          class="form-control"
-          style="flex: 1 1 320px;"
-          value="{{ settings.get('admin_notification_email', '') }}"
-          placeholder="admin-verification@example.com (leave empty to disable)"
-        />
         <button type="button" class="btn btn-primary btn-sm" id="saveAdminNotifEmailBtn" onclick="saveAdminNotificationEmail(this)">
-          Save Notification Email
+          Save Notification Emails
         </button>
         <button type="button" class="btn btn-secondary btn-sm" id="testAdminNotifEmailBtn" onclick="testAdminNotificationEmail(this)">
           Send Test Alert

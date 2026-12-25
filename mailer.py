@@ -557,12 +557,34 @@ def build_team_certificates_message(
     return msg, subject
 
 
+def _parse_recipient_emails(recipient_or_list):
+    """Normalizes a single email, comma/semicolon-separated string, or iterable into a deduplicated list."""
+    raw_items = (
+        [recipient_or_list]
+        if isinstance(recipient_or_list, str)
+        else list(recipient_or_list or [])
+    )
+    cleaned = []
+    seen = set()
+    for item in raw_items:
+        for part in str(item or "").replace(";", ",").split(","):
+            addr = part.strip()
+            if addr and addr.lower() not in seen:
+                seen.add(addr.lower())
+                cleaned.append(addr)
+    return cleaned
+
+
 def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, attachments=None, html_body=None):
     attachments = attachments or []
+    recipients = _parse_recipient_emails(recipient)
+    if not recipients:
+        raise RuntimeError("No recipient email address provided.")
+
     if transport == "brevo":
         payload = {
             "sender": {"name": smtp_cfg["from_name"], "email": smtp_cfg["username"]},
-            "to": [{"email": recipient}],
+            "to": [{"email": addr} for addr in recipients],
             "subject": subject,
             "textContent": body,
         }
@@ -589,7 +611,7 @@ def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, att
         from_header = f"{smtp_cfg['from_name']} <{smtp_cfg['username']}>"
         payload = {
             "from": from_header,
-            "to": [recipient],
+            "to": recipients,
             "subject": subject,
             "text": body,
         }
@@ -616,7 +638,7 @@ def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, att
         payload = {
             "action": "send",
             "secret": smtp_cfg["webhook_secret"],
-            "to": recipient,
+            "to": ", ".join(recipients),
             "from_name": smtp_cfg["from_name"],
             "subject": subject,
             "body": body,
@@ -782,9 +804,9 @@ def send_admin_verification_request_email(
     submitted_at_str,
     admin_verify_url,
 ):
-    """Sends an HTML verification-request alert email to the configured admin recipient address."""
-    recipient = (recipient_email or "").strip()
-    if not recipient:
+    """Sends an HTML verification-request alert email to one or more configured admin recipient addresses."""
+    recipients = _parse_recipient_emails(recipient_email)
+    if not recipients:
         raise RuntimeError("Admin notification email address is not configured.")
 
     ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
@@ -804,7 +826,7 @@ def send_admin_verification_request_email(
         _send_via_https_transport(
             transport,
             smtp_cfg,
-            recipient,
+            recipients,
             subject,
             text_body,
             attachments=[],
@@ -815,7 +837,7 @@ def send_admin_verification_request_email(
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = f"{smtp_cfg['from_name']} <{smtp_cfg['username']}>"
-    msg["To"] = recipient
+    msg["To"] = ", ".join(recipients)
     msg.set_content(text_body)
     msg.add_alternative(html_body, subtype="html")
     _send_smtp_message(smtp_cfg, msg, server=None)

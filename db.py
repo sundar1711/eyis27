@@ -203,6 +203,7 @@ DEFAULT_SETTINGS = {
     "mail_custom_subject": "",
     "mail_custom_body": "",
     "admin_notification_email": "",
+    "admin_notification_email_2": "",
     "feedback_enabled": "false",
     "event_title": "EYIS-2k'27",
     "eyis_ended": "false",
