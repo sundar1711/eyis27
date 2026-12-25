@@ -38,6 +38,7 @@ from mailer import (
     _render_email_template,
     _resolve_smtp_config,
     open_smtp_connection,
+    send_admin_approval_notification_email,
     send_admin_verification_request_email,
     send_team_certificates_email,
     test_smtp_connection,
@@ -234,6 +235,54 @@ def _send_admin_verification_email_async(
             app.logger.warning("Failed to send admin verification notification email: %s", exc)
 
     t = threading.Thread(target=_worker, name="AdminVerifyAlertMailThread", daemon=True)
+    t.start()
+
+
+def _fetch_participants_by_team_ids(cur, team_ids):
+    if not team_ids:
+        return {}
+    placeholders = ", ".join(["%s"] * len(team_ids))
+    cur.execute(
+        f"""
+        SELECT er.team_id, er.participant_name, e.name AS event_name
+        FROM event_registrations er
+        JOIN events e ON e.id = er.event_id
+        WHERE er.team_id IN ({placeholders})
+        ORDER BY e.display_order ASC, er.slot_index ASC
+        """,
+        tuple(team_ids),
+    )
+    grouped = {}
+    for row in cur.fetchall():
+        grouped.setdefault(row["team_id"], []).append(
+            {"participant_name": row["participant_name"], "event_name": row["event_name"]}
+        )
+    return grouped
+
+
+def _send_admin_approval_email_async(
+    settings_snapshot,
+    approved_teams_data,
+    approved_at_str,
+    admin_panel_url,
+):
+    recipients = _get_admin_notification_emails(settings_snapshot)
+    if not recipients or not approved_teams_data:
+        return
+
+    def _worker():
+        try:
+            send_admin_approval_notification_email(
+                recipient_email=recipients,
+                settings=settings_snapshot,
+                approved_teams=approved_teams_data,
+                approved_at_str=approved_at_str,
+                admin_panel_url=admin_panel_url,
+            )
+        except Exception as exc:
+            app.logger.warning("Failed to send admin approval notification email: %s", exc)
+
+    t = threading.Thread(target=_worker, name="AdminApprovalMailThread", daemon=True)
     t.start()
 
 
@@ -2140,7 +2189,27 @@ def admin_verify_team(team_id):
                         "receipt_verified": bool(team.get("receipt_verified")),
                     }
                 )
+            cur.execute("SELECT setting_key, setting_value FROM settings")
+            settings_snapshot = {row["setting_key"]: row["setting_value"] for row in cur.fetchall()}
+            participants_map = _fetch_participants_by_team_ids(cur, [team_id])
         conn.commit()
+
+        ist_now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+        approved_at_str = ist_now.strftime("%d %b %Y, %I:%M %p IST")
+        admin_panel_url = f"{_get_public_base_url()}/admin?tab=teams"
+        _send_admin_approval_email_async(
+            settings_snapshot=settings_snapshot,
+            approved_teams_data=[
+                {
+                    "lot_number": lot_number,
+                    "college_name": team["college_name"],
+                    "department_name": team["department_name"],
+                    "participants": participants_map.get(team_id, []),
+                }
+            ],
+            approved_at_str=approved_at_str,
+            admin_panel_url=admin_panel_url,
+        )
         return jsonify(
             {
                 "success": True,
@@ -2227,7 +2296,37 @@ def admin_verify_teams_bulk():
                     }
                 )
 
+            newly_approved_ids = [t["team_id"] for t in approved_list if not t["already_approved"]]
+            settings_snapshot = {}
+            participants_map = {}
+            if newly_approved_ids:
+                cur.execute("SELECT setting_key, setting_value FROM settings")
+                settings_snapshot = {row["setting_key"]: row["setting_value"] for row in cur.fetchall()}
+                participants_map = _fetch_participants_by_team_ids(cur, newly_approved_ids)
+
         conn.commit()
+
+        if newly_approved_ids:
+            ist_now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+            approved_at_str = ist_now.strftime("%d %b %Y, %I:%M %p IST")
+            admin_panel_url = f"{_get_public_base_url()}/admin?tab=teams"
+            approved_teams_data = [
+                {
+                    "lot_number": item["lot_number"],
+                    "college_name": item["college_name"],
+                    "department_name": item["department_name"],
+                    "participants": participants_map.get(item["team_id"], []),
+                }
+                for item in approved_list
+                if not item["already_approved"]
+            ]
+            _send_admin_approval_email_async(
+                settings_snapshot=settings_snapshot,
+                approved_teams_data=approved_teams_data,
+                approved_at_str=approved_at_str,
+                admin_panel_url=admin_panel_url,
+            )
+
         return jsonify(
             {
                 "success": True,

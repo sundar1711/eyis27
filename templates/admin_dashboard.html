@@ -113,7 +113,7 @@
         <div>
           <h3 class="card-title" style="margin: 0;">Admin Verification Alert Emails (Receiving Addresses)</h3>
           <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--text-secondary);">
-            Receive an HTML email whenever a new team requests verification (with College/Department, Participant Names, Date &amp; Time, and a direct Approve link). Add up to two admin addresses below (or comma-separated emails) — uses your Mail Configuration in <strong>Certificates, Receipts &amp; Mail</strong>.
+            Receive an HTML email whenever a team requests verification or is approved by the admin (with Lot No., College/Department, Participant Names, Date &amp; Time, and a direct Admin Panel link). Add up to two admin addresses below (or comma-separated emails) — uses your Mail Configuration in <strong>Certificates, Receipts &amp; Mail</strong>.
           </p>
         </div>
         {% set has_notif_1 = settings.get('admin_notification_email', '').strip() %}

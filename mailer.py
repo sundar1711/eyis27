@@ -686,17 +686,8 @@ def _send_smtp_message(smtp_cfg, msg, server=None):
     return active_server
 
 
-def build_admin_verification_request_email(
-    ev_title,
-    college_name,
-    department_name,
-    participants,
-    submitted_at_str,
-    admin_verify_url,
-):
-    """Builds subject, plain-text fallback, and concise HTML body for an admin verification alert."""
-    subject = f"Verification Request: {college_name} ({department_name}) — {ev_title}"
-
+def _format_participants_summary(participants):
+    """Formats participant list into plain-text lines and HTML table rows."""
     participant_lines = []
     participant_rows_html = []
     for idx, p in enumerate(participants or [], start=1):
@@ -718,13 +709,59 @@ def build_admin_verification_request_email(
             "<tr><td colspan=\"3\" style=\"padding:8px 10px;color:#64748b;font-size:13px;\">No participants listed</td></tr>"
         )
 
+    return "\n".join(participant_lines), "".join(participant_rows_html)
+
+
+def _send_html_notification_email(recipient_email, settings, subject, text_body, html_body):
+    """Dispatches an HTML + plain-text notification email to one or more recipients across any configured transport."""
+    recipients = _parse_recipient_emails(recipient_email)
+    if not recipients:
+        raise RuntimeError("Admin notification email address is not configured.")
+
+    smtp_cfg = _resolve_smtp_config(settings)
+    transport = smtp_cfg["transport"]
+
+    if transport in ("brevo", "resend", "webhook"):
+        _send_via_https_transport(
+            transport,
+            smtp_cfg,
+            recipients,
+            subject,
+            text_body,
+            attachments=[],
+            html_body=html_body,
+        )
+        return subject
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f"{smtp_cfg['from_name']} <{smtp_cfg['username']}>"
+    msg["To"] = ", ".join(recipients)
+    msg.set_content(text_body)
+    msg.add_alternative(html_body, subtype="html")
+    _send_smtp_message(smtp_cfg, msg, server=None)
+    return subject
+
+
+def build_admin_verification_request_email(
+    ev_title,
+    college_name,
+    department_name,
+    participants,
+    submitted_at_str,
+    admin_verify_url,
+):
+    """Builds subject, plain-text fallback, and concise HTML body for an admin verification alert."""
+    subject = f"Verification Request: {college_name} ({department_name}) — {ev_title}"
+    participant_text, rows_html = _format_participants_summary(participants)
+
     text_body = (
         f"New Team Verification Request — {ev_title}\n\n"
         f"College: {college_name}\n"
         f"Department: {department_name}\n"
         f"Date & Time: {submitted_at_str}\n\n"
         "Participants:\n"
-        + "\n".join(participant_lines)
+        + participant_text
         + "\n\n"
         f"Approve / Open Verification Desk:\n{admin_verify_url}\n"
     )
@@ -734,7 +771,6 @@ def build_admin_verification_request_email(
     safe_dept = html.escape(department_name)
     safe_dt = html.escape(submitted_at_str)
     safe_url = html.escape(admin_verify_url, quote=True)
-    rows_html = "".join(participant_rows_html)
 
     html_body = f"""<!DOCTYPE html>
 <html lang="en">
@@ -805,14 +841,7 @@ def send_admin_verification_request_email(
     admin_verify_url,
 ):
     """Sends an HTML verification-request alert email to one or more configured admin recipient addresses."""
-    recipients = _parse_recipient_emails(recipient_email)
-    if not recipients:
-        raise RuntimeError("Admin notification email address is not configured.")
-
     ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
-    smtp_cfg = _resolve_smtp_config(settings)
-    transport = smtp_cfg["transport"]
-
     subject, text_body, html_body = build_admin_verification_request_email(
         ev_title=ev_title,
         college_name=college_name,
@@ -821,27 +850,130 @@ def send_admin_verification_request_email(
         submitted_at_str=submitted_at_str,
         admin_verify_url=admin_verify_url,
     )
+    return _send_html_notification_email(recipient_email, settings, subject, text_body, html_body)
 
-    if transport in ("brevo", "resend", "webhook"):
-        _send_via_https_transport(
-            transport,
-            smtp_cfg,
-            recipients,
-            subject,
-            text_body,
-            attachments=[],
-            html_body=html_body,
+
+def build_admin_approval_notification_email(
+    ev_title,
+    approved_teams,
+    approved_at_str,
+    admin_panel_url,
+):
+    """Builds subject, plain-text fallback, and concise HTML body after admin approves one or more teams."""
+    teams = list(approved_teams or [])
+    if len(teams) == 1:
+        t0 = teams[0]
+        subject = f"Team Approved (Lot #{t0['lot_number']}): {t0['college_name']} ({t0['department_name']}) — {ev_title}"
+        header_title = f"Team Approved — Lot #{t0['lot_number']}"
+    else:
+        lot_labels = ", ".join(f"#{t['lot_number']}" for t in teams)
+        subject = f"Approved {len(teams)} Teams (Lots {lot_labels}) — {ev_title}"
+        header_title = f"{len(teams)} Teams Approved"
+
+    text_blocks = [
+        f"{header_title} — {ev_title}",
+        f"Approved Date & Time: {approved_at_str}",
+        "",
+    ]
+    team_sections_html = []
+
+    for t in teams:
+        lot_no = t["lot_number"]
+        college_name = t["college_name"]
+        department_name = t["department_name"]
+        participants = t.get("participants") or []
+        participant_text, rows_html = _format_participants_summary(participants)
+
+        text_blocks.append(f"Lot #{lot_no} — {college_name} ({department_name})")
+        text_blocks.append("Participants:")
+        text_blocks.append(participant_text)
+        text_blocks.append("")
+
+        team_sections_html.append(
+            f"""
+            <div style="border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-top:12px;">
+              <div style="font-size:14px;font-weight:700;color:#15803d;margin-bottom:6px;">Lot #{html.escape(str(lot_no))}</div>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:10px;">
+                <tr>
+                  <td style="padding:3px 0;width:110px;color:#475569;font-size:13px;font-weight:700;">College</td>
+                  <td style="padding:3px 0;color:#0f172a;font-size:13px;font-weight:600;">{html.escape(college_name)}</td>
+                </tr>
+                <tr>
+                  <td style="padding:3px 0;width:110px;color:#475569;font-size:13px;font-weight:700;">Department</td>
+                  <td style="padding:3px 0;color:#0f172a;font-size:13px;">{html.escape(department_name)}</td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e2e8f0;border-collapse:collapse;">
+                <thead>
+                  <tr style="background:#f8fafc;">
+                    <th align="left" style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;width:36px;">#</th>
+                    <th align="left" style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;">Participant Name</th>
+                    <th align="left" style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;">Event</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows_html}
+                </tbody>
+              </table>
+            </div>
+            """
         )
-        return subject
 
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = f"{smtp_cfg['from_name']} <{smtp_cfg['username']}>"
-    msg["To"] = ", ".join(recipients)
-    msg.set_content(text_body)
-    msg.add_alternative(html_body, subtype="html")
-    _send_smtp_message(smtp_cfg, msg, server=None)
-    return subject
+    text_blocks.append(f"Open Admin Panel:\n{admin_panel_url}\n")
+    text_body = "\n".join(text_blocks)
+
+    safe_title = html.escape(ev_title)
+    safe_header = html.escape(header_title)
+    safe_dt = html.escape(approved_at_str)
+    safe_url = html.escape(admin_panel_url, quote=True)
+
+    html_body = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;padding:18px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;">
+    <tr>
+      <td style="padding:16px 20px;background:#15803d;color:#ffffff;">
+        <div style="font-size:12px;letter-spacing:0.6px;text-transform:uppercase;opacity:0.9;">{safe_title}</div>
+        <div style="font-size:18px;font-weight:700;margin-top:4px;">{safe_header}</div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:18px 20px;">
+        <div style="font-size:13px;color:#334155;margin-bottom:6px;">
+          <strong>Approved Date &amp; Time:</strong> {safe_dt}
+        </div>
+        {"".join(team_sections_html)}
+        <div style="margin-top:18px;text-align:center;">
+          <a href="{safe_url}" target="_blank" rel="noopener noreferrer"
+             style="display:inline-block;padding:10px 20px;background:#1e3a8a;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;border-radius:8px;">
+            Open Approved Teams in Admin Panel
+          </a>
+        </div>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+    return subject, text_body, html_body
+
+
+def send_admin_approval_notification_email(
+    recipient_email,
+    settings,
+    approved_teams,
+    approved_at_str,
+    admin_panel_url,
+):
+    """Sends an HTML approval confirmation email to the configured admin recipient addresses."""
+    ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
+    subject, text_body, html_body = build_admin_approval_notification_email(
+        ev_title=ev_title,
+        approved_teams=approved_teams,
+        approved_at_str=approved_at_str,
+        admin_panel_url=admin_panel_url,
+    )
+    return _send_html_notification_email(recipient_email, settings, subject, text_body, html_body)
 
 
 def send_team_certificates_email(
