@@ -1464,27 +1464,22 @@ def generate_certificate_pdf(
         except Exception:
             pass
 
-    # Department Logo placed cleanly inside a white+gold circular medallion at top-right corner
-    dept_cx = inner_right - 56.0
-    dept_cy = header_bottom + header_h / 2.0
-    dept_r = 41.0
-    c.saveState()
-    c.setFillColor(colors.white)
-    c.setStrokeColor(colors.HexColor("#D4A017"))
-    c.setLineWidth(2.0)
-    c.circle(dept_cx, dept_cy, dept_r, fill=1, stroke=1)
-    c.restoreState()
-
-    it_img_reader = _get_cached_cert_image(it_logo_file, max_dim=320, preserve_alpha=True)
+    # Department Logo placed directly at top-right corner (without circular medallion)
+    dept_cx = inner_right - 58.0
+    dept_cy = header_bottom + (header_h - 6.0) / 2.0
+    it_img_reader = _get_cached_cert_image(it_logo_file, max_dim=360, preserve_alpha=True)
     if it_img_reader is not None:
         try:
-            logo_box = 74.0
+            iw, ih = it_img_reader.getSize()
+            scale = min(88.0 / float(iw), 84.0 / float(ih)) if iw > 0 and ih > 0 else 1.0
+            dw = float(iw) * scale
+            dh = float(ih) * scale
             c.drawImage(
                 it_img_reader,
-                dept_cx - logo_box / 2.0,
-                dept_cy - logo_box / 2.0,
-                width=logo_box,
-                height=logo_box,
+                dept_cx - dw / 2.0,
+                dept_cy - dh / 2.0,
+                width=dw,
+                height=dh,
                 preserveAspectRatio=True,
                 mask="auto",
             )
