@@ -206,6 +206,7 @@ DEFAULT_SETTINGS = {
     "admin_notification_email_2": "",
     "feedback_enabled": "false",
     "event_title": "EYIS-2k'27",
+    "event_started": "false",
     "eyis_ended": "false",
     "eyis_ended_at": "",
     "show_results": "false",
