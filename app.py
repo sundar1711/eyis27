@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 import pymysql
@@ -38,6 +38,7 @@ from mailer import (
     _render_email_template,
     _resolve_smtp_config,
     open_smtp_connection,
+    send_admin_verification_request_email,
     send_team_certificates_email,
     test_smtp_connection,
 )
@@ -154,6 +155,54 @@ def _validate_participant_name(name):
     return bool(NAME_REGEX.match(name))
 
 
+def _safe_admin_next_url(raw_next):
+    val = (raw_next or "").strip()
+    if val.startswith("/admin") and not val.startswith("//"):
+        return val
+    return ""
+
+
+def _get_public_base_url():
+    configured = (os.getenv("APP_BASE_URL") or "").strip().rstrip("/")
+    if configured:
+        return configured
+    proto = (request.headers.get("X-Forwarded-Proto") or request.scheme or "http").split(",")[0].strip()
+    host = (request.headers.get("X-Forwarded-Host") or request.host or "").split(",")[0].strip()
+    if host:
+        return f"{proto}://{host}"
+    return request.url_root.rstrip("/")
+
+
+def _send_admin_verification_email_async(
+    settings_snapshot,
+    college_name,
+    department_name,
+    participants,
+    submitted_at_str,
+    admin_verify_url,
+):
+    recipient = (settings_snapshot.get("admin_notification_email") or "").strip()
+    if not recipient or not EMAIL_REGEX.match(recipient):
+        return
+
+    def _worker():
+        try:
+            send_admin_verification_request_email(
+                recipient_email=recipient,
+                settings=settings_snapshot,
+                college_name=college_name,
+                department_name=department_name,
+                participants=participants,
+                submitted_at_str=submitted_at_str,
+                admin_verify_url=admin_verify_url,
+            )
+        except Exception as exc:
+            app.logger.warning("Failed to send admin verification notification email: %s", exc)
+
+    t = threading.Thread(target=_worker, name="AdminVerifyAlertMailThread", daemon=True)
+    t.start()
+
+
 def _is_admin_authenticated():
     return bool(session.get("is_admin") and session.get("admin_secret_ok"))
 
@@ -164,6 +213,9 @@ def admin_required(fn):
         if not _is_admin_authenticated():
             if request.path.startswith("/admin/api"):
                 return jsonify({"success": False, "error": "Admin authentication required."}), 401
+            next_target = _safe_admin_next_url(request.full_path.rstrip("?"))
+            if next_target and next_target != "/admin":
+                return redirect(url_for("admin_login", next=next_target))
             return redirect(url_for("admin_login"))
         return fn(*args, **kwargs)
 
@@ -949,10 +1001,30 @@ def api_register_team():
                         (team_id, ev["id"], pname, idx),
                     )
 
+            cur.execute("SELECT setting_key, setting_value FROM settings")
+            settings_snapshot = {row["setting_key"]: row["setting_value"] for row in cur.fetchall()}
+
         conn.commit()
 
         session["team_id"] = team_id
         session["team_email"] = leader_email
+
+        ist_now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+        submitted_at_str = ist_now.strftime("%d %b %Y, %I:%M %p IST")
+        participants_for_mail = [
+            {"participant_name": pname, "event_name": ev["name"]}
+            for ev, names in selected_entries
+            for pname in names
+        ]
+        admin_verify_url = f"{_get_public_base_url()}/admin?tab=verification&verify_team={team_id}"
+        _send_admin_verification_email_async(
+            settings_snapshot=settings_snapshot,
+            college_name=college["name"],
+            department_name=department["name"],
+            participants=participants_for_mail,
+            submitted_at_str=submitted_at_str,
+            admin_verify_url=admin_verify_url,
+        )
 
         return jsonify(
             {
@@ -1590,11 +1662,14 @@ def api_team_submit_feedback():
 
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
+    next_url = _safe_admin_next_url(request.values.get("next"))
     if _is_admin_authenticated():
-        return redirect(url_for("admin_dashboard"))
+        return redirect(next_url or url_for("admin_dashboard"))
 
     if request.args.get("reset") == "1":
         session.pop("admin_pending_secret", None)
+        if next_url:
+            return redirect(url_for("admin_login", next=next_url))
         return redirect(url_for("admin_login"))
 
     if request.method == "POST":
@@ -1602,15 +1677,15 @@ def admin_login():
         if step == "secret":
             if not session.get("admin_pending_secret"):
                 flash("Please sign in with username and password first.", "error")
-                return redirect(url_for("admin_login"))
+                return redirect(url_for("admin_login", next=next_url) if next_url else url_for("admin_login"))
             secret_code = (request.form.get("secret_code") or "").strip()
             if hmac.compare_digest(secret_code, Config.ADMIN_SECRET_CODE):
                 session.pop("admin_pending_secret", None)
                 session["is_admin"] = True
                 session["admin_secret_ok"] = True
-                return redirect(url_for("admin_dashboard"))
+                return redirect(next_url or url_for("admin_dashboard"))
             flash("Invalid admin secret code.", "error")
-            return render_template("admin_login.html", verify_secret=True)
+            return render_template("admin_login.html", verify_secret=True, next_url=next_url)
 
         username = (request.form.get("username") or "").strip()
         password = request.form.get("password") or ""
@@ -1618,10 +1693,14 @@ def admin_login():
         valid_pass = hmac.compare_digest(password, Config.ADMIN_PASSWORD)
         if valid_user and valid_pass:
             session["admin_pending_secret"] = True
-            return render_template("admin_login.html", verify_secret=True)
+            return render_template("admin_login.html", verify_secret=True, next_url=next_url)
         flash("Invalid admin username or password.", "error")
 
-    return render_template("admin_login.html", verify_secret=bool(session.get("admin_pending_secret")))
+    return render_template(
+        "admin_login.html",
+        verify_secret=bool(session.get("admin_pending_secret")),
+        next_url=next_url,
+    )
 
 
 @app.route("/admin/logout")
@@ -1904,6 +1983,98 @@ def admin_dashboard():
     )
 
 
+def _team_dept_identity_keys(team):
+    keys = set()
+    if team.get("college_id") is not None and team.get("department_id") is not None:
+        keys.add(("id", int(team["college_id"]), int(team["department_id"])))
+    col_norm = (team.get("college_name") or "").strip().lower()
+    dept_norm = (team.get("department_name") or "").strip().lower()
+    if col_norm and dept_norm:
+        keys.add(("name", col_norm, dept_norm))
+    return keys
+
+
+def _approve_team_in_tx(cur, team, mark_receipt_verified, max_lot_state, seen_dept_keys=None):
+    """Approves one team inside an open DB transaction, returning (lot_number, already_approved, conflict_msg)."""
+    team_id = team["id"]
+    if team["verification_status"] == "APPROVED" and team["lot_number"] is not None:
+        return int(team["lot_number"]), True, None
+
+    if seen_dept_keys is not None:
+        for k in _team_dept_identity_keys(team):
+            if k in seen_dept_keys:
+                return None, False, (
+                    f"{team['college_name']} ({team['department_name']}) appears more than once in the selected batch."
+                )
+
+    cur.execute(
+        """
+        SELECT id, lot_number FROM teams
+        WHERE verification_status = 'APPROVED'
+          AND id != %s
+          AND (
+              (%s IS NOT NULL AND %s IS NOT NULL AND college_id = %s AND department_id = %s)
+              OR (LOWER(TRIM(college_name)) = %s AND LOWER(TRIM(department_name)) = %s)
+          )
+        LIMIT 1
+        """,
+        (
+            team_id,
+            team["college_id"],
+            team["department_id"],
+            team["college_id"],
+            team["department_id"],
+            (team["college_name"] or "").strip().lower(),
+            (team["department_name"] or "").strip().lower(),
+        ),
+    )
+    existing_approved = cur.fetchone()
+    if existing_approved:
+        return None, False, (
+            f"{team['college_name']} ({team['department_name']}) is already approved "
+            f"under Lot #{existing_approved['lot_number']}."
+        )
+
+    if max_lot_state[0] is None:
+        cur.execute(
+            "SELECT lot_number FROM teams WHERE lot_number IS NOT NULL ORDER BY lot_number DESC LIMIT 1 FOR UPDATE"
+        )
+        top_row = cur.fetchone()
+        max_lot_state[0] = (
+            int(top_row["lot_number"])
+            if top_row and top_row["lot_number"] is not None
+            else (Config.STARTING_LOT_NUMBER - 1)
+        )
+
+    lot_number = max(Config.STARTING_LOT_NUMBER, max_lot_state[0] + 1)
+    max_lot_state[0] = lot_number
+
+    cur.execute(
+        """
+        UPDATE teams
+        SET lot_number = %s,
+            verification_status = 'APPROVED',
+            verified_at = NOW(),
+            rejection_reason = NULL,
+            receipt_verified = %s,
+            receipt_verified_at = CASE WHEN %s = 1 THEN NOW() ELSE NULL END
+        WHERE id = %s
+        """,
+        (lot_number, mark_receipt_verified, mark_receipt_verified, team_id),
+    )
+    _rename_team_ppt_by_lot(
+        cur,
+        team_id,
+        lot_number,
+        team["college_name"],
+        team.get("ppt_path"),
+        team.get("ppt_original_name"),
+    )
+    if seen_dept_keys is not None:
+        seen_dept_keys.update(_team_dept_identity_keys(team))
+    return lot_number, False, None
+
+
 @app.route("/admin/api/teams/<int:team_id>/verify", methods=["POST"])
 @admin_required
 def admin_verify_team(team_id):
@@ -1920,87 +2091,114 @@ def admin_verify_team(team_id):
                 conn.rollback()
                 return jsonify({"success": False, "error": "Team not found."}), 404
 
-            if team["verification_status"] == "APPROVED" and team["lot_number"] is not None:
+            lot_number, already_approved, conflict_msg = _approve_team_in_tx(
+                cur, team, mark_receipt_verified, max_lot_state=[None]
+            )
+            if conflict_msg:
+                conn.rollback()
+                return jsonify({"success": False, "error": conflict_msg}), 409
+            if already_approved:
                 conn.commit()
                 return jsonify(
                     {
                         "success": True,
-                        "lot_number": team["lot_number"],
+                        "lot_number": lot_number,
                         "receipt_verified": bool(team.get("receipt_verified")),
                     }
                 )
-
-            cur.execute(
-                """
-                SELECT id, lot_number FROM teams
-                WHERE verification_status = 'APPROVED'
-                  AND id != %s
-                  AND (
-                      (%s IS NOT NULL AND %s IS NOT NULL AND college_id = %s AND department_id = %s)
-                      OR (LOWER(TRIM(college_name)) = %s AND LOWER(TRIM(department_name)) = %s)
-                  )
-                LIMIT 1
-                """,
-                (
-                    team_id,
-                    team["college_id"],
-                    team["department_id"],
-                    team["college_id"],
-                    team["department_id"],
-                    (team["college_name"] or "").strip().lower(),
-                    (team["department_name"] or "").strip().lower(),
-                ),
-            )
-            existing_approved = cur.fetchone()
-            if existing_approved:
-                conn.rollback()
-                return jsonify(
-                    {
-                        "success": False,
-                        "error": (
-                            f"{team['college_name']} ({team['department_name']}) is already approved "
-                            f"under Lot #{existing_approved['lot_number']}."
-                        ),
-                    }
-                ), 409
-
-            cur.execute(
-                "SELECT lot_number FROM teams WHERE lot_number IS NOT NULL ORDER BY lot_number DESC LIMIT 1 FOR UPDATE"
-            )
-            top_row = cur.fetchone()
-            max_lot = (
-                int(top_row["lot_number"])
-                if top_row and top_row["lot_number"] is not None
-                else (Config.STARTING_LOT_NUMBER - 1)
-            )
-            lot_number = max(Config.STARTING_LOT_NUMBER, max_lot + 1)
-
-            cur.execute(
-                """
-                UPDATE teams
-                SET lot_number = %s,
-                    verification_status = 'APPROVED',
-                    verified_at = NOW(),
-                    rejection_reason = NULL,
-                    receipt_verified = %s,
-                    receipt_verified_at = CASE WHEN %s = 1 THEN NOW() ELSE NULL END
-                WHERE id = %s
-                """,
-                (lot_number, mark_receipt_verified, mark_receipt_verified, team_id),
-            )
-            _rename_team_ppt_by_lot(
-                cur,
-                team_id,
-                lot_number,
-                team["college_name"],
-                team.get("ppt_path"),
-                team.get("ppt_original_name"),
-            )
         conn.commit()
         return jsonify(
             {
                 "success": True,
                 "lot_number": lot_number,
+                "receipt_verified": bool(mark_receipt_verified),
+            }
+        )
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/teams/verify-bulk", methods=["POST"])
+@admin_required
+def admin_verify_teams_bulk():
+    """Approves multiple selected teams atomically and assigns sequential Lot Numbers."""
+    data = request.get_json(silent=True) or {}
+    raw_ids = data.get("team_ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        return jsonify({"success": False, "error": "Please select at least one team to approve."}), 400
+
+    team_ids = []
+    seen_ids = set()
+    for val in raw_ids:
+        if isinstance(val, bool):
+            continue
+        try:
+            tid = int(val)
+        except (TypeError, ValueError):
+            continue
+        if tid > 0 and tid not in seen_ids:
+            seen_ids.add(tid)
+            team_ids.append(tid)
+
+    if not team_ids:
+        return jsonify({"success": False, "error": "No valid team IDs provided."}), 400
+
+    mark_receipt_verified = 1 if bool(data.get("receipt_verified")) else 0
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            placeholders = ", ".join(["%s"] * len(team_ids))
+            cur.execute(
+                f"SELECT * FROM teams WHERE id IN ({placeholders}) ORDER BY created_at ASC, id ASC FOR UPDATE",
+                tuple(team_ids),
+            )
+            selected_teams = cur.fetchall()
+            if len(selected_teams) != len(team_ids):
+                found_ids = {int(t["id"]) for t in selected_teams}
+                missing = [str(tid) for tid in team_ids if tid not in found_ids]
+                conn.rollback()
+                return jsonify(
+                    {
+                        "success": False,
+                        "error": f"Some selected teams were not found (IDs: {', '.join(missing)}). Please refresh and try again.",
+                    }
+                ), 404
+
+            max_lot_state = [None]
+            seen_dept_keys = set()
+            approved_list = []
+
+            for team in selected_teams:
+                lot_number, already_approved, conflict_msg = _approve_team_in_tx(
+                    cur,
+                    team,
+                    mark_receipt_verified,
+                    max_lot_state=max_lot_state,
+                    seen_dept_keys=seen_dept_keys,
+                )
+                if conflict_msg:
+                    conn.rollback()
+                    return jsonify({"success": False, "error": f"Bulk approval stopped: {conflict_msg}"}), 409
+                approved_list.append(
+                    {
+                        "team_id": team["id"],
+                        "college_name": team["college_name"],
+                        "department_name": team["department_name"],
+                        "lot_number": lot_number,
+                        "already_approved": already_approved,
+                    }
+                )
+
+        conn.commit()
+        return jsonify(
+            {
+                "success": True,
+                "approved_count": len(approved_list),
+                "approved_teams": approved_list,
                 "receipt_verified": bool(mark_receipt_verified),
             }
         )
@@ -2737,6 +2935,7 @@ def admin_update_settings():
         "smtp_security",
         "mail_custom_subject",
         "mail_custom_body",
+        "admin_notification_email",
         "feedback_enabled",
         "overall_winner_team_id",
         "overall_runner_team_id",
@@ -2759,6 +2958,11 @@ def admin_update_settings():
         if len(r_date) > 40:
             return jsonify({"success": False, "error": "Receipt date must be 40 characters or fewer."}), 400
         data["receipt_date"] = r_date
+    if "admin_notification_email" in data:
+        notif_email = str(data.get("admin_notification_email") or "").strip().lower()
+        if notif_email and not EMAIL_REGEX.match(notif_email):
+            return jsonify({"success": False, "error": "Please enter a valid Admin Notification Email address."}), 400
+        data["admin_notification_email"] = notif_email
 
     conn = get_connection(autocommit=False)
     try:
@@ -4266,6 +4470,54 @@ def admin_test_smtp():
             f"SMTP connection & login succeeded ({cfg['host']}:{cfg['port']} via {cfg['security'].upper()})."
         )
         return jsonify({"success": True, "message": msg})
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+
+
+@app.route("/admin/api/test-admin-notification", methods=["POST"])
+@admin_required
+def admin_test_notification_email():
+    data = request.get_json(silent=True) or {}
+    override_email = (data.get("admin_notification_email") or "").strip().lower()
+
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+    finally:
+        conn.close()
+
+    target_email = override_email or (settings.get("admin_notification_email") or "").strip()
+    if not target_email or not EMAIL_REGEX.match(target_email):
+        return jsonify(
+            {
+                "success": False,
+                "error": "Please enter and save a valid Admin Notification Email address first.",
+            }
+        ), 400
+
+    ist_now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    submitted_at_str = ist_now.strftime("%d %b %Y, %I:%M %p IST")
+    admin_verify_url = f"{_get_public_base_url()}/admin?tab=verification"
+    sample_participants = [
+        {"participant_name": "Sample Participant 1", "event_name": "Software Contest"},
+        {"participant_name": "Sample Participant 2", "event_name": "Quiz"},
+    ]
+    try:
+        send_admin_verification_request_email(
+            recipient_email=target_email,
+            settings=settings,
+            college_name="Sample College (Test Alert)",
+            department_name="B.Sc. Information Technology",
+            participants=sample_participants,
+            submitted_at_str=submitted_at_str,
+            admin_verify_url=admin_verify_url,
+        )
+        return jsonify(
+            {
+                "success": True,
+                "message": f"Test verification alert email sent to {target_email}.",
+            }
+        )
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
 

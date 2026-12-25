@@ -37,6 +37,38 @@
     }
   } catch (_) {}
 
+  // Deep-link handling for email verification links (e.g. /admin?tab=verification&verify_team=123)
+  (function handleAdminDeepLinkParams() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = (params.get("tab") || "").trim();
+      const verifyTeamId = (params.get("verify_team") || "").trim();
+      if (tabParam) {
+        const targetTab = tabParam.startsWith("tab-") ? tabParam : `tab-${tabParam}`;
+        activateAdminTab(targetTab);
+      }
+      if (verifyTeamId) {
+        activateAdminTab("tab-verification");
+        setTimeout(() => {
+          const row = document.getElementById(`pendingTeamRow_${verifyTeamId}`);
+          const verifyBtn = row
+            ? row.querySelector('button[onclick*="verifyPendingTeam"]')
+            : null;
+          if (row) {
+            row.scrollIntoView({ behavior: "smooth", block: "center" });
+            row.style.outline = "2px solid #22c55e";
+            row.style.backgroundColor = "rgba(34, 197, 94, 0.10)";
+          }
+          if (verifyBtn) {
+            verifyPendingTeam(verifyBtn);
+          } else {
+            showAdminToast("This team is no longer in the Pending Verification queue (already approved, rejected, or deleted).", false);
+          }
+        }, 120);
+      }
+    } catch (_) {}
+  })();
+
   // Approved Teams view switcher + Event & Search filtering
   window.switchApprovedTeamsView = function (view, btn) {
     document.querySelectorAll(".approved-view-btn").forEach((b) => {
@@ -319,6 +351,293 @@
       window.location.reload();
     } catch (err) {
       errBox.textContent = "Network error while verifying team. Please try again.";
+      errBox.style.display = "block";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  };
+
+  // Admin Verification Alert Email (Edit & Test)
+  window.saveAdminNotificationEmail = async function (btn) {
+    const inp = document.getElementById("adminNotificationEmailInput");
+    const badge = document.getElementById("adminNotifEmailStatusBadge");
+    if (!inp) return;
+    const email = inp.value.trim().toLowerCase();
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Saving...";
+    }
+    try {
+      const resp = await fetch("/admin/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ admin_notification_email: email }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || "Failed to save admin notification email.", true);
+        return;
+      }
+      inp.value = email;
+      if (badge) {
+        badge.textContent = email ? "Alerts Active" : "Not Set";
+        badge.className = "event-badge " + (email ? "badge-success" : "badge-warning");
+      }
+      showAdminToast(
+        email
+          ? `Admin verification alert email saved (${email}).`
+          : "Admin verification alert email cleared (alerts disabled).",
+        false
+      );
+    } catch (_) {
+      showAdminToast("Network error while saving admin notification email.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  };
+
+  window.testAdminNotificationEmail = async function (btn) {
+    const inp = document.getElementById("adminNotificationEmailInput");
+    const email = inp ? inp.value.trim().toLowerCase() : "";
+    if (!email) {
+      showAdminToast("Please enter an Admin Notification Email address first.", true);
+      return;
+    }
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Sending...";
+    }
+    try {
+      const saveResp = await fetch("/admin/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ admin_notification_email: email }),
+      });
+      const saveData = await saveResp.json();
+      if (!saveResp.ok || !saveData.success) {
+        showAdminToast(saveData.error || "Invalid notification email address.", true);
+        return;
+      }
+      const badge = document.getElementById("adminNotifEmailStatusBadge");
+      if (badge) {
+        badge.textContent = "Alerts Active";
+        badge.className = "event-badge badge-success";
+      }
+
+      const resp = await fetch("/admin/api/test-admin-notification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ admin_notification_email: email }),
+      });
+      const data = await resp.json();
+      showAdminToast(
+        data.success ? (data.message || "Test verification alert sent.") : (data.error || "Failed to send test alert."),
+        !data.success
+      );
+    } catch (_) {
+      showAdminToast("Network error while sending test verification alert.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  };
+
+  // Multi-Team Checkbox Selection & Bulk Double Verification Approval
+  let bulkPendingApproveItems = [];
+
+  function getSelectedPendingTeamCheckboxes() {
+    return Array.from(document.querySelectorAll(".pending-team-checkbox:checked"));
+  }
+
+  function updateBulkPendingSelectionUI() {
+    const allChecks = Array.from(document.querySelectorAll(".pending-team-checkbox"));
+    const selectedChecks = getSelectedPendingTeamCheckboxes();
+    const count = selectedChecks.length;
+
+    const countBadge = document.getElementById("bulkSelectedCountBadge");
+    const approveBtn = document.getElementById("bulkApproveSelectedBtn");
+    const clearBtn = document.getElementById("clearPendingSelectionBtn");
+    const masterChk = document.getElementById("selectAllPendingTeams");
+
+    if (countBadge) {
+      countBadge.textContent = `${count} team(s) selected`;
+      countBadge.className = "event-badge " + (count > 0 ? "badge-success" : "badge-warning");
+    }
+    if (approveBtn) {
+      approveBtn.disabled = count === 0;
+      approveBtn.textContent = `Approve Selected Teams (${count})`;
+    }
+    if (clearBtn) {
+      clearBtn.disabled = count === 0;
+    }
+    if (masterChk) {
+      masterChk.checked = allChecks.length > 0 && count === allChecks.length;
+      masterChk.indeterminate = count > 0 && count < allChecks.length;
+    }
+  }
+
+  window.toggleAllPendingTeams = function (masterChk) {
+    const checked = !!(masterChk && masterChk.checked);
+    document.querySelectorAll(".pending-team-checkbox").forEach((chk) => {
+      chk.checked = checked;
+    });
+    updateBulkPendingSelectionUI();
+  };
+
+  window.onPendingTeamCheckboxChange = function () {
+    updateBulkPendingSelectionUI();
+  };
+
+  window.clearPendingTeamSelection = function () {
+    document.querySelectorAll(".pending-team-checkbox").forEach((chk) => {
+      chk.checked = false;
+    });
+    const masterChk = document.getElementById("selectAllPendingTeams");
+    if (masterChk) {
+      masterChk.checked = false;
+      masterChk.indeterminate = false;
+    }
+    updateBulkPendingSelectionUI();
+  };
+
+  window.openBulkApproveModal = function () {
+    const selectedChecks = getSelectedPendingTeamCheckboxes();
+    if (!selectedChecks.length) {
+      showAdminToast("Please select at least one pending team using the checkboxes.", true);
+      return;
+    }
+
+    bulkPendingApproveItems = selectedChecks.map((chk) => ({
+      teamId: chk.dataset.teamId || chk.value,
+      collegeName: chk.dataset.college || "",
+      deptName: chk.dataset.dept || "",
+      email: chk.dataset.email || "",
+      totalAmount: Number(chk.dataset.amount || 0),
+      pax: Number(chk.dataset.pax || 0),
+      receiptUrl: chk.dataset.receiptUrl || `/admin/files/receipt/${encodeURIComponent(chk.value)}`,
+    }));
+
+    const totalPax = bulkPendingApproveItems.reduce((acc, item) => acc + item.pax, 0);
+    const totalAmt = bulkPendingApproveItems.reduce((acc, item) => acc + item.totalAmount, 0);
+
+    document.getElementById("bulkApproveStep1Title").textContent =
+      `Verification 1 of 2: Review ${bulkPendingApproveItems.length} Selected Team(s) & Payment SS`;
+    document.getElementById("bulkApproveSummaryBanner").innerHTML =
+      `<strong>Selected Teams:</strong> ${bulkPendingApproveItems.length} &nbsp;·&nbsp; ` +
+      `<strong>Total Participants:</strong> ${totalPax} &nbsp;·&nbsp; ` +
+      `<strong>Total Fee:</strong> ₹${totalAmt}`;
+
+    const rowsHtml = bulkPendingApproveItems
+      .map(
+        (item, idx) => `
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(59,130,246,0.16);">
+            <div style="min-width:220px;flex:1;">
+              <div><strong>${idx + 1}. ${escapeHtmlText(item.collegeName)}</strong></div>
+              <div style="font-size:0.82rem;" class="text-accent">${escapeHtmlText(item.deptName)}</div>
+              <div style="font-size:0.8rem;color:var(--text-secondary);">
+                ${escapeHtmlText(item.email)} · ₹${escapeHtmlText(item.totalAmount)} (${escapeHtmlText(item.pax)} pax)
+              </div>
+            </div>
+            <a href="${escapeHtmlText(item.receiptUrl)}" target="_blank" class="btn btn-primary btn-sm" style="padding:4px 10px;font-size:0.78rem;">
+              View Payment SS
+            </a>
+          </div>
+        `
+      )
+      .join("");
+
+    document.getElementById("bulkApproveTeamsListBox").innerHTML = rowsHtml;
+    document.getElementById("bulkApproveCheckReceiptLabel").textContent =
+      `I have reviewed the uploaded payment screenshots (Payment SS), participant details, and fee amounts for all ${bulkPendingApproveItems.length} selected team(s).`;
+    document.getElementById("bulkApproveCheckReceipt").checked = false;
+    document.getElementById("bulkApproveStep1ErrorBox").style.display = "none";
+    document.getElementById("bulkApproveStep1Modal").classList.add("open");
+  };
+
+  window.proceedToBulkApproveStep2 = function () {
+    const errBox = document.getElementById("bulkApproveStep1ErrorBox");
+    const checked = document.getElementById("bulkApproveCheckReceipt").checked;
+    if (!checked) {
+      errBox.textContent = "Please confirm that you have reviewed the uploaded payment screenshots (Payment SS) and participant details for all selected teams before continuing.";
+      errBox.style.display = "block";
+      return;
+    }
+    if (!bulkPendingApproveItems.length) {
+      closeModal("bulkApproveStep1Modal");
+      return;
+    }
+
+    errBox.style.display = "none";
+    closeModal("bulkApproveStep1Modal");
+
+    const summaryHtml = bulkPendingApproveItems
+      .map(
+        (item, idx) => `
+          <div style="padding:4px 0;border-bottom:1px dashed rgba(59,130,246,0.16);">
+            <strong>${idx + 1}. ${escapeHtmlText(item.collegeName)}</strong> (${escapeHtmlText(item.deptName)}) — ₹${escapeHtmlText(item.totalAmount)}
+          </div>
+        `
+      )
+      .join("");
+    document.getElementById("bulkApproveStep2Summary").innerHTML = summaryHtml;
+    document.getElementById("bulkApproveMarkReceiptVerified").checked = false;
+    document.getElementById("bulkApproveStep2ErrorBox").style.display = "none";
+    document.getElementById("executeBulkApproveBtn").textContent =
+      `Confirm Approve ${bulkPendingApproveItems.length} Team(s) & Assign Lots`;
+    document.getElementById("bulkApproveStep2Modal").classList.add("open");
+  };
+
+  window.executeBulkApproveTeams = async function () {
+    if (!bulkPendingApproveItems.length) return;
+    const teamIds = bulkPendingApproveItems.map((item) => Number(item.teamId));
+    const markReceiptVerified = document.getElementById("bulkApproveMarkReceiptVerified").checked;
+    const errBox = document.getElementById("bulkApproveStep2ErrorBox");
+    const btn = document.getElementById("executeBulkApproveBtn");
+
+    errBox.style.display = "none";
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Approving...";
+
+    try {
+      const resp = await fetch("/admin/api/teams/verify-bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          team_ids: teamIds,
+          receipt_verified: markReceiptVerified,
+        }),
+      });
+      let data = {};
+      try {
+        data = await resp.json();
+      } catch (_) {
+        data = { success: false, error: `Server returned status ${resp.status}. Please refresh and try again.` };
+      }
+      if (!resp.ok || !data.success) {
+        errBox.textContent = data.error || "Bulk verification failed.";
+        errBox.style.display = "block";
+        return;
+      }
+
+      closeModal("bulkApproveStep2Modal");
+      const lotSummary = (data.approved_teams || [])
+        .map((t) => `Lot #${t.lot_number}: ${t.college_name} (${t.department_name})`)
+        .join("\n");
+      alert(
+        `Verified & Approved ${data.approved_count || teamIds.length} team(s)!\n\n${lotSummary}`
+      );
+      window.location.reload();
+    } catch (_) {
+      errBox.textContent = "Network error while approving selected teams. Please try again.";
       errBox.style.display = "block";
     } finally {
       btn.disabled = false;

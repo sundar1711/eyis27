@@ -1,4 +1,5 @@
 import base64
+import html
 import json
 import mimetypes
 import os
@@ -556,21 +557,25 @@ def build_team_certificates_message(
     return msg, subject
 
 
-def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, attachments):
+def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, attachments=None, html_body=None):
+    attachments = attachments or []
     if transport == "brevo":
         payload = {
             "sender": {"name": smtp_cfg["from_name"], "email": smtp_cfg["username"]},
             "to": [{"email": recipient}],
             "subject": subject,
             "textContent": body,
-            "attachment": [
+        }
+        if html_body:
+            payload["htmlContent"] = html_body
+        if attachments:
+            payload["attachment"] = [
                 {
                     "name": att["filename"],
                     "content": base64.b64encode(att["data"]).decode("ascii"),
                 }
                 for att in attachments
-            ],
-        }
+            ]
         _https_json_request(
             "https://api.brevo.com/v3/smtp/email",
             method="POST",
@@ -587,14 +592,17 @@ def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, att
             "to": [recipient],
             "subject": subject,
             "text": body,
-            "attachments": [
+        }
+        if html_body:
+            payload["html"] = html_body
+        if attachments:
+            payload["attachments"] = [
                 {
                     "filename": att["filename"],
                     "content": base64.b64encode(att["data"]).decode("ascii"),
                 }
                 for att in attachments
-            ],
-        }
+            ]
         _https_json_request(
             "https://api.resend.com/emails",
             method="POST",
@@ -612,6 +620,7 @@ def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, att
             "from_name": smtp_cfg["from_name"],
             "subject": subject,
             "body": body,
+            "html_body": html_body or "",
             "attachments": [
                 {
                     "filename": att["filename"],
@@ -630,6 +639,187 @@ def _send_via_https_transport(transport, smtp_cfg, recipient, subject, body, att
             except json.JSONDecodeError:
                 pass
         return
+
+
+def _send_smtp_message(smtp_cfg, msg, server=None):
+    """Sends an EmailMessage over SMTP with reconnect-once handling; returns active_server if caller supplied one."""
+    own_server = server is None
+    active_server = server if server is not None else open_smtp_connection(smtp_cfg)
+    try:
+        try:
+            active_server.send_message(msg)
+        except (smtplib.SMTPServerDisconnected, OSError):
+            try:
+                active_server.close()
+            except Exception:
+                pass
+            active_server = open_smtp_connection(smtp_cfg)
+            active_server.send_message(msg)
+    finally:
+        if own_server:
+            try:
+                active_server.quit()
+            except Exception:
+                pass
+    return active_server
+
+
+def build_admin_verification_request_email(
+    ev_title,
+    college_name,
+    department_name,
+    participants,
+    submitted_at_str,
+    admin_verify_url,
+):
+    """Builds subject, plain-text fallback, and concise HTML body for an admin verification alert."""
+    subject = f"Verification Request: {college_name} ({department_name}) — {ev_title}"
+
+    participant_lines = []
+    participant_rows_html = []
+    for idx, p in enumerate(participants or [], start=1):
+        p_name = str(p.get("participant_name") or "").strip()
+        e_name = str(p.get("event_name") or "").strip()
+        label = f"{p_name} ({e_name})" if e_name else p_name
+        participant_lines.append(f"  {idx}. {label}")
+        participant_rows_html.append(
+            "<tr>"
+            f"<td style=\"padding:7px 10px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:13px;\">{idx}</td>"
+            f"<td style=\"padding:7px 10px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:13px;font-weight:600;\">{html.escape(p_name)}</td>"
+            f"<td style=\"padding:7px 10px;border-bottom:1px solid #e2e8f0;color:#334155;font-size:13px;\">{html.escape(e_name or '—')}</td>"
+            "</tr>"
+        )
+
+    if not participant_rows_html:
+        participant_lines.append("  (No participants listed)")
+        participant_rows_html.append(
+            "<tr><td colspan=\"3\" style=\"padding:8px 10px;color:#64748b;font-size:13px;\">No participants listed</td></tr>"
+        )
+
+    text_body = (
+        f"New Team Verification Request — {ev_title}\n\n"
+        f"College: {college_name}\n"
+        f"Department: {department_name}\n"
+        f"Date & Time: {submitted_at_str}\n\n"
+        "Participants:\n"
+        + "\n".join(participant_lines)
+        + "\n\n"
+        f"Approve / Open Verification Desk:\n{admin_verify_url}\n"
+    )
+
+    safe_title = html.escape(ev_title)
+    safe_college = html.escape(college_name)
+    safe_dept = html.escape(department_name)
+    safe_dt = html.escape(submitted_at_str)
+    safe_url = html.escape(admin_verify_url, quote=True)
+    rows_html = "".join(participant_rows_html)
+
+    html_body = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;padding:18px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;">
+    <tr>
+      <td style="padding:16px 20px;background:#1e3a8a;color:#ffffff;">
+        <div style="font-size:12px;letter-spacing:0.6px;text-transform:uppercase;opacity:0.9;">{safe_title}</div>
+        <div style="font-size:18px;font-weight:700;margin-top:4px;">Team Verification Request</div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:18px 20px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-bottom:14px;">
+          <tr>
+            <td style="padding:6px 0;width:130px;color:#475569;font-size:13px;font-weight:700;vertical-align:top;">College</td>
+            <td style="padding:6px 0;color:#0f172a;font-size:14px;font-weight:600;">{safe_college}</td>
+          </tr>
+          <tr>
+            <td style="padding:6px 0;width:130px;color:#475569;font-size:13px;font-weight:700;vertical-align:top;">Department</td>
+            <td style="padding:6px 0;color:#0f172a;font-size:14px;">{safe_dept}</td>
+          </tr>
+          <tr>
+            <td style="padding:6px 0;width:130px;color:#475569;font-size:13px;font-weight:700;vertical-align:top;">Date &amp; Time</td>
+            <td style="padding:6px 0;color:#0f172a;font-size:13px;">{safe_dt}</td>
+          </tr>
+        </table>
+
+        <div style="font-size:13px;font-weight:700;color:#334155;margin:12px 0 6px;">Participants</div>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e2e8f0;border-collapse:collapse;border-radius:6px;">
+          <thead>
+            <tr style="background:#f8fafc;">
+              <th align="left" style="padding:7px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;width:36px;">#</th>
+              <th align="left" style="padding:7px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;">Participant Name</th>
+              <th align="left" style="padding:7px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;">Event</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows_html}
+          </tbody>
+        </table>
+
+        <div style="margin-top:20px;text-align:center;">
+          <a href="{safe_url}" target="_blank" rel="noopener noreferrer"
+             style="display:inline-block;padding:11px 22px;background:#16a34a;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;border-radius:8px;">
+            Approve in Admin Panel
+          </a>
+        </div>
+        <div style="margin-top:10px;text-align:center;font-size:11px;color:#64748b;word-break:break-all;">
+          Direct link: <a href="{safe_url}" style="color:#1d4ed8;">{safe_url}</a>
+        </div>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+    return subject, text_body, html_body
+
+
+def send_admin_verification_request_email(
+    recipient_email,
+    settings,
+    college_name,
+    department_name,
+    participants,
+    submitted_at_str,
+    admin_verify_url,
+):
+    """Sends an HTML verification-request alert email to the configured admin recipient address."""
+    recipient = (recipient_email or "").strip()
+    if not recipient:
+        raise RuntimeError("Admin notification email address is not configured.")
+
+    ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
+    smtp_cfg = _resolve_smtp_config(settings)
+    transport = smtp_cfg["transport"]
+
+    subject, text_body, html_body = build_admin_verification_request_email(
+        ev_title=ev_title,
+        college_name=college_name,
+        department_name=department_name,
+        participants=participants,
+        submitted_at_str=submitted_at_str,
+        admin_verify_url=admin_verify_url,
+    )
+
+    if transport in ("brevo", "resend", "webhook"):
+        _send_via_https_transport(
+            transport,
+            smtp_cfg,
+            recipient,
+            subject,
+            text_body,
+            attachments=[],
+            html_body=html_body,
+        )
+        return subject
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f"{smtp_cfg['from_name']} <{smtp_cfg['username']}>"
+    msg["To"] = recipient
+    msg.set_content(text_body)
+    msg.add_alternative(html_body, subtype="html")
+    _send_smtp_message(smtp_cfg, msg, server=None)
+    return subject
 
 
 def send_team_certificates_email(
@@ -695,22 +885,5 @@ def send_team_certificates_email(
     )
 
     own_server = server is None
-    active_server = server if server is not None else open_smtp_connection(smtp_cfg)
-    try:
-        try:
-            active_server.send_message(msg)
-        except (smtplib.SMTPServerDisconnected, OSError):
-            try:
-                active_server.close()
-            except Exception:
-                pass
-            active_server = open_smtp_connection(smtp_cfg)
-            active_server.send_message(msg)
-    finally:
-        if own_server:
-            try:
-                active_server.quit()
-            except Exception:
-                pass
-
+    active_server = _send_smtp_message(smtp_cfg, msg, server=server)
     return (subject, active_server) if not own_server else subject

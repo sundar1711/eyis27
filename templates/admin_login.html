@@ -12,6 +12,7 @@
     </p>
     <form method="POST" action="{{ url_for('admin_login') }}">
       <input type="hidden" name="step" value="secret" />
+      <input type="hidden" name="next" value="{{ next_url or '' }}" />
       <div class="form-group">
         <label class="form-label" for="secret_code">Admin Secret Code</label>
         <div style="position: relative; display: flex; align-items: center;">
@@ -37,7 +38,7 @@
         </div>
       </div>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 18px;">
-        <a href="{{ url_for('admin_login', reset=1) }}" class="btn btn-secondary btn-sm">&larr; Back</a>
+        <a href="{{ url_for('admin_login', reset=1, next=next_url) if next_url else url_for('admin_login', reset=1) }}" class="btn btn-secondary btn-sm">&larr; Back</a>
         <button type="submit" class="btn btn-primary">Verify &amp; Sign In</button>
       </div>
     </form>
@@ -47,6 +48,7 @@
     </p>
     <form method="POST" action="{{ url_for('admin_login') }}">
       <input type="hidden" name="step" value="credentials" />
+      <input type="hidden" name="next" value="{{ next_url or '' }}" />
       <div class="form-group">
         <label class="form-label" for="username">Username</label>
         <input type="text" id="username" name="username" class="form-control" required autofocus />

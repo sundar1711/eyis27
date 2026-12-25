@@ -202,6 +202,7 @@ DEFAULT_SETTINGS = {
     "smtp_use_tls": "true",
     "mail_custom_subject": "",
     "mail_custom_body": "",
+    "admin_notification_email": "",
     "feedback_enabled": "false",
     "event_title": "EYIS-2k'27",
     "eyis_ended": "false",

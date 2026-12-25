@@ -108,12 +108,45 @@
       </div>
     </div>
 
+    <div class="card" style="margin-bottom: 20px; border-color: rgba(59, 130, 246, 0.35);">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px;">
+        <div>
+          <h3 class="card-title" style="margin: 0;">Admin Verification Alert Email (Receiving Address)</h3>
+          <p style="margin: 4px 0 0; font-size: 0.85rem; color: var(--text-secondary);">
+            Receive an HTML email whenever a new team requests verification (with College/Department, Participant Names, Date &amp; Time, and a direct Approve link). Uses your Mail Configuration in <strong>Certificates, Receipts &amp; Mail</strong>.
+          </p>
+        </div>
+        <span
+          id="adminNotifEmailStatusBadge"
+          class="event-badge {{ 'badge-success' if settings.get('admin_notification_email', '').strip() else 'badge-warning' }}"
+        >
+          {{ 'Alerts Active' if settings.get('admin_notification_email', '').strip() else 'Not Set' }}
+        </span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+        <input
+          type="email"
+          id="adminNotificationEmailInput"
+          class="form-control"
+          style="flex: 1 1 320px;"
+          value="{{ settings.get('admin_notification_email', '') }}"
+          placeholder="admin-verification@example.com (leave empty to disable)"
+        />
+        <button type="button" class="btn btn-primary btn-sm" id="saveAdminNotifEmailBtn" onclick="saveAdminNotificationEmail(this)">
+          Save Notification Email
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" id="testAdminNotifEmailBtn" onclick="testAdminNotificationEmail(this)">
+          Send Test Alert
+        </button>
+      </div>
+    </div>
+
     <div class="card" style="margin-bottom: 20px;">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px;">
         <div>
           <h3 class="card-title" style="margin: 0;">Verification Desk — Pending Team Approvals</h3>
           <p style="margin: 4px 0 0; font-size: 0.86rem; color: var(--text-secondary);">
-            Verify participant details and payment receipt before approving. Only after clicking <strong>Verify &amp; Assign Lot</strong> will the Lot Number be assigned and the team added to events.
+            Verify participant details and payment receipt before approving. Select one or multiple teams with checkboxes for bulk approval, or approve individually.
           </p>
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
@@ -131,10 +164,37 @@
         </div>
       </div>
 
+      {% if pending_teams %}
+      <div id="bulkPendingToolbar" class="sub-panel-box" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; margin-bottom: 14px;">
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <span id="bulkSelectedCountBadge" class="event-badge badge-warning">0 team(s) selected</span>
+          <span style="font-size: 0.82rem; color: var(--text-secondary);">Check pending teams below to verify &amp; assign sequential Lot Numbers together (2-step verification).</span>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" id="clearPendingSelectionBtn" onclick="clearPendingTeamSelection()" disabled>
+            Clear Selection
+          </button>
+          <button type="button" class="btn btn-success btn-sm" id="bulkApproveSelectedBtn" onclick="openBulkApproveModal()" disabled>
+            Approve Selected Teams (0)
+          </button>
+        </div>
+      </div>
+      {% endif %}
+
       <div class="table-responsive">
         <table class="data-table">
           <thead>
             <tr>
+              <th style="width: 42px; text-align: center;">
+                <input
+                  type="checkbox"
+                  id="selectAllPendingTeams"
+                  title="Select all pending teams"
+                  onchange="toggleAllPendingTeams(this)"
+                  style="width: 16px; height: 16px; cursor: pointer;"
+                  {% if not pending_teams %}disabled{% endif %}
+                />
+              </th>
               <th>Submitted</th>
               <th>College &amp; Department</th>
               <th>Team Leader Email</th>
@@ -146,7 +206,23 @@
           <tbody>
             {% for t in pending_teams %}
             {% set tregs = regs_by_team.get(t.id, []) %}
-            <tr>
+            <tr id="pendingTeamRow_{{ t.id }}" data-pending-team-id="{{ t.id }}">
+              <td style="text-align: center; vertical-align: middle;">
+                <input
+                  type="checkbox"
+                  class="pending-team-checkbox"
+                  value="{{ t.id }}"
+                  data-team-id="{{ t.id }}"
+                  data-college="{{ t.college_name }}"
+                  data-dept="{{ t.department_name }}"
+                  data-email="{{ t.leader_email }}"
+                  data-amount="{{ t.total_amount }}"
+                  data-pax="{{ t.unique_participant_count }}"
+                  data-receipt-url="{{ url_for('admin_download_receipt', team_id=t.id) }}"
+                  onchange="onPendingTeamCheckboxChange()"
+                  style="width: 16px; height: 16px; cursor: pointer;"
+                />
+              </td>
               <td style="font-size: 0.82rem; color: var(--text-secondary);">{{ t.created_at }}</td>
               <td>
                 <strong data-team-college="{{ t.id }}">{{ t.college_name }}</strong><br />
@@ -230,7 +306,7 @@
             </tr>
             {% else %}
             <tr>
-              <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 26px;">
+              <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 26px;">
                 No teams are currently waiting for verification.
               </td>
             </tr>
@@ -1675,7 +1751,7 @@ function doPost(e) {
   var blobs = (d.attachments || []).map(function(a) {
     return Utilities.newBlob(Utilities.base64Decode(a.content_base64), a.content_type || "application/pdf", a.filename);
   });
-  GmailApp.sendEmail(d.to, d.subject, d.body, { name: d.from_name, attachments: blobs });
+  GmailApp.sendEmail(d.to, d.subject, d.body, { name: d.from_name, htmlBody: d.html_body || undefined, attachments: blobs });
   return ContentService.createTextOutput(JSON.stringify({success:true}));
 }</pre>
         </details>
@@ -2671,6 +2747,55 @@ function doPost(e) {
       <button type="button" class="btn btn-secondary" onclick="closeModal('approveTeamStep2Modal')">Cancel</button>
       <button type="button" class="btn btn-success" id="executeApproveTeamBtn" onclick="executeApproveTeam()">
         Confirm Approve &amp; Assign Lot
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Bulk Approve Teams Step 1 Modal (2-Step Confirmation 1/2) -->
+<div class="modal-backdrop" id="bulkApproveStep1Modal">
+  <div class="modal-dialog" style="max-width: 720px;">
+    <div class="modal-header">
+      <h3 class="modal-title" id="bulkApproveStep1Title">Verification 1 of 2: Review Selected Teams &amp; Payment SS</h3>
+      <button type="button" class="modal-close" onclick="closeModal('bulkApproveStep1Modal')">&times;</button>
+    </div>
+    <div id="bulkApproveSummaryBanner" class="sub-panel-box" style="padding: 10px 14px; border-radius: 10px; margin-bottom: 12px; font-size: 0.9rem;"></div>
+    <div id="bulkApproveTeamsListBox" style="max-height: 290px; overflow-y: auto; border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 10px; margin-bottom: 14px;"></div>
+    <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.9rem; margin-bottom: 10px;">
+      <input type="checkbox" id="bulkApproveCheckReceipt" style="margin-top: 3px; width: 16px; height: 16px;" />
+      <span id="bulkApproveCheckReceiptLabel">I have reviewed the uploaded payment screenshots (Payment SS), participant details, and fee amounts for all selected teams.</span>
+    </label>
+    <div id="bulkApproveStep1ErrorBox" class="alert alert-error" style="display: none;"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('bulkApproveStep1Modal')">Cancel</button>
+      <button type="button" class="btn btn-success" onclick="proceedToBulkApproveStep2()">Continue to Step 2 &rarr;</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bulk Approve Teams Step 2 Modal (2-Step Confirmation 2/2) -->
+<div class="modal-backdrop" id="bulkApproveStep2Modal">
+  <div class="modal-dialog" style="max-width: 680px;">
+    <div class="modal-header">
+      <h3 class="modal-title">Verification 2 of 2: Confirm Bulk Approval &amp; Lot Allotment</h3>
+      <button type="button" class="modal-close" onclick="closeModal('bulkApproveStep2Modal')">&times;</button>
+    </div>
+    <div class="alert alert-warning">
+      <strong>Final Confirmation:</strong> Approving these selected teams will assign sequential <strong>Lot Numbers</strong> (in submission order) and unlock all selected events for their participants.
+    </div>
+    <div id="bulkApproveStep2Summary" class="sub-panel-box" style="max-height: 240px; overflow-y: auto; padding: 12px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 0.9rem; display: grid; gap: 6px;"></div>
+    <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.9rem; margin-bottom: 12px;">
+      <input type="checkbox" id="bulkApproveMarkReceiptVerified" style="margin-top: 3px; width: 16px; height: 16px;" />
+      <span>
+        Also mark uploaded Payment SS as <strong>Double-Verified ("Payment SS Verified")</strong> for all selected teams now
+        <span style="display: block; font-size: 0.8rem; color: var(--text-secondary);">Leave unchecked if uploaded Payment SS will be double-verified individually in the Approved Teams tab.</span>
+      </span>
+    </label>
+    <div id="bulkApproveStep2ErrorBox" class="alert alert-error" style="display: none;"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('bulkApproveStep2Modal')">Cancel</button>
+      <button type="button" class="btn btn-success" id="executeBulkApproveBtn" onclick="executeBulkApproveTeams()">
+        Confirm Approve Selected &amp; Assign Lots
       </button>
     </div>
   </div>
