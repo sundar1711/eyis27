@@ -10,9 +10,11 @@
       <span class="event-badge badge-success" style="font-weight: 700;">Admin: {{ admin_name }}</span>
       <span style="font-size: 0.92rem;" class="text-primary">{{ event_title }} — Department of Information Technology</span>
       {% if eyis_ended %}
-        <span class="event-badge badge-warning">Competition Ended (Results &amp; Winners Mode)</span>
+        <span class="event-badge badge-warning">Competition Ended</span>
+      {% elif event_started %}
+        <span class="event-badge badge-success">Event Started (Live)</span>
       {% else %}
-        <span class="event-badge badge-success">Live Mode</span>
+        <span class="event-badge badge-success">Registrations Open</span>
       {% endif %}
     </div>
     <div style="display: flex; flex-wrap: wrap; gap: 10px;">
@@ -2314,6 +2316,40 @@ function doPost(e) {
         <button type="button" class="btn btn-secondary btn-sm" id="saveWinnersMusicVolBtn" onclick="saveWinnersMusicVolume(this)">
           Save Volume
         </button>
+      </div>
+    </div>
+
+    <!-- Start the Event Control -->
+    <div class="card" style="margin-bottom: 20px; border-color: {{ 'rgba(34, 197, 94, 0.55)' if event_started else 'rgba(59, 130, 246, 0.45)' }};">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
+        <div>
+          {% if event_started and not eyis_ended %}
+            <span class="event-badge badge-success" style="margin-bottom: 8px;">Event Started (Live Mode Active)</span>
+          {% elif eyis_ended %}
+            <span class="event-badge badge-warning" style="margin-bottom: 8px;">Event Ended</span>
+          {% else %}
+            <span class="event-badge badge-warning" style="margin-bottom: 8px;">Registrations Open (Pre-Event Mode)</span>
+          {% endif %}
+          <h3 class="card-title" style="margin: 0 0 6px;">Start the Event ({{ event_title }} Live Mode)</h3>
+          <p style="margin: 0; font-size: 0.9rem; color: var(--text-secondary);">
+            {% if event_started and not eyis_ended %}
+              {{ event_title }} is currently marked as <strong>Started / In Progress</strong>. New team registrations are closed while Team Login remains available.
+            {% else %}
+              Click <strong>Start the Event</strong> when the symposium begins to close new registrations and show <strong>{{ event_title }} Has Started (Live)</strong> on the public Home Page (or restart from Ended mode).
+            {% endif %}
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+          {% if event_started and not eyis_ended %}
+            <button type="button" class="btn btn-secondary" onclick="toggleStartEvent(this, false)">
+              Reopen Registrations (Pre-Event Mode)
+            </button>
+          {% else %}
+            <button type="button" class="btn btn-success btn-lg" onclick="toggleStartEvent(this, true)">
+              Start the Event
+            </button>
+          {% endif %}
+        </div>
       </div>
     </div>
 

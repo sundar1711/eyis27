@@ -431,16 +431,24 @@ main {
   justify-content: center;
 }
 
+.logo-link {
+  display: block;
+  line-height: 0;
+}
+
 .logo-estd {
   margin-top: 2px;
   font-size: 0.72rem;
   font-weight: 700;
+  line-height: 1.1;
   letter-spacing: 0.06em;
   color: var(--text-accent);
+  text-align: center;
   text-transform: uppercase;
 }
 
 .logo-img {
+  display: block;
   height: 76px;
   width: auto;
   max-width: 96px;

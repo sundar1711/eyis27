@@ -496,6 +496,10 @@ def _get_event_title(settings=None):
     return val or "EYIS-2k'27"
 
 
+def _is_event_started(settings=None):
+    return str((settings or {}).get("event_started", "false")).strip().lower() == "true"
+
+
 def _is_eyis_ended(settings=None):
     return str((settings or {}).get("eyis_ended", "false")).strip().lower() == "true"
 
@@ -554,6 +558,7 @@ def _inject_global_site_state():
         settings = {}
     return {
         "event_title": _get_event_title(settings),
+        "event_started": _is_event_started(settings),
         "eyis_ended": _is_eyis_ended(settings),
         "show_results_enabled": _is_show_results_enabled(settings),
         "team_login_disabled": _is_team_login_disabled(settings),
@@ -772,10 +777,11 @@ def register_page():
     try:
         settings = get_settings_dict(conn)
         g._cached_settings = settings
-        if _is_eyis_ended(settings):
+        if _is_eyis_ended(settings) or _is_event_started(settings):
             return render_template(
                 "register.html",
                 registration_closed=True,
+                closed_due_to_started=bool(_is_event_started(settings) and not _is_eyis_ended(settings)),
                 colleges=[],
                 events=[],
                 fee_per_participant=Config.FEE_PER_PARTICIPANT,
@@ -914,6 +920,13 @@ def api_register_team():
             {
                 "success": False,
                 "error": f"Registrations are closed because {_get_event_title(settings_check)} has ended.",
+            }
+        ), 403
+    if _is_event_started(settings_check):
+        return jsonify(
+            {
+                "success": False,
+                "error": f"Registrations are closed because {_get_event_title(settings_check)} has started.",
             }
         ), 403
 
@@ -3510,6 +3523,7 @@ def admin_shutdown_symposium():
 
             _upsert_setting(cur, "eyis_ended", "true")
             _upsert_setting(cur, "eyis_ended_at", datetime.now().strftime("%d %b %Y, %I:%M %p"))
+            _upsert_setting(cur, "event_started", "false")
             _upsert_setting(cur, "show_results", "false")
             if disable_team_login:
                 _upsert_setting(cur, "team_login_disabled", "true")
@@ -3561,6 +3575,38 @@ def admin_toggle_show_results():
         conn.close()
 
 
+@app.route("/admin/api/symposium/start-event", methods=["POST"])
+@admin_required
+def admin_toggle_start_event():
+    data = request.get_json(silent=True) or {}
+    conn = get_connection(autocommit=False)
+    try:
+        settings = get_settings_dict(conn)
+        if "started" in data:
+            new_state = bool(data.get("started"))
+        else:
+            new_state = not _is_event_started(settings)
+
+        with conn.cursor() as cur:
+            _upsert_setting(cur, "event_started", "true" if new_state else "false")
+            if new_state:
+                _upsert_setting(cur, "eyis_ended", "false")
+                _upsert_setting(cur, "show_results", "false")
+        conn.commit()
+        return jsonify(
+            {
+                "success": True,
+                "event_started": new_state,
+                "eyis_ended": False if new_state else _is_eyis_ended(settings),
+            }
+        )
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
 @app.route("/admin/api/symposium/reopen", methods=["POST"])
 @admin_required
 def admin_reopen_symposium():
@@ -3570,11 +3616,12 @@ def admin_reopen_symposium():
     try:
         with conn.cursor() as cur:
             _upsert_setting(cur, "eyis_ended", "false")
+            _upsert_setting(cur, "event_started", "false")
             _upsert_setting(cur, "show_results", "false")
             if enable_team_login:
                 _upsert_setting(cur, "team_login_disabled", "false")
         conn.commit()
-        return jsonify({"success": True, "eyis_ended": False, "show_results": False})
+        return jsonify({"success": True, "eyis_ended": False, "event_started": False, "show_results": False})
     except Exception as exc:
         conn.rollback()
         return jsonify({"success": False, "error": str(exc)}), 500
