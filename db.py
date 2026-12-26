@@ -213,6 +213,7 @@ DEFAULT_SETTINGS = {
     "overall_winner_team_id": "",
     "overall_runner_team_id": "",
     "team_login_disabled": "false",
+    "auto_backup_enabled": "true",
 }
 
 

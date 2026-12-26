@@ -2454,13 +2454,31 @@ function doPost(e) {
         <div>
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px;">
             <h3 class="card-title" style="margin: 0;">5. Full System Backup (Receipts, PPTs, Team Details &amp; Latest SQL Schema)</h3>
-            <span class="event-badge badge-success">Auto Backup: Every 12 Hours (On Changes)</span>
+            <span
+              id="autoBackupStatusBadge"
+              class="event-badge {{ 'badge-success' if auto_backup_enabled else 'badge-danger' }}"
+            >
+              {{ 'Auto Backup: Every 12 Hours (Active)' if auto_backup_enabled else 'Auto Backup: STOPPED' }}
+            </span>
           </div>
-          <p style="margin: 0; font-size: 0.88rem; color: var(--text-secondary);">
-            Automatically checks every <strong>12 hours</strong> and creates a local ZIP backup whenever any database or uploaded file changes occur. To save storage, backups older than <strong>1 day (24 hours)</strong> are automatically removed while always preserving the 1-day backup and latest archive.
+          <p id="autoBackupDescription" style="margin: 0; font-size: 0.88rem; color: var(--text-secondary);">
+            {% if auto_backup_enabled %}
+              Automatically checks every <strong>12 hours</strong> and creates a local ZIP backup whenever any database or uploaded file changes occur. To save storage, backups older than <strong>1 day (24 hours)</strong> are automatically removed while always preserving the 1-day backup and latest archive.
+            {% else %}
+              <strong>Auto Backup is currently stopped.</strong> Scheduled 12-hour automatic backups will not run until you re-enable them. Manual backup &amp; export buttons below still work anytime.
+            {% endif %}
           </p>
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <button
+            type="button"
+            class="btn {{ 'btn-danger' if auto_backup_enabled else 'btn-success' }}"
+            id="toggleAutoBackupBtn"
+            data-enabled="{{ 'true' if auto_backup_enabled else 'false' }}"
+            onclick="toggleAutoBackup(this)"
+          >
+            {{ 'Stop Auto Backup' if auto_backup_enabled else 'Start Auto Backup' }}
+          </button>
           <button type="button" class="btn btn-secondary" id="saveLocalBackupBtn" onclick="createLocalBackupOnly(this)">
             Save Backup to Local Folder
           </button>

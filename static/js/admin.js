@@ -3278,6 +3278,69 @@
     }
   };
 
+  window.toggleAutoBackup = async function (btn) {
+    const statusBox = document.getElementById("backupStatusAlert");
+    const badge = document.getElementById("autoBackupStatusBadge");
+    const descEl = document.getElementById("autoBackupDescription");
+    const currentlyEnabled = btn && btn.dataset && btn.dataset.enabled === "true";
+    const targetEnabled = !currentlyEnabled;
+    const orig = btn ? btn.textContent : "";
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = targetEnabled ? "Starting..." : "Stopping...";
+    }
+    try {
+      const resp = await fetch("/admin/api/backup/auto-toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: targetEnabled }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        if (statusBox) {
+          statusBox.className = "alert alert-error";
+          statusBox.textContent = data.error || "Failed to update auto backup setting.";
+          statusBox.style.display = "block";
+        }
+        showAdminToast(data.error || "Failed to update auto backup setting.", true);
+        if (btn) btn.textContent = orig;
+        return;
+      }
+
+      const isEnabled = !!data.auto_backup_enabled;
+      if (btn) {
+        btn.dataset.enabled = isEnabled ? "true" : "false";
+        btn.classList.toggle("btn-danger", isEnabled);
+        btn.classList.toggle("btn-success", !isEnabled);
+        btn.textContent = isEnabled ? "Stop Auto Backup" : "Start Auto Backup";
+      }
+      if (badge) {
+        badge.classList.toggle("badge-success", isEnabled);
+        badge.classList.toggle("badge-danger", !isEnabled);
+        badge.textContent = isEnabled ? "Auto Backup: Every 12 Hours (Active)" : "Auto Backup: STOPPED";
+      }
+      if (descEl) {
+        descEl.innerHTML = isEnabled
+          ? "Automatically checks every <strong>12 hours</strong> and creates a local ZIP backup whenever any database or uploaded file changes occur. To save storage, backups older than <strong>1 day (24 hours)</strong> are automatically removed while always preserving the 1-day backup and latest archive."
+          : "<strong>Auto Backup is currently stopped.</strong> Scheduled 12-hour automatic backups will not run until you re-enable them. Manual backup &amp; export buttons below still work anytime.";
+      }
+      if (statusBox) {
+        statusBox.className = isEnabled ? "alert alert-success" : "alert alert-warning";
+        statusBox.textContent = isEnabled
+          ? "12-hour automatic backup has been started (enabled)."
+          : "12-hour automatic backup has been stopped. You can still run manual backups anytime.";
+        statusBox.style.display = "block";
+      }
+      showAdminToast(isEnabled ? "Auto Backup started." : "Auto Backup stopped.", false);
+    } catch (_) {
+      showAdminToast("Network error while updating auto backup setting.", true);
+      if (btn) btn.textContent = orig;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
   window.deleteLocalBackup = async function (btn) {
     const filename = btn && btn.dataset ? btn.dataset.filename : "";
     if (!filename) return;

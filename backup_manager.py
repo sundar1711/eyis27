@@ -506,6 +506,7 @@ def create_full_backup_zip(conn, config_cls, event_title, backup_type="manual"):
         retention_seconds=int(getattr(config_cls, "BACKUP_RETENTION_SECONDS", 86400) or 86400),
         keep_filenames={zip_filename},
     )
+    prev_state = load_backup_state(config_cls.BACKUP_FOLDER)
     save_backup_state(
         config_cls.BACKUP_FOLDER,
         {
@@ -515,6 +516,7 @@ def create_full_backup_zip(conn, config_cls, event_title, backup_type="manual"):
             "last_backup_at": readable_time,
             "last_check_ts": now_epoch,
             "last_check_at": readable_time,
+            "auto_backup_enabled": prev_state.get("auto_backup_enabled", True),
         },
     )
 

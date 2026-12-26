@@ -60,6 +60,7 @@ from backup_manager import (
     list_local_backups,
     load_backup_state,
     run_scheduled_backup_if_changed,
+    save_backup_state,
 )
 
 app = Flask(__name__)
@@ -78,24 +79,41 @@ _auto_backup_lock = threading.Lock()
 _auto_backup_thread_started = False
 
 
+def _is_auto_backup_enabled(settings):
+    return str((settings or {}).get("auto_backup_enabled", "true")).strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
 def _auto_backup_worker():
     interval = max(60, int(getattr(Config, "AUTO_BACKUP_INTERVAL_SECONDS", 43200) or 43200))
     while True:
         time.sleep(60)
         try:
             state = load_backup_state(Config.BACKUP_FOLDER)
+            if not state.get("auto_backup_enabled", True):
+                continue
             last_ts = float(state.get("last_check_ts") or 0)
             if (time.time() - last_ts) < interval:
                 continue
             with _auto_backup_lock:
                 # Re-check after acquiring lock
                 state = load_backup_state(Config.BACKUP_FOLDER)
+                if not state.get("auto_backup_enabled", True):
+                    continue
                 last_ts = float(state.get("last_check_ts") or 0)
                 if (time.time() - last_ts) < interval:
                     continue
                 conn = get_connection(autocommit=True)
                 try:
                     settings = get_settings_dict(conn)
+                    if not _is_auto_backup_enabled(settings):
+                        state["auto_backup_enabled"] = False
+                        save_backup_state(Config.BACKUP_FOLDER, state)
+                        continue
                     ev_title = _get_event_title(settings)
                     run_scheduled_backup_if_changed(conn, Config, ev_title)
                 finally:
@@ -2230,6 +2248,7 @@ def admin_dashboard():
         local_backups=list_local_backups(Config.BACKUP_FOLDER),
         backup_folder_path=os.path.abspath(Config.BACKUP_FOLDER),
         backup_state=load_backup_state(Config.BACKUP_FOLDER),
+        auto_backup_enabled=_is_auto_backup_enabled(settings),
         latest_audit_log_id=latest_audit_log_id,
         admin_names=list(Config.ADMIN_NAMES),
     )
@@ -5897,6 +5916,45 @@ def admin_delete_local_backup(filename):
         target_label="System Backup",
     )
     return jsonify({"success": True, "backups": list_local_backups(Config.BACKUP_FOLDER)})
+
+
+@app.route("/admin/api/backup/auto-toggle", methods=["POST"])
+@admin_required
+def admin_toggle_auto_backup():
+    """Enables or stops the 12-hour automatic system backup scheduler."""
+    data = request.get_json(silent=True) or {}
+    conn = get_connection(autocommit=False)
+    try:
+        settings = get_settings_dict(conn)
+        current_enabled = _is_auto_backup_enabled(settings)
+        if "enabled" in data:
+            new_enabled = bool(data.get("enabled"))
+        else:
+            new_enabled = not current_enabled
+
+        with conn.cursor() as cur:
+            _upsert_setting(cur, "auto_backup_enabled", "true" if new_enabled else "false")
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="AUTO_BACKUP_TOGGLED",
+                title=f"Auto Backup {'Enabled' if new_enabled else 'Stopped'}",
+                details=f"12-hour scheduled automatic backup switched {'ON' if new_enabled else 'OFF (Stopped)'}.",
+                target_label="System Backup",
+            )
+        conn.commit()
+
+        with _auto_backup_lock:
+            state = load_backup_state(Config.BACKUP_FOLDER)
+            state["auto_backup_enabled"] = new_enabled
+            save_backup_state(Config.BACKUP_FOLDER, state)
+
+        return jsonify({"success": True, "auto_backup_enabled": new_enabled})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":
