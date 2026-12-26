@@ -122,3 +122,17 @@ CREATE TABLE IF NOT EXISTS `general_feedback` (
   CONSTRAINT `fk_gfb_team` FOREIGN KEY (`team_id`)
     REFERENCES `teams`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `admin_audit_logs` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `admin_name` VARCHAR(100) NOT NULL,
+  `admin_session_id` VARCHAR(64) NOT NULL DEFAULT '',
+  `category` VARCHAR(32) NOT NULL DEFAULT 'general',
+  `action` VARCHAR(64) NOT NULL,
+  `title` VARCHAR(200) NOT NULL,
+  `details` TEXT NULL,
+  `target_label` VARCHAR(255) NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_audit_created_at` (`created_at`),
+  INDEX `idx_audit_category` (`category`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

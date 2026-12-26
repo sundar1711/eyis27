@@ -1602,3 +1602,312 @@ table.data-table tr:hover td {
 .star-display-muted {
   color: var(--star-muted);
 }
+
+/* Admin History Icon Button (Icon-Only) & Live Notification Banner */
+.admin-history-icon-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-muted);
+  border: 1px solid var(--border-strong);
+  color: var(--text-strong);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+.admin-history-icon-btn:hover {
+  background: var(--badge-bg);
+  border-color: var(--cobalt-bright);
+  color: var(--text-accent);
+  transform: translateY(-1px);
+}
+
+.admin-history-icon-btn:focus-visible {
+  outline: 2px solid var(--cobalt-bright);
+  outline-offset: 2px;
+}
+
+.admin-history-icon-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.admin-history-unread-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.55);
+  border: 2px solid var(--topbar-bg);
+  pointer-events: none;
+}
+
+/* Top-Right Small 5-Second Notification Banner Stack */
+.admin-notif-banner-stack {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(350px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.admin-notif-banner {
+  pointer-events: auto;
+  position: relative;
+  overflow: hidden;
+  background: var(--modal-bg);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid #3b82f6;
+  border-radius: 10px;
+  padding: 10px 12px 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  color: var(--text-primary);
+  cursor: pointer;
+  animation: adminNotifSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.admin-notif-banner.cat-team {
+  border-left-color: #22c55e;
+}
+
+.admin-notif-banner.cat-danger {
+  border-left-color: #ef4444;
+}
+
+.admin-notif-banner.cat-important {
+  border-left-color: #3b82f6;
+}
+
+.admin-notif-banner.closing {
+  animation: adminNotifSlideOut 0.22s ease forwards;
+}
+
+@keyframes adminNotifSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(24px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes adminNotifSlideOut {
+  from {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(24px) scale(0.97);
+  }
+}
+
+.admin-notif-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.admin-notif-banner-actor {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.admin-notif-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex-shrink: 0;
+}
+
+.admin-notif-banner.cat-important .admin-notif-dot {
+  background: #3b82f6;
+}
+
+.admin-notif-banner.cat-danger .admin-notif-dot {
+  background: #ef4444;
+}
+
+.admin-notif-banner-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 1.05rem;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.admin-notif-banner-close:hover {
+  color: var(--text-strong);
+}
+
+.admin-notif-banner-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-strong);
+  line-height: 1.3;
+  margin-bottom: 2px;
+}
+
+.admin-notif-banner-details {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.admin-notif-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2.5px;
+  width: 100%;
+  background: rgba(59, 130, 246, 0.75);
+  transform-origin: left center;
+  animation: adminNotifTimer 5s linear forwards;
+}
+
+.admin-notif-banner.cat-team .admin-notif-progress {
+  background: rgba(34, 197, 94, 0.8);
+}
+
+.admin-notif-banner.cat-danger .admin-notif-progress {
+  background: rgba(239, 68, 68, 0.8);
+}
+
+@keyframes adminNotifTimer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Admin History Modal */
+.admin-history-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.admin-history-filter-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-history-filter-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-history-filter-btn.active {
+  background: var(--cobalt);
+  border-color: var(--cobalt-bright);
+  color: #ffffff;
+}
+
+.admin-history-list {
+  display: grid;
+  gap: 10px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.admin-history-item {
+  border: 1px solid var(--border-subtle);
+  border-left: 3.5px solid #3b82f6;
+  border-radius: 10px;
+  padding: 10px 13px;
+  background: var(--surface-muted);
+}
+
+.admin-history-item.cat-team {
+  border-left-color: #22c55e;
+}
+
+.admin-history-item.cat-danger {
+  border-left-color: #ef4444;
+}
+
+.admin-history-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.admin-history-item-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-history-time {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.admin-history-item-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-strong);
+  margin-bottom: 3px;
+}
+
+.admin-history-item-details {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  word-break: break-word;
+}

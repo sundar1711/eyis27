@@ -1,0 +1,362 @@
+(function () {
+  "use strict";
+
+  const moduleRoot = document.getElementById("adminNotificationModule");
+  const bannerContainer = document.getElementById("adminNotifBannerContainer");
+  const historyOpenBtn = document.getElementById("adminHistoryOpenBtn");
+  const unreadBadge = document.getElementById("adminHistoryUnreadBadge");
+  const historyModal = document.getElementById("adminHistoryModal");
+  const historyCloseBtn = document.getElementById("adminHistoryCloseBtn");
+  const historyFooterCloseBtn = document.getElementById("adminHistoryFooterCloseBtn");
+  const historyListEl = document.getElementById("adminHistoryList");
+  const historyRefreshBtn = document.getElementById("adminHistoryRefreshBtn");
+  const historyAdminFilter = document.getElementById("adminHistoryAdminFilter");
+  const historyStatusText = document.getElementById("adminHistoryStatusText");
+  const filterBtns = document.querySelectorAll(".admin-history-filter-btn");
+
+  if (!moduleRoot || !bannerContainer) return;
+
+  const POLL_INTERVAL_MS = 10000;
+  const BANNER_DURATION_MS = 5000;
+  const MAX_VISIBLE_BANNERS = 4;
+
+  let lastSeenId = parseInt(moduleRoot.dataset.latestLogId || "0", 10) || 0;
+  let unreadCount = 0;
+  let activeCategory = "all";
+  let pollInFlight = false;
+  let historyInFlight = false;
+
+  function escapeHtml(text) {
+    const div = document.createElement("div");
+    div.textContent = text == null ? "" : String(text);
+    return div.innerHTML;
+  }
+
+  function isDangerAction(action) {
+    const act = String(action || "").toUpperCase();
+    return (
+      act.includes("DELETE") ||
+      act.includes("REJECT") ||
+      act.includes("SHUTDOWN") ||
+      act.includes("UNVERIFIED") ||
+      act.includes("DISABLED")
+    );
+  }
+
+  function formatRelativeTime(isoStr) {
+    if (!isoStr) return "";
+    const ts = Date.parse(isoStr);
+    if (!Number.isFinite(ts)) return "";
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 10) return "Just now";
+    if (diffSec < 60) return diffSec + "s ago";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return diffMin + "m ago";
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return diffHr + "h ago";
+    const diffDay = Math.floor(diffHr / 24);
+    return diffDay + "d ago";
+  }
+
+  function updateUnreadBadge() {
+    if (!unreadBadge) return;
+    if (unreadCount <= 0) {
+      unreadBadge.style.display = "none";
+      unreadBadge.textContent = "0";
+    } else {
+      unreadBadge.style.display = "inline-block";
+      unreadBadge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+    }
+  }
+
+  function dismissBanner(bannerEl) {
+    if (!bannerEl || bannerEl.dataset.closing === "1") return;
+    bannerEl.dataset.closing = "1";
+    bannerEl.classList.add("closing");
+    setTimeout(function () {
+      if (bannerEl.parentNode) {
+        bannerEl.parentNode.removeChild(bannerEl);
+      }
+    }, 230);
+  }
+
+  function showTopRightNotificationBanner(item) {
+    if (!item) return;
+
+    while (bannerContainer.children.length >= MAX_VISIBLE_BANNERS) {
+      bannerContainer.removeChild(bannerContainer.firstElementChild);
+    }
+
+    const catClass = isDangerAction(item.action)
+      ? "cat-danger"
+      : item.category === "team"
+        ? "cat-team"
+        : "cat-important";
+
+    const catLabel = item.category === "team" ? "Team Change" : "Admin Update";
+    const actor = escapeHtml(item.admin_name || "Another Admin");
+    const title = escapeHtml(item.title || "Updated");
+    const details = escapeHtml(item.details || "");
+
+    const banner = document.createElement("div");
+    banner.className = "admin-notif-banner " + catClass;
+    banner.setAttribute("role", "status");
+    banner.innerHTML =
+      '<div class="admin-notif-banner-head">' +
+      '  <span class="admin-notif-banner-actor">' +
+      '    <span class="admin-notif-dot" aria-hidden="true"></span>' +
+      "    <span>" +
+      actor +
+      " &bull; " +
+      catLabel +
+      "</span>" +
+      "  </span>" +
+      '  <button type="button" class="admin-notif-banner-close" aria-label="Dismiss notification">&times;</button>' +
+      "</div>" +
+      '<div class="admin-notif-banner-title">' +
+      title +
+      "</div>" +
+      (details ? '<div class="admin-notif-banner-details">' + details + "</div>" : "") +
+      '<div class="admin-notif-progress" aria-hidden="true"></div>';
+
+    const closeBtn = banner.querySelector(".admin-notif-banner-close");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        dismissBanner(banner);
+      });
+    }
+
+    banner.addEventListener("click", function () {
+      dismissBanner(banner);
+      openHistoryModal();
+    });
+
+    bannerContainer.appendChild(banner);
+
+    setTimeout(function () {
+      dismissBanner(banner);
+    }, BANNER_DURATION_MS);
+  }
+
+  function renderHistoryLogs(logs) {
+    if (!historyListEl) return;
+    if (!Array.isArray(logs) || logs.length === 0) {
+      historyListEl.innerHTML =
+        '<div style="text-align: center; padding: 28px 16px; color: var(--text-muted); font-size: 0.88rem;">' +
+        "No recorded changes match the selected filter yet." +
+        "</div>";
+      return;
+    }
+
+    const html = logs
+      .map(function (log) {
+        const danger = isDangerAction(log.action);
+        const itemCatClass = danger
+          ? "cat-danger"
+          : log.category === "team"
+            ? "cat-team"
+            : "cat-important";
+        const catBadgeClass = danger
+          ? "badge-danger"
+          : log.category === "team"
+            ? "badge-success"
+            : "";
+        const catText = log.category === "team" ? "Team Change" : "Important Update";
+        const rel = formatRelativeTime(log.created_at_iso);
+        const timeStr = escapeHtml(log.created_at_ist || "") + (rel ? " (" + escapeHtml(rel) + ")" : "");
+        const targetBadge = log.target_label
+          ? '<span class="event-badge" style="font-size: 0.7rem; padding: 2px 7px;">' +
+            escapeHtml(log.target_label) +
+            "</span>"
+          : "";
+
+        return (
+          '<div class="admin-history-item ' +
+          itemCatClass +
+          '">' +
+          '  <div class="admin-history-item-meta">' +
+          '    <div class="admin-history-item-badges">' +
+          '      <span class="event-badge ' +
+          catBadgeClass +
+          '" style="font-size: 0.7rem; padding: 2px 8px;">' +
+          catText +
+          "</span>" +
+          '      <span class="event-badge" style="font-size: 0.72rem; padding: 2px 8px; font-weight: 700;">Changed by: ' +
+          escapeHtml(log.admin_name || "Admin") +
+          "</span>" +
+          targetBadge +
+          "    </div>" +
+          '    <span class="admin-history-time">' +
+          timeStr +
+          "</span>" +
+          "  </div>" +
+          '  <div class="admin-history-item-title">' +
+          escapeHtml(log.title || "") +
+          "</div>" +
+          (log.details
+            ? '<div class="admin-history-item-details">' + escapeHtml(log.details) + "</div>"
+            : "") +
+          "</div>"
+        );
+      })
+      .join("");
+
+    historyListEl.innerHTML = html;
+  }
+
+  function syncAdminFilterOptions(seenAdmins) {
+    if (!historyAdminFilter || !Array.isArray(seenAdmins)) return;
+    const currentVal = historyAdminFilter.value || "all";
+    const existing = new Set();
+    Array.from(historyAdminFilter.options).forEach(function (opt) {
+      existing.add(opt.value);
+    });
+    seenAdmins.forEach(function (name) {
+      if (name && !existing.has(name)) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        historyAdminFilter.appendChild(opt);
+      }
+    });
+    historyAdminFilter.value = currentVal;
+  }
+
+  async function fetchHistoryLogs(silent) {
+    if (!historyModal || historyInFlight) return;
+    historyInFlight = true;
+    if (!silent && historyListEl && !historyListEl.children.length) {
+      historyListEl.innerHTML =
+        '<div style="text-align: center; padding: 24px; color: var(--text-muted); font-size: 0.88rem;">Loading activity logs...</div>';
+    }
+    try {
+      const adminFilterVal = historyAdminFilter ? historyAdminFilter.value : "all";
+      const params = new URLSearchParams({
+        category: activeCategory,
+        admin_name: adminFilterVal,
+        limit: "120",
+      });
+      const resp = await fetch("/admin/api/audit-logs?" + params.toString(), {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (!data || !data.success) return;
+
+      if (typeof data.latest_id === "number" && data.latest_id > lastSeenId) {
+        lastSeenId = data.latest_id;
+      }
+      syncAdminFilterOptions(data.admin_names);
+      renderHistoryLogs(data.logs || []);
+      if (historyStatusText) {
+        const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        historyStatusText.textContent = "Module synced at " + nowStr + " (10s auto-refresh; page untouched).";
+      }
+    } catch (_) {
+      // Keep UI undisturbed on transient network errors
+    } finally {
+      historyInFlight = false;
+    }
+  }
+
+  function openHistoryModal() {
+    if (!historyModal) return;
+    unreadCount = 0;
+    updateUnreadBadge();
+    historyModal.classList.add("open");
+    fetchHistoryLogs(false);
+  }
+
+  function closeHistoryModal() {
+    if (!historyModal) return;
+    historyModal.classList.remove("open");
+  }
+
+  async function pollNotificationsModule() {
+    if (pollInFlight) return;
+    pollInFlight = true;
+    try {
+      const resp = await fetch("/admin/api/notifications?since_id=" + encodeURIComponent(lastSeenId), {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (!data || !data.success) return;
+
+      if (typeof data.latest_id === "number" && data.latest_id > lastSeenId) {
+        lastSeenId = data.latest_id;
+      }
+
+      const incoming = Array.isArray(data.notifications) ? data.notifications : [];
+      if (incoming.length > 0) {
+        incoming.forEach(function (item) {
+          showTopRightNotificationBanner(item);
+        });
+        if (!historyModal || !historyModal.classList.contains("open")) {
+          unreadCount += incoming.length;
+          updateUnreadBadge();
+        }
+      }
+
+      // If history modal is currently open and new logs arrived (from either admin), refresh ONLY the modal list
+      if (historyModal && historyModal.classList.contains("open") && Number(data.new_total_count || 0) > 0) {
+        unreadCount = 0;
+        updateUnreadBadge();
+        fetchHistoryLogs(true);
+      }
+    } catch (_) {
+      // Silent failure so polling never disturbs the admin's current form or view
+    } finally {
+      pollInFlight = false;
+    }
+  }
+
+  if (historyOpenBtn) {
+    historyOpenBtn.addEventListener("click", openHistoryModal);
+  }
+  if (historyCloseBtn) {
+    historyCloseBtn.addEventListener("click", closeHistoryModal);
+  }
+  if (historyFooterCloseBtn) {
+    historyFooterCloseBtn.addEventListener("click", closeHistoryModal);
+  }
+  if (historyModal) {
+    historyModal.addEventListener("click", function (ev) {
+      if (ev.target === historyModal) {
+        closeHistoryModal();
+      }
+    });
+  }
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && historyModal && historyModal.classList.contains("open")) {
+      closeHistoryModal();
+    }
+  });
+
+  filterBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      activeCategory = this.dataset.historyCat || "all";
+      filterBtns.forEach(function (b) {
+        b.classList.toggle("active", (b.dataset.historyCat || "all") === activeCategory);
+      });
+      fetchHistoryLogs(false);
+    });
+  });
+
+  if (historyAdminFilter) {
+    historyAdminFilter.addEventListener("change", function () {
+      fetchHistoryLogs(false);
+    });
+  }
+  if (historyRefreshBtn) {
+    historyRefreshBtn.addEventListener("click", function () {
+      fetchHistoryLogs(false);
+    });
+  }
+
+  // Isolated 10-second polling timer for the notification module ONLY
+  setInterval(pollNotificationsModule, POLL_INTERVAL_MS);
+})();

@@ -289,8 +289,92 @@ def _send_admin_approval_email_async(
     t.start()
 
 
+IST_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
 def _format_ist_now():
-    return datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%d %b %Y, %I:%M %p IST")
+    return datetime.now(IST_TZ).strftime("%d %b %Y, %I:%M %p IST")
+
+
+def _get_admin_actor():
+    admin_name = (session.get("admin_name") or "Admin").strip() or "Admin"
+    admin_session_id = (session.get("admin_session_id") or "").strip()
+    if not admin_session_id and _is_admin_authenticated():
+        admin_session_id = uuid.uuid4().hex
+        session["admin_session_id"] = admin_session_id
+    return admin_name, admin_session_id
+
+
+def _log_admin_audit_tx(
+    cur,
+    category,
+    action,
+    title,
+    details="",
+    target_label="",
+    admin_name=None,
+    admin_session_id=None,
+):
+    actor_name, actor_sid = _get_admin_actor()
+    final_name = (admin_name or actor_name or "Admin").strip()[:100]
+    final_sid = (admin_session_id if admin_session_id is not None else actor_sid)[:64]
+    cat = (category or "general").strip().lower()[:32]
+    act = (action or "UPDATED").strip().upper()[:64]
+    ttl = (title or "Admin Update").strip()[:200]
+    det = (details or "").strip() or None
+    tgt = (target_label or "").strip()[:255] or None
+    utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+    cur.execute(
+        """
+        INSERT INTO admin_audit_logs (
+          admin_name, admin_session_id, category, action, title, details, target_label, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (final_name, final_sid, cat, act, ttl, det, tgt, utc_now),
+    )
+
+
+def _record_admin_audit(category, action, title, details="", target_label=""):
+    conn = None
+    try:
+        conn = get_connection(autocommit=True)
+        with conn.cursor() as cur:
+            _log_admin_audit_tx(
+                cur,
+                category=category,
+                action=action,
+                title=title,
+                details=details,
+                target_label=target_label,
+            )
+    except Exception as exc:
+        app.logger.warning("Failed to record admin audit log (%s): %s", action, exc)
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _format_audit_log_row(row):
+    raw_dt = row.get("created_at")
+    if isinstance(raw_dt, datetime):
+        utc_dt = raw_dt.replace(tzinfo=timezone.utc) if raw_dt.tzinfo is None else raw_dt.astimezone(timezone.utc)
+        ist_dt = utc_dt.astimezone(IST_TZ)
+        created_at_ist = ist_dt.strftime("%d %b %Y, %I:%M:%S %p IST")
+        created_at_iso = utc_dt.isoformat()
+    else:
+        created_at_ist = str(raw_dt or "")
+        created_at_iso = ""
+    return {
+        "id": int(row["id"]),
+        "admin_name": row.get("admin_name") or "Admin",
+        "category": row.get("category") or "general",
+        "action": row.get("action") or "",
+        "title": row.get("title") or "",
+        "details": row.get("details") or "",
+        "target_label": row.get("target_label") or "",
+        "created_at_ist": created_at_ist,
+        "created_at_iso": created_at_iso,
+    }
 
 
 def _send_admin_team_action_email_async(
@@ -1475,6 +1559,15 @@ def api_team_upload_ppt():
                 "UPDATE teams SET ppt_path = %s, ppt_original_name = %s WHERE id = %s",
                 (ppt_disk_path, ppt_orig, team_id),
             )
+            lot_lbl = f"Lot #{team['lot_number']}" if team.get("lot_number") is not None else f"Team #{team_id}"
+            _log_admin_audit_tx(
+                cur,
+                category="team",
+                action="TEAM_PPT_UPLOADED",
+                title=f"Uploaded / Replaced PPT ({lot_lbl})",
+                details=f"{team['college_name']} • File: {ppt_orig}",
+                target_label=lot_lbl,
+            )
         conn.commit()
         return jsonify(
             {
@@ -1858,6 +1951,7 @@ def admin_login():
                 session["is_admin"] = True
                 session["admin_secret_ok"] = True
                 session["admin_name"] = selected_admin_name
+                session["admin_session_id"] = uuid.uuid4().hex
                 return redirect(next_url or url_for("admin_dashboard"))
             flash("Invalid admin secret code.", "error")
             return render_template(
@@ -1898,12 +1992,15 @@ def admin_logout():
     session.pop("admin_secret_ok", None)
     session.pop("admin_pending_secret", None)
     session.pop("admin_name", None)
+    session.pop("admin_session_id", None)
     return redirect(url_for("admin_login"))
 
 
 @app.route("/admin")
 @admin_required
 def admin_dashboard():
+    _get_admin_actor()
+    latest_audit_log_id = 0
     conn = get_connection(autocommit=True)
     try:
         with conn.cursor() as cur:
@@ -1982,6 +2079,9 @@ def admin_dashboard():
             general_feedback_list = cur.fetchall()
 
             settings = get_settings_dict(conn)
+            cur.execute("SELECT COALESCE(MAX(id), 0) AS max_id FROM admin_audit_logs")
+            max_audit_row = cur.fetchone()
+            latest_audit_log_id = int(max_audit_row["max_id"]) if max_audit_row else 0
     finally:
         conn.close()
 
@@ -2171,7 +2271,137 @@ def admin_dashboard():
         local_backups=list_local_backups(Config.BACKUP_FOLDER),
         backup_folder_path=os.path.abspath(Config.BACKUP_FOLDER),
         backup_state=load_backup_state(Config.BACKUP_FOLDER),
+        latest_audit_log_id=latest_audit_log_id,
+        admin_names=list(Config.ADMIN_NAMES),
     )
+
+
+@app.route("/admin/api/notifications", methods=["GET"])
+@admin_required
+def admin_poll_notifications():
+    """Returns new changes made by other admins since `since_id` without affecting the rest of the page."""
+    current_admin_name, current_session_id = _get_admin_actor()
+    raw_since = (request.args.get("since_id") or "").strip()
+    since_id = None
+    if raw_since.isdigit():
+        since_id = int(raw_since)
+
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT COALESCE(MAX(id), 0) AS max_id FROM admin_audit_logs")
+            max_row = cur.fetchone()
+            latest_id = int(max_row["max_id"]) if max_row else 0
+
+            if since_id is None:
+                return jsonify(
+                    {
+                        "success": True,
+                        "latest_id": latest_id,
+                        "new_total_count": 0,
+                        "notifications": [],
+                    }
+                )
+
+            if latest_id <= since_id:
+                return jsonify(
+                    {
+                        "success": True,
+                        "latest_id": latest_id,
+                        "new_total_count": 0,
+                        "notifications": [],
+                    }
+                )
+
+            cur.execute(
+                """
+                SELECT id, admin_name, admin_session_id, category, action, title, details, target_label, created_at
+                FROM admin_audit_logs
+                WHERE id > %s
+                ORDER BY id ASC
+                LIMIT 25
+                """,
+                (since_id,),
+            )
+            rows = cur.fetchall()
+
+        notifications = []
+        for row in rows:
+            actor_name = (row.get("admin_name") or "").strip()
+            actor_sid = (row.get("admin_session_id") or "").strip()
+            is_other_admin = (actor_name != current_admin_name) or (
+                bool(actor_sid) and bool(current_session_id) and actor_sid != current_session_id
+            )
+            if is_other_admin:
+                notifications.append(_format_audit_log_row(row))
+
+        return jsonify(
+            {
+                "success": True,
+                "latest_id": int(rows[-1]["id"]) if rows else latest_id,
+                "new_total_count": len(rows),
+                "notifications": notifications,
+            }
+        )
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/audit-logs", methods=["GET"])
+@admin_required
+def admin_get_audit_logs():
+    """Returns team changes and important admin updates history logs."""
+    category = (request.args.get("category") or "all").strip().lower()
+    if category not in ("all", "team", "important"):
+        category = "all"
+    admin_filter = (request.args.get("admin_name") or "all").strip()
+    raw_limit = (request.args.get("limit") or "120").strip()
+    limit = min(200, max(10, int(raw_limit))) if raw_limit.isdigit() else 120
+
+    clauses = []
+    params = []
+    if category != "all":
+        clauses.append("category = %s")
+        params.append(category)
+    if admin_filter and admin_filter.lower() != "all":
+        clauses.append("admin_name = %s")
+        params.append(admin_filter)
+
+    where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT id, admin_name, category, action, title, details, target_label, created_at
+                FROM admin_audit_logs
+                {where_sql}
+                ORDER BY id DESC
+                LIMIT %s
+                """,
+                tuple(params + [limit]),
+            )
+            rows = cur.fetchall()
+            cur.execute("SELECT COALESCE(MAX(id), 0) AS max_id FROM admin_audit_logs")
+            max_row = cur.fetchone()
+            latest_id = int(max_row["max_id"]) if max_row else 0
+            cur.execute("SELECT DISTINCT admin_name FROM admin_audit_logs ORDER BY admin_name ASC")
+            seen_admins = [r["admin_name"] for r in cur.fetchall() if r.get("admin_name")]
+
+        return jsonify(
+            {
+                "success": True,
+                "latest_id": latest_id,
+                "admin_names": seen_admins,
+                "logs": [_format_audit_log_row(r) for r in rows],
+            }
+        )
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
 
 
 def _team_dept_identity_keys(team):
@@ -2300,6 +2530,15 @@ def admin_verify_team(team_id):
             cur.execute("SELECT setting_key, setting_value FROM settings")
             settings_snapshot = {row["setting_key"]: row["setting_value"] for row in cur.fetchall()}
             participants_map = _fetch_participants_by_team_ids(cur, [team_id])
+            _log_admin_audit_tx(
+                cur,
+                category="team",
+                action="TEAM_APPROVED",
+                title=f"Approved Team (Lot #{lot_number})",
+                details=f"{team['college_name']} ({team['department_name']})"
+                + (" • Payment SS Verified" if mark_receipt_verified else ""),
+                target_label=f"Lot #{lot_number}",
+            )
         conn.commit()
 
         ist_now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
@@ -2413,6 +2652,21 @@ def admin_verify_teams_bulk():
                 cur.execute("SELECT setting_key, setting_value FROM settings")
                 settings_snapshot = {row["setting_key"]: row["setting_value"] for row in cur.fetchall()}
                 participants_map = _fetch_participants_by_team_ids(cur, newly_approved_ids)
+                newly_items = [item for item in approved_list if not item["already_approved"]]
+                lots_summary = ", ".join(
+                    f"Lot #{item['lot_number']} ({item['college_name']})" for item in newly_items[:5]
+                )
+                if len(newly_items) > 5:
+                    lots_summary += f" +{len(newly_items) - 5} more"
+                _log_admin_audit_tx(
+                    cur,
+                    category="team",
+                    action="TEAM_BULK_APPROVED",
+                    title=f"Bulk Approved {len(newly_items)} Team(s)",
+                    details=lots_summary
+                    + (" • Payment SS Verified" if mark_receipt_verified else ""),
+                    target_label=f"{len(newly_items)} Team(s)",
+                )
 
         conn.commit()
 
@@ -2467,7 +2721,10 @@ def admin_double_verify_receipt(team_id):
     conn = get_connection(autocommit=False)
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, verification_status FROM teams WHERE id = %s FOR UPDATE", (team_id,))
+            cur.execute(
+                "SELECT id, lot_number, college_name, department_name, verification_status FROM teams WHERE id = %s FOR UPDATE",
+                (team_id,),
+            )
             team = cur.fetchone()
             if not team:
                 conn.rollback()
@@ -2489,6 +2746,15 @@ def admin_double_verify_receipt(team_id):
                 WHERE id = %s
                 """,
                 (flag_val, flag_val, team_id),
+            )
+            lot_lbl = f"Lot #{team['lot_number']}" if team.get("lot_number") is not None else f"Team #{team_id}"
+            _log_admin_audit_tx(
+                cur,
+                category="team",
+                action="RECEIPT_VERIFIED" if verified else "RECEIPT_UNVERIFIED",
+                title=f"Payment SS {'Verified' if verified else 'Marked Not Verified'} ({lot_lbl})",
+                details=f"{team['college_name']} ({team['department_name']})",
+                target_label=lot_lbl,
             )
         conn.commit()
         return jsonify({"success": True, "team_id": team_id, "receipt_verified": verified})
@@ -2531,6 +2797,14 @@ def admin_reject_team(team_id):
             cur.execute("SELECT setting_key, setting_value FROM settings")
             settings_snapshot = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
             participants_map = _fetch_participants_by_team_ids(cur, [team_id])
+            _log_admin_audit_tx(
+                cur,
+                category="team",
+                action="TEAM_REJECTED",
+                title=f"Rejected Team: {row['college_name']}",
+                details=f"{row['department_name']} • Reason: {reason}",
+                target_label=row["college_name"],
+            )
         conn.commit()
 
         action_by = (session.get("admin_name") or "Admin").strip()
@@ -2591,7 +2865,17 @@ def admin_delete_team(team_id):
             cur.execute("SELECT setting_key, setting_value FROM settings")
             settings_snapshot = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
             participants_map = _fetch_participants_by_team_ids(cur, [team_id])
+            lot_label = f"Lot #{row['lot_number']}" if row.get("lot_number") is not None else row["verification_status"]
             cur.execute("DELETE FROM teams WHERE id = %s", (team_id,))
+            _log_admin_audit_tx(
+                cur,
+                category="team",
+                action="TEAM_DELETED",
+                title=f"Deleted Team ({lot_label})",
+                details=f"{row['college_name']} ({row['department_name']})"
+                + (f" • {row['leader_email']}" if row.get("leader_email") else ""),
+                target_label=lot_label,
+            )
         conn.commit()
         for p in (row["payment_receipt_path"], row["ppt_path"]):
             if p and os.path.exists(p):
@@ -2667,6 +2951,14 @@ def admin_delete_all_teams():
                 WHERE setting_key IN ('overall_winner_team_id', 'overall_runner_team_id')
                 """
             )
+            _log_admin_audit_tx(
+                cur,
+                category="team",
+                action="ALL_TEAMS_DELETED",
+                title=f"Deleted All Teams ({deleted_count})",
+                details=f"Permanently removed {deleted_count} team(s) across all statuses.",
+                target_label="All Teams",
+            )
         conn.commit()
         for row in rows:
             for p in (row.get("payment_receipt_path"), row.get("ppt_path")):
@@ -2728,6 +3020,13 @@ def admin_manage_qr():
     if request.method == "DELETE":
         if os.path.exists(Config.PAYMENT_QR_PATH):
             os.remove(Config.PAYMENT_QR_PATH)
+        _record_admin_audit(
+            category="important",
+            action="QR_DELETED",
+            title="Removed Payment QR Code",
+            details="Deleted uploaded payment QR image.",
+            target_label="Payment QR",
+        )
         return jsonify({"success": True})
 
     qr_file = request.files.get("qr_image")
@@ -2779,6 +3078,13 @@ def admin_manage_qr():
                 s_conn.close()
 
         _, qr_ver = _payment_qr_info()
+        _record_admin_audit(
+            category="important",
+            action="QR_UPLOADED",
+            title="Updated Payment QR Code",
+            details=(f"UPI ID: {decoded_upi_id}" if decoded_upi_id else "Uploaded / cropped new payment QR image."),
+            target_label="Payment QR",
+        )
         return jsonify(
             {
                 "success": True,
@@ -2809,6 +3115,14 @@ def admin_add_college():
         with conn.cursor() as cur:
             cur.execute("INSERT INTO colleges (name) VALUES (%s)", (name,))
             new_id = cur.lastrowid
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="COLLEGE_ADDED",
+                title=f"Added College: {name}",
+                details="Added college to registration directory.",
+                target_label=name,
+            )
         return jsonify({"success": True, "college": {"id": new_id, "name": name}})
     except Exception as exc:
         return jsonify({"success": False, "error": f"Could not add college (maybe duplicate): {exc}"}), 400
@@ -2827,10 +3141,33 @@ def admin_manage_college(college_id):
                 name = (data.get("name") or "").strip()
                 if not name:
                     return jsonify({"success": False, "error": "College name is required."}), 400
+                cur.execute("SELECT name FROM colleges WHERE id = %s", (college_id,))
+                old_row = cur.fetchone()
+                old_name = old_row["name"] if old_row else f"ID #{college_id}"
                 cur.execute("UPDATE colleges SET name = %s WHERE id = %s", (name, college_id))
+                if old_name != name:
+                    _log_admin_audit_tx(
+                        cur,
+                        category="important",
+                        action="COLLEGE_UPDATED",
+                        title=f"Renamed College",
+                        details=f"'{old_name}' -> '{name}'",
+                        target_label=name,
+                    )
                 return jsonify({"success": True})
             else:
+                cur.execute("SELECT name FROM colleges WHERE id = %s", (college_id,))
+                old_row = cur.fetchone()
+                old_name = old_row["name"] if old_row else f"ID #{college_id}"
                 cur.execute("DELETE FROM colleges WHERE id = %s", (college_id,))
+                _log_admin_audit_tx(
+                    cur,
+                    category="important",
+                    action="COLLEGE_DELETED",
+                    title=f"Deleted College: {old_name}",
+                    details="Removed college from registration directory.",
+                    target_label=old_name,
+                )
                 return jsonify({"success": True})
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
@@ -2849,11 +3186,22 @@ def admin_add_department():
     conn = get_connection(autocommit=True)
     try:
         with conn.cursor() as cur:
+            cur.execute("SELECT name FROM colleges WHERE id = %s", (int(college_id),))
+            col_row = cur.fetchone()
+            col_label = col_row["name"] if col_row else f"College #{college_id}"
             cur.execute(
                 "INSERT INTO departments (college_id, name) VALUES (%s, %s)",
                 (int(college_id), name),
             )
             new_id = cur.lastrowid
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="DEPARTMENT_ADDED",
+                title=f"Added Department: {name}",
+                details=f"College: {col_label}",
+                target_label=col_label,
+            )
         return jsonify({"success": True, "department": {"id": new_id, "college_id": int(college_id), "name": name}})
     except Exception as exc:
         return jsonify({"success": False, "error": f"Could not add department: {exc}"}), 400
@@ -2867,15 +3215,44 @@ def admin_manage_department(dept_id):
     conn = get_connection(autocommit=True)
     try:
         with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT d.name AS dept_name, c.name AS college_name
+                FROM departments d
+                LEFT JOIN colleges c ON c.id = d.college_id
+                WHERE d.id = %s
+                """,
+                (dept_id,),
+            )
+            old_row = cur.fetchone()
+            old_dept = old_row["dept_name"] if old_row else f"ID #{dept_id}"
+            col_label = old_row["college_name"] if old_row and old_row.get("college_name") else "College"
             if request.method == "PUT":
                 data = request.get_json(silent=True) or {}
                 name = (data.get("name") or "").strip()
                 if not name:
                     return jsonify({"success": False, "error": "Department name is required."}), 400
                 cur.execute("UPDATE departments SET name = %s WHERE id = %s", (name, dept_id))
+                if old_dept != name:
+                    _log_admin_audit_tx(
+                        cur,
+                        category="important",
+                        action="DEPARTMENT_UPDATED",
+                        title=f"Renamed Department ({col_label})",
+                        details=f"'{old_dept}' -> '{name}'",
+                        target_label=name,
+                    )
                 return jsonify({"success": True})
             else:
                 cur.execute("DELETE FROM departments WHERE id = %s", (dept_id,))
+                _log_admin_audit_tx(
+                    cur,
+                    category="important",
+                    action="DEPARTMENT_DELETED",
+                    title=f"Deleted Department: {old_dept}",
+                    details=f"Removed from {col_label}",
+                    target_label=col_label,
+                )
                 return jsonify({"success": True})
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
@@ -2969,6 +3346,14 @@ def admin_add_event():
                 ),
             )
             new_id = cur.lastrowid
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="EVENT_ADDED",
+                title=f"Added Event: {name}",
+                details=f"Max participants: {max_participants}" + (f" • Venue: {venue}" if venue else ""),
+                target_label=name,
+            )
         conn.commit()
         return jsonify({"success": True, "event_id": new_id, "slug": slug})
     except Exception as exc:
@@ -3004,6 +3389,14 @@ def admin_update_event(event_id):
                         }
                     ), 400
                 cur.execute("DELETE FROM events WHERE id = %s", (event_id,))
+                _log_admin_audit_tx(
+                    cur,
+                    category="important",
+                    action="EVENT_DELETED",
+                    title=f"Deleted Event: {ev['name']}",
+                    details="Removed event from schedule.",
+                    target_label=ev["name"],
+                )
             conn.commit()
             return jsonify({"success": True})
         except Exception as exc:
@@ -3076,6 +3469,14 @@ def admin_update_event(event_id):
                     event_id,
                 ),
             )
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="EVENT_UPDATED",
+                title=f"Updated Event: {name}",
+                details=f"Updated rules, timing, venue, or coordinator details for {name}.",
+                target_label=name,
+            )
         conn.commit()
         return jsonify({"success": True})
     except Exception as exc:
@@ -3114,6 +3515,14 @@ def admin_bulk_update_event_rules():
                     conn.rollback()
                     return jsonify({"success": False, "error": f"Event ID {ev_id} not found."}), 404
                 cur.execute("UPDATE events SET rules = %s WHERE id = %s", (rules_text, ev_id))
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="EVENT_RULES_BULK_UPDATED",
+                title=f"Updated Rules for {len(parsed_updates)} Event(s)",
+                details="Bulk-updated event rules.",
+                target_label="Event Rules",
+            )
         conn.commit()
         return jsonify({"success": True, "updated_count": len(parsed_updates)})
     except Exception as exc:
@@ -3133,6 +3542,14 @@ def admin_bulk_toggle_prelims():
         with conn.cursor() as cur:
             cur.execute("UPDATE events SET has_prelims = %s", (enabled,))
             updated = cur.rowcount
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="EVENT_PRELIMS_TOGGLED",
+                title=f"Prelims {'Enabled' if enabled else 'Disabled'} for All Events",
+                details=f"Updated {updated} event(s).",
+                target_label="All Events",
+            )
         conn.commit()
         return jsonify({"success": True, "enabled": bool(enabled), "updated_count": updated})
     except Exception as exc:
@@ -3216,6 +3633,14 @@ def admin_bulk_update_events():
                     """,
                     row,
                 )
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="EVENTS_BULK_UPDATED",
+                title=f"Bulk Saved {len(parsed_events)} Event(s)",
+                details="Saved updates across Events, Rules, Venues, Timings & Coordinators.",
+                target_label=f"{len(parsed_events)} Events",
+            )
         conn.commit()
         return jsonify({"success": True, "updated_count": len(parsed_events)})
     except Exception as exc:
@@ -3288,19 +3713,71 @@ def admin_update_settings():
                 return jsonify({"success": False, "error": err_msg}), 400
             data[key] = normalized
 
+    setting_labels = {
+        "event_title": "Symposium Title",
+        "overall_rules": "Overall Rules",
+        "payment_instructions": "Payment Instructions",
+        "payment_upi_id": "Payment UPI ID",
+        "payment_payee_name": "Payment Payee Name",
+        "payment_upi_mc": "Payment UPI MC",
+        "event_date": "Event Date",
+        "receipt_date": "Receipt Date",
+        "valedictory_timing": "Valedictory Timing",
+        "valedictory_venue": "Valedictory Venue",
+        "whatsapp_group_link": "WhatsApp Group Link",
+        "mail_transport": "Mail Transport",
+        "mail_api_key": "Mail API Key",
+        "mail_webhook_url": "Mail Webhook URL",
+        "mail_webhook_secret": "Mail Webhook Secret",
+        "smtp_host": "SMTP Host",
+        "smtp_port": "SMTP Port",
+        "smtp_username": "SMTP Username",
+        "smtp_password": "SMTP Password",
+        "smtp_from_name": "SMTP From Name",
+        "smtp_use_tls": "SMTP TLS",
+        "smtp_security": "SMTP Security",
+        "mail_custom_subject": "Email Subject Template",
+        "mail_custom_body": "Email Body Template",
+        "admin_notification_email": "Admin Alert Email 1",
+        "admin_notification_email_2": "Admin Alert Email 2",
+        "feedback_enabled": "Feedback Permission",
+        "overall_winner_team_id": "Overall Winner",
+        "overall_runner_team_id": "Overall Runner-Up",
+        "winners_music_enabled": "Winners Music Toggle",
+        "winners_music_volume": "Winners Music Volume",
+    }
+
     conn = get_connection(autocommit=False)
     try:
         with conn.cursor() as cur:
+            cur.execute("SELECT setting_key, setting_value FROM settings")
+            existing_settings = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
+            changed_labels = []
             for k, v in data.items():
                 if k in allowed_keys:
+                    new_val = str(v)
+                    if existing_settings.get(k) != new_val:
+                        changed_labels.append(setting_labels.get(k, k))
                     cur.execute(
                         """
                         INSERT INTO settings (setting_key, setting_value)
                         VALUES (%s, %s)
                         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
                         """,
-                        (k, str(v)),
+                        (k, new_val),
                     )
+            if changed_labels:
+                preview = ", ".join(changed_labels[:5])
+                if len(changed_labels) > 5:
+                    preview += f" (+{len(changed_labels) - 5} more)"
+                _log_admin_audit_tx(
+                    cur,
+                    category="important",
+                    action="SETTINGS_UPDATED",
+                    title=f"Updated Settings: {preview}",
+                    details=f"Modified fields: {', '.join(changed_labels)}",
+                    target_label="Settings",
+                )
         conn.commit()
         return jsonify({"success": True})
     except Exception as exc:
@@ -3340,17 +3817,33 @@ def admin_save_overall_winners():
     conn = get_connection(autocommit=False)
     try:
         with conn.cursor() as cur:
+            winner_label = "None"
+            runner_label = "None"
             for label, tid in (("Overall Winner", winner_raw), ("Overall Runner-Up", runner_raw)):
                 if tid:
                     cur.execute(
-                        "SELECT id FROM teams WHERE id = %s AND verification_status = 'APPROVED'",
+                        "SELECT id, lot_number, college_name FROM teams WHERE id = %s AND verification_status = 'APPROVED'",
                         (int(tid),),
                     )
-                    if not cur.fetchone():
+                    t_row = cur.fetchone()
+                    if not t_row:
                         conn.rollback()
                         return jsonify({"success": False, "error": f"Selected {label} team is not approved."}), 400
+                    formatted = f"Lot #{t_row['lot_number']} ({t_row['college_name']})"
+                    if label == "Overall Winner":
+                        winner_label = formatted
+                    else:
+                        runner_label = formatted
             _upsert_setting(cur, "overall_winner_team_id", winner_raw)
             _upsert_setting(cur, "overall_runner_team_id", runner_raw)
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="OVERALL_WINNERS_SAVED",
+                title="Updated Overall Champions",
+                details=f"Winner: {winner_label} | Runner-Up: {runner_label}",
+                target_label="Overall Winners",
+            )
         conn.commit()
         return jsonify({"success": True})
     except Exception as exc:
@@ -3374,6 +3867,14 @@ def admin_toggle_team_login():
             new_disabled = not current_disabled
         with conn.cursor() as cur:
             _upsert_setting(cur, "team_login_disabled", "true" if new_disabled else "false")
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="TEAM_LOGIN_TOGGLED",
+                title=f"Team Login {'Disabled' if new_disabled else 'Enabled'}",
+                details=f"Team login portal switched {'OFF (Disabled)' if new_disabled else 'ON (Enabled)'}.",
+                target_label="Team Login",
+            )
         conn.commit()
         return jsonify({"success": True, "team_login_disabled": new_disabled})
     except Exception as exc:
@@ -3402,6 +3903,14 @@ def admin_manage_winners_music():
             with conn.cursor() as cur:
                 _upsert_setting(cur, "winners_music_filename", "")
                 _upsert_setting(cur, "winners_music_original_name", "")
+                _log_admin_audit_tx(
+                    cur,
+                    category="important",
+                    action="WINNERS_MUSIC_DELETED",
+                    title="Removed Winners Background Music",
+                    details="Deleted uploaded winners announcement music.",
+                    target_label="Winners Music",
+                )
             conn.commit()
             return jsonify({"success": True})
 
@@ -3432,6 +3941,14 @@ def admin_manage_winners_music():
         with conn.cursor() as cur:
             _upsert_setting(cur, "winners_music_filename", new_fname)
             _upsert_setting(cur, "winners_music_original_name", music_file.filename.strip()[:255] or orig_name)
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="WINNERS_MUSIC_UPLOADED",
+                title="Uploaded Winners Background Music",
+                details=f"File: {music_file.filename.strip()[:255] or orig_name}",
+                target_label="Winners Music",
+            )
         conn.commit()
         _, _, music_ver = _winners_music_info({"winners_music_filename": new_fname})
         return jsonify(
@@ -3462,6 +3979,14 @@ def admin_toggle_winners_music():
             new_enabled = not current_enabled
         with conn.cursor() as cur:
             _upsert_setting(cur, "winners_music_enabled", "true" if new_enabled else "false")
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="WINNERS_MUSIC_TOGGLED",
+                title=f"Winners Music {'Enabled' if new_enabled else 'Disabled'}",
+                details=f"Public winners background music set to {'ON' if new_enabled else 'OFF'}.",
+                target_label="Winners Music",
+            )
         conn.commit()
         return jsonify({"success": True, "winners_music_enabled": new_enabled})
     except Exception as exc:
@@ -3527,6 +4052,14 @@ def admin_shutdown_symposium():
             _upsert_setting(cur, "show_results", "false")
             if disable_team_login:
                 _upsert_setting(cur, "team_login_disabled", "true")
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="COMPETITION_SHUTDOWN",
+                title="Competition Shut Down (Ended)",
+                details=f"Symposium marked ended • Team Login Disabled: {'Yes' if disable_team_login else 'No'}",
+                target_label="Competition Control",
+            )
         conn.commit()
         return jsonify(
             {
@@ -3566,6 +4099,14 @@ def admin_toggle_show_results():
 
         with conn.cursor() as cur:
             _upsert_setting(cur, "show_results", "true" if new_state else "false")
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="SHOW_RESULTS_TOGGLED",
+                title=f"Public Results {'Published (ON)' if new_state else 'Hidden (OFF)'}",
+                details=f"Overall & Event Winners public display switched {'ON' if new_state else 'OFF'}.",
+                target_label="Results Visibility",
+            )
         conn.commit()
         return jsonify({"success": True, "show_results": new_state})
     except Exception as exc:
@@ -3592,6 +4133,14 @@ def admin_toggle_start_event():
             if new_state:
                 _upsert_setting(cur, "eyis_ended", "false")
                 _upsert_setting(cur, "show_results", "false")
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="EVENT_LIVE_TOGGLED",
+                title=f"Event Live Status: {'Started' if new_state else 'Stopped'}",
+                details=f"Symposium live mode switched {'ON' if new_state else 'OFF'}.",
+                target_label="Competition Control",
+            )
         conn.commit()
         return jsonify(
             {
@@ -3620,6 +4169,14 @@ def admin_reopen_symposium():
             _upsert_setting(cur, "show_results", "false")
             if enable_team_login:
                 _upsert_setting(cur, "team_login_disabled", "false")
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="COMPETITION_REOPENED",
+                title="Reopened Competition",
+                details=f"Registrations reopened • Team Login Enabled: {'Yes' if enable_team_login else 'No'}",
+                target_label="Competition Control",
+            )
         conn.commit()
         return jsonify({"success": True, "eyis_ended": False, "event_started": False, "show_results": False})
     except Exception as exc:
@@ -3651,6 +4208,14 @@ def admin_toggle_feedback_permission():
                 """,
                 (val_str,),
             )
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="FEEDBACK_PERMISSION_TOGGLED",
+                title=f"Team Feedback Form {'Enabled (ON)' if new_state else 'Disabled (OFF)'}",
+                details=f"Team feedback submission permission set to {'ON' if new_state else 'OFF'}.",
+                target_label="Feedback",
+            )
         conn.commit()
         return jsonify({"success": True, "feedback_enabled": new_state})
     except Exception as exc:
@@ -3668,6 +4233,15 @@ def admin_delete_feedback(feedback_id):
         with conn.cursor() as cur:
             cur.execute("DELETE FROM event_feedback WHERE id = %s", (feedback_id,))
             deleted = cur.rowcount
+            if deleted:
+                _log_admin_audit_tx(
+                    cur,
+                    category="important",
+                    action="FEEDBACK_DELETED",
+                    title="Deleted Event Feedback Entry",
+                    details=f"Removed event feedback ID #{feedback_id}.",
+                    target_label="Feedback",
+                )
         conn.commit()
         if not deleted:
             return jsonify({"success": False, "error": "Feedback entry not found."}), 404
@@ -3687,6 +4261,15 @@ def admin_delete_general_feedback(gf_id):
         with conn.cursor() as cur:
             cur.execute("DELETE FROM general_feedback WHERE id = %s", (gf_id,))
             deleted = cur.rowcount
+            if deleted:
+                _log_admin_audit_tx(
+                    cur,
+                    category="important",
+                    action="GENERAL_FEEDBACK_DELETED",
+                    title="Deleted General Feedback Entry",
+                    details=f"Removed general feedback ID #{gf_id}.",
+                    target_label="Feedback",
+                )
         conn.commit()
         if not deleted:
             return jsonify({"success": False, "error": "General feedback entry not found."}), 404
@@ -3746,6 +4329,15 @@ def admin_update_participant_name(reg_id):
             if old_name != new_name:
                 cur.execute("SELECT setting_key, setting_value FROM settings")
                 settings_snapshot = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
+                lot_lbl = f"Lot #{row['lot_number']}" if row.get("lot_number") is not None else row["verification_status"]
+                _log_admin_audit_tx(
+                    cur,
+                    category="team",
+                    action="PARTICIPANT_RENAMED",
+                    title=f"Updated Participant Name ({lot_lbl})",
+                    details=f"{row['college_name']} • {row['event_name']}: '{old_name}' -> '{new_name}'",
+                    target_label=lot_lbl,
+                )
         conn.commit()
 
         if old_name != new_name:
@@ -3894,6 +4486,15 @@ def admin_update_team_college_dept(team_id):
                 cur.execute("SELECT setting_key, setting_value FROM settings")
                 settings_snapshot = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
                 participants_map = _fetch_participants_by_team_ids(cur, [team_id])
+                lot_lbl = f"Lot #{team['lot_number']}" if team.get("lot_number") is not None else team["verification_status"]
+                _log_admin_audit_tx(
+                    cur,
+                    category="team",
+                    action="TEAM_COLLEGE_DEPT_UPDATED",
+                    title=f"Updated Team College / Dept ({lot_lbl})",
+                    details=f"College: '{old_college}' -> '{college_name}' | Dept: '{old_dept}' -> '{department_name}'",
+                    target_label=lot_lbl,
+                )
         conn.commit()
 
         if changed:
@@ -4015,6 +4616,15 @@ def admin_upload_team_ppt(team_id):
             cur.execute(
                 "UPDATE teams SET ppt_path = %s, ppt_original_name = %s WHERE id = %s",
                 (ppt_disk_path, ppt_orig, team_id),
+            )
+            lot_lbl = f"Lot #{team['lot_number']}" if team.get("lot_number") is not None else f"Team #{team_id}"
+            _log_admin_audit_tx(
+                cur,
+                category="team",
+                action="TEAM_PPT_UPLOADED",
+                title=f"Uploaded / Replaced PPT ({lot_lbl})",
+                details=f"{team['college_name']} • File: {ppt_orig}",
+                target_label=lot_lbl,
             )
         conn.commit()
         return jsonify(
@@ -4469,11 +5079,17 @@ def admin_save_winners():
         with conn.cursor() as cur:
             # Reset existing ranks first
             cur.execute("UPDATE event_registrations SET winner_rank = NULL")
+            cur.execute("SELECT id, name FROM events")
+            ev_names = {int(r["id"]): r["name"] for r in cur.fetchall()}
+            cur.execute("SELECT id, lot_number FROM teams WHERE verification_status = 'APPROVED'")
+            team_lots = {int(r["id"]): r["lot_number"] for r in cur.fetchall()}
+            winner_summary_parts = []
             for ev_id_str, ranks in winners_map.items():
                 if not str(ev_id_str).isdigit() or not isinstance(ranks, dict):
                     continue
                 ev_id = int(ev_id_str)
                 used_team_ids = set()
+                ev_rank_parts = []
                 for rank_num in (1, 2, 3):
                     team_id_val = ranks.get(str(rank_num))
                     if team_id_val and str(team_id_val).isdigit():
@@ -4491,6 +5107,19 @@ def admin_save_winners():
                             "UPDATE event_registrations SET winner_rank = %s WHERE team_id = %s AND event_id = %s",
                             (rank_num, team_id_int, ev_id),
                         )
+                        lot_num = team_lots.get(team_id_int, team_id_int)
+                        ev_rank_parts.append(f"#{rank_num} Lot {lot_num}")
+                if ev_rank_parts:
+                    winner_summary_parts.append(f"{ev_names.get(ev_id, f'Event {ev_id}')}: {', '.join(ev_rank_parts)}")
+            summary_txt = "; ".join(winner_summary_parts) if winner_summary_parts else "Cleared all event winner rankings."
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="EVENT_WINNERS_SAVED",
+                title="Updated Event Winners",
+                details=summary_txt[:1000],
+                target_label="Event Winners",
+            )
         conn.commit()
         return jsonify({"success": True})
     except Exception as exc:
@@ -4538,6 +5167,13 @@ def admin_manage_signature(role):
                 os.remove(sig_path)
             except OSError as exc:
                 return jsonify({"success": False, "error": f"Could not remove {role_label} signature: {exc}"}), 500
+        _record_admin_audit(
+            category="important",
+            action="SIGNATURE_DELETED",
+            title=f"Removed {role_label} Signature",
+            details=f"Deleted {role_label} certificate signature image.",
+            target_label=f"{role_label} Signature",
+        )
         return jsonify({"success": True, "role": role_key})
 
     sig_file = request.files.get("signature_image")
@@ -4555,6 +5191,13 @@ def admin_manage_signature(role):
         with open(sig_path, "wb") as f:
             f.write(out_buf.read())
         ver = int(os.path.getmtime(sig_path))
+        _record_admin_audit(
+            category="important",
+            action="SIGNATURE_UPLOADED",
+            title=f"Uploaded {role_label} Signature",
+            details=f"Processed {role_label} signature ({out_w}x{out_h}).",
+            target_label=f"{role_label} Signature",
+        )
         return jsonify(
             {
                 "success": True,
@@ -5277,6 +5920,13 @@ def admin_send_certificates():
                 }
             )
 
+        _record_admin_audit(
+            category="important",
+            action="CERTIFICATES_DISPATCHED",
+            title=f"Dispatched Emails ({cert_scope.replace('_', ' ').title()})",
+            details=f"Sent: {sent_count}, Skipped: {skipped_count}, Failed: {failed_count} ({len(teams)} team(s) targeted)",
+            target_label="Certificate / Mail Dispatch",
+        )
         return jsonify(
             {
                 "success": failed_count == 0,
@@ -5342,6 +5992,13 @@ def admin_create_local_backup():
         with _auto_backup_lock:
             info = create_full_backup_zip(conn, Config, ev_title, backup_type="manual")
         backups = list_local_backups(Config.BACKUP_FOLDER)
+        _record_admin_audit(
+            category="important",
+            action="BACKUP_CREATED",
+            title="Created Local System Backup",
+            details=f"File: {info['filename']} ({info['size_label']})",
+            target_label="System Backup",
+        )
         return jsonify(
             {
                 "success": True,
@@ -5388,6 +6045,13 @@ def admin_delete_local_backup(filename):
         os.remove(full_path)
     except OSError as exc:
         return jsonify({"success": False, "error": f"Could not delete backup: {exc}"}), 500
+    _record_admin_audit(
+        category="important",
+        action="BACKUP_DELETED",
+        title="Deleted Local Backup",
+        details=f"Removed backup file: {os.path.basename(full_path)}",
+        target_label="System Backup",
+    )
     return jsonify({"success": True, "backups": list_local_backups(Config.BACKUP_FOLDER)})
 
 

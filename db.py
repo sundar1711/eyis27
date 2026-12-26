@@ -469,6 +469,23 @@ def ensure_database_and_tables():
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """
             )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS `admin_audit_logs` (
+                  `id` INT AUTO_INCREMENT PRIMARY KEY,
+                  `admin_name` VARCHAR(100) NOT NULL,
+                  `admin_session_id` VARCHAR(64) NOT NULL DEFAULT '',
+                  `category` VARCHAR(32) NOT NULL DEFAULT 'general',
+                  `action` VARCHAR(64) NOT NULL,
+                  `title` VARCHAR(200) NOT NULL,
+                  `details` TEXT NULL,
+                  `target_label` VARCHAR(255) NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  INDEX `idx_audit_created_at` (`created_at`),
+                  INDEX `idx_audit_category` (`category`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """
+            )
 
             # Seed colleges if empty
             cur.execute("SELECT COUNT(*) AS cnt FROM colleges")
