@@ -2121,7 +2121,6 @@ def admin_dashboard():
                     "department_name": r["department_name"],
                     "leader_email": r["leader_email"],
                     "total_amount": r["total_amount"],
-                    "receipt_verified": bool(r.get("receipt_verified")),
                     "participants": [],
                     "regs": [],
                     "winner_rank": r["winner_rank"],
@@ -2143,8 +2142,6 @@ def admin_dashboard():
     total_unique_participants = sum(t["unique_participant_count"] for t in teams)
     total_revenue = sum(t["total_amount"] for t in teams)
     latest_lot = teams[-1]["lot_number"] if teams else "—"
-    receipt_verified_count = sum(1 for t in teams if t.get("receipt_verified"))
-    receipt_unverified_count = total_teams - receipt_verified_count
 
     # Build PPT Management summaries (teams requiring PPT or having uploaded PPT)
     ppt_regs_by_team = {}
@@ -2226,8 +2223,6 @@ def admin_dashboard():
             "total_unique_participants": total_unique_participants,
             "total_revenue": total_revenue,
             "latest_lot": latest_lot,
-            "receipt_verified_count": receipt_verified_count,
-            "receipt_unverified_count": receipt_unverified_count,
             "ppt_missing_count": len(ppt_missing_teams),
             "ppt_uploaded_count": len(ppt_uploaded_teams),
             "feedback_count": feedback_count,
@@ -2393,7 +2388,7 @@ def _team_dept_identity_keys(team):
     return keys
 
 
-def _approve_team_in_tx(cur, team, mark_receipt_verified, max_lot_state, seen_dept_keys=None):
+def _approve_team_in_tx(cur, team, max_lot_state, seen_dept_keys=None):
     """Approves one team inside an open DB transaction, returning (lot_number, already_approved, conflict_msg)."""
     team_id = team["id"]
     if team["verification_status"] == "APPROVED" and team["lot_number"] is not None:
@@ -2455,11 +2450,11 @@ def _approve_team_in_tx(cur, team, mark_receipt_verified, max_lot_state, seen_de
             verification_status = 'APPROVED',
             verified_at = NOW(),
             rejection_reason = NULL,
-            receipt_verified = %s,
-            receipt_verified_at = CASE WHEN %s = 1 THEN NOW() ELSE NULL END
+            receipt_verified = 1,
+            receipt_verified_at = NOW()
         WHERE id = %s
         """,
-        (lot_number, mark_receipt_verified, mark_receipt_verified, team_id),
+        (lot_number, team_id),
     )
     _rename_team_ppt_by_lot(
         cur,
@@ -2478,9 +2473,6 @@ def _approve_team_in_tx(cur, team, mark_receipt_verified, max_lot_state, seen_de
 @admin_required
 def admin_verify_team(team_id):
     """Approves a pending/rejected team, assigns the next sequential Lot Number, and unlocks events."""
-    data = request.get_json(silent=True) or {}
-    mark_receipt_verified = 1 if bool(data.get("receipt_verified")) else 0
-
     conn = get_connection(autocommit=False)
     try:
         with conn.cursor() as cur:
@@ -2491,7 +2483,7 @@ def admin_verify_team(team_id):
                 return jsonify({"success": False, "error": "Team not found."}), 404
 
             lot_number, already_approved, conflict_msg = _approve_team_in_tx(
-                cur, team, mark_receipt_verified, max_lot_state=[None]
+                cur, team, max_lot_state=[None]
             )
             if conflict_msg:
                 conn.rollback()
@@ -2502,7 +2494,6 @@ def admin_verify_team(team_id):
                     {
                         "success": True,
                         "lot_number": lot_number,
-                        "receipt_verified": bool(team.get("receipt_verified")),
                     }
                 )
             cur.execute("SELECT setting_key, setting_value FROM settings")
@@ -2513,8 +2504,7 @@ def admin_verify_team(team_id):
                 category="team",
                 action="TEAM_APPROVED",
                 title=f"Approved Team (Lot #{lot_number})",
-                details=f"{team['college_name']} ({team['department_name']})"
-                + (" • Payment SS Verified" if mark_receipt_verified else ""),
+                details=f"{team['college_name']} ({team['department_name']})",
                 target_label=f"Lot #{lot_number}",
             )
         conn.commit()
@@ -2541,7 +2531,6 @@ def admin_verify_team(team_id):
             {
                 "success": True,
                 "lot_number": lot_number,
-                "receipt_verified": bool(mark_receipt_verified),
             }
         )
     except Exception as exc:
@@ -2576,8 +2565,6 @@ def admin_verify_teams_bulk():
     if not team_ids:
         return jsonify({"success": False, "error": "No valid team IDs provided."}), 400
 
-    mark_receipt_verified = 1 if bool(data.get("receipt_verified")) else 0
-
     conn = get_connection(autocommit=False)
     try:
         with conn.cursor() as cur:
@@ -2606,7 +2593,6 @@ def admin_verify_teams_bulk():
                 lot_number, already_approved, conflict_msg = _approve_team_in_tx(
                     cur,
                     team,
-                    mark_receipt_verified,
                     max_lot_state=max_lot_state,
                     seen_dept_keys=seen_dept_keys,
                 )
@@ -2641,8 +2627,7 @@ def admin_verify_teams_bulk():
                     category="team",
                     action="TEAM_BULK_APPROVED",
                     title=f"Bulk Approved {len(newly_items)} Team(s)",
-                    details=lots_summary
-                    + (" • Payment SS Verified" if mark_receipt_verified else ""),
+                    details=lots_summary,
                     target_label=f"{len(newly_items)} Team(s)",
                 )
 
@@ -2676,66 +2661,8 @@ def admin_verify_teams_bulk():
                 "success": True,
                 "approved_count": len(approved_list),
                 "approved_teams": approved_list,
-                "receipt_verified": bool(mark_receipt_verified),
             }
         )
-    except Exception as exc:
-        conn.rollback()
-        return jsonify({"success": False, "error": str(exc)}), 500
-    finally:
-        conn.close()
-
-
-@app.route("/admin/api/teams/<int:team_id>/receipt-verify", methods=["POST"])
-@admin_required
-def admin_double_verify_receipt(team_id):
-    """Marks an approved team's payment receipt as double-verified or not verified."""
-    data = request.get_json(silent=True) or {}
-    if "verified" not in data:
-        return jsonify({"success": False, "error": "Missing 'verified' flag."}), 400
-    verified = bool(data.get("verified"))
-    flag_val = 1 if verified else 0
-
-    conn = get_connection(autocommit=False)
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id, lot_number, college_name, department_name, verification_status FROM teams WHERE id = %s FOR UPDATE",
-                (team_id,),
-            )
-            team = cur.fetchone()
-            if not team:
-                conn.rollback()
-                return jsonify({"success": False, "error": "Team not found."}), 404
-            if team["verification_status"] != "APPROVED":
-                conn.rollback()
-                return jsonify(
-                    {
-                        "success": False,
-                        "error": "Only approved teams can have their receipt double-verification status updated.",
-                    }
-                ), 400
-
-            cur.execute(
-                """
-                UPDATE teams
-                SET receipt_verified = %s,
-                    receipt_verified_at = CASE WHEN %s = 1 THEN NOW() ELSE NULL END
-                WHERE id = %s
-                """,
-                (flag_val, flag_val, team_id),
-            )
-            lot_lbl = f"Lot #{team['lot_number']}" if team.get("lot_number") is not None else f"Team #{team_id}"
-            _log_admin_audit_tx(
-                cur,
-                category="team",
-                action="RECEIPT_VERIFIED" if verified else "RECEIPT_UNVERIFIED",
-                title=f"Payment SS {'Verified' if verified else 'Marked Not Verified'} ({lot_lbl})",
-                details=f"{team['college_name']} ({team['department_name']})",
-                target_label=lot_lbl,
-            )
-        conn.commit()
-        return jsonify({"success": True, "team_id": team_id, "receipt_verified": verified})
     except Exception as exc:
         conn.rollback()
         return jsonify({"success": False, "error": str(exc)}), 500

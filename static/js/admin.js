@@ -101,22 +101,14 @@
   function applyApprovedTeamsFilters() {
     const searchInput = document.getElementById("teamSearchInput");
     const eventFilter = document.getElementById("approvedEventFilter");
-    const receiptFilter = document.getElementById("approvedReceiptFilter");
     const q = searchInput ? searchInput.value.trim().toLowerCase() : "";
     const evId = eventFilter ? eventFilter.value : "all";
-    const rcFilter = receiptFilter ? receiptFilter.value : "all";
-
-    function matchesReceipt(row) {
-      if (rcFilter === "all") return true;
-      const isVerified = row.dataset.receiptVerified === "1";
-      return rcFilter === "verified" ? isVerified : !isVerified;
-    }
 
     // Filter By-Lot rows
     document.querySelectorAll(".team-row").forEach((row) => {
       const matchesQuery = !q || row.dataset.search.includes(q);
       const matchesEvent = evId === "all" || (row.dataset.eventIds || "").includes("," + evId + ",");
-      row.style.display = matchesQuery && matchesEvent && matchesReceipt(row) ? "" : "none";
+      row.style.display = matchesQuery && matchesEvent ? "" : "none";
     });
 
     // Filter By-Event cards & rows
@@ -129,7 +121,7 @@
       card.style.display = "block";
       card.querySelectorAll(".approved-ev-row").forEach((row) => {
         const matchesQuery = !q || row.dataset.search.includes(q);
-        row.style.display = matchesQuery && matchesReceipt(row) ? "" : "none";
+        row.style.display = matchesQuery ? "" : "none";
       });
     });
   }
@@ -141,10 +133,6 @@
   const approvedEventFilter = document.getElementById("approvedEventFilter");
   if (approvedEventFilter) {
     approvedEventFilter.addEventListener("change", applyApprovedTeamsFilters);
-  }
-  const approvedReceiptFilter = document.getElementById("approvedReceiptFilter");
-  if (approvedReceiptFilter) {
-    approvedReceiptFilter.addEventListener("change", applyApprovedTeamsFilters);
   }
 
   // Edit participant name
@@ -313,14 +301,12 @@
       ${info.deptName ? `<div><strong>Department:</strong> ${escapeHtmlText(info.deptName)}</div>` : ""}
       <div><strong>Fee Amount:</strong> ₹${escapeHtmlText(info.totalAmount || "0")}</div>
     `;
-    document.getElementById("approveTeamMarkReceiptVerified").checked = false;
     document.getElementById("approveStep2ErrorBox").style.display = "none";
     document.getElementById("approveTeamStep2Modal").classList.add("open");
   };
 
   window.executeApproveTeam = async function () {
     const teamId = document.getElementById("approveTeamTargetId").value;
-    const markReceiptVerified = document.getElementById("approveTeamMarkReceiptVerified").checked;
     const errBox = document.getElementById("approveStep2ErrorBox");
     const btn = document.getElementById("executeApproveTeamBtn");
 
@@ -333,7 +319,7 @@
       const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ receipt_verified: markReceiptVerified }),
+        body: JSON.stringify({}),
       });
       let data = {};
       try {
@@ -606,7 +592,6 @@
       )
       .join("");
     document.getElementById("bulkApproveStep2Summary").innerHTML = summaryHtml;
-    document.getElementById("bulkApproveMarkReceiptVerified").checked = false;
     document.getElementById("bulkApproveStep2ErrorBox").style.display = "none";
     document.getElementById("executeBulkApproveBtn").textContent =
       `Confirm Approve ${bulkPendingApproveItems.length} Team(s) & Assign Lots`;
@@ -616,7 +601,6 @@
   window.executeBulkApproveTeams = async function () {
     if (!bulkPendingApproveItems.length) return;
     const teamIds = bulkPendingApproveItems.map((item) => Number(item.teamId));
-    const markReceiptVerified = document.getElementById("bulkApproveMarkReceiptVerified").checked;
     const errBox = document.getElementById("bulkApproveStep2ErrorBox");
     const btn = document.getElementById("executeBulkApproveBtn");
 
@@ -631,7 +615,6 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           team_ids: teamIds,
-          receipt_verified: markReceiptVerified,
         }),
       });
       let data = {};
@@ -660,112 +643,6 @@
     } finally {
       btn.disabled = false;
       btn.textContent = origText;
-    }
-  };
-
-  // Approved Team Receipt Double-Verification Modal Flow
-  window.openDoubleVerifyReceiptModal = function (btn) {
-    if (!btn || !btn.dataset) return;
-    const teamId = btn.dataset.teamId;
-    const lotNo = btn.dataset.lot || "";
-    const collegeName = btn.dataset.college || "";
-    const deptName = btn.dataset.dept || "";
-    const totalAmount = btn.dataset.amount || "0";
-    const receiptUrl = btn.dataset.receiptUrl || `/admin/files/receipt/${encodeURIComponent(teamId)}`;
-    const isVerified = btn.dataset.verified === "1";
-
-    document.getElementById("doubleVerifyTeamId").value = teamId;
-    document.getElementById("doubleVerifyDetailsBox").innerHTML = `
-      <div><strong>Lot Number:</strong> ${escapeHtmlText(lotNo)}</div>
-      <div><strong>College:</strong> ${escapeHtmlText(collegeName)}</div>
-      <div><strong>Department:</strong> ${escapeHtmlText(deptName)}</div>
-      <div><strong>Fee Amount:</strong> ₹${escapeHtmlText(totalAmount)}</div>
-    `;
-    document.getElementById("doubleVerifyReceiptLink").href = receiptUrl;
-
-    const statusBadge = document.getElementById("doubleVerifyCurrentStatusBadge");
-    statusBadge.textContent = isVerified ? "Current Status: Payment SS Verified" : "Current Status: SS Not Verified";
-    statusBadge.className = "event-badge " + (isVerified ? "badge-success" : "badge-warning");
-
-    document.getElementById("doubleVerifyErrorBox").style.display = "none";
-    document.getElementById("doubleVerifyReceiptModal").classList.add("open");
-  };
-
-  function updateReceiptVerifySummary() {
-    const badge = document.getElementById("receiptVerifySummaryBadge");
-    if (!badge) return;
-    const rows = document.querySelectorAll(".team-row");
-    let verifiedCount = 0;
-    let totalCount = rows.length;
-    rows.forEach((r) => {
-      if (r.dataset.receiptVerified === "1") verifiedCount += 1;
-    });
-    const unverifiedCount = Math.max(0, totalCount - verifiedCount);
-    badge.textContent = `Payment SS Check: ${verifiedCount} Verified · ${unverifiedCount} Not Verified`;
-    badge.className = "event-badge " + (unverifiedCount === 0 ? "badge-success" : "badge-warning");
-  }
-
-  window.submitDoubleVerifyReceipt = async function (verified) {
-    const teamId = document.getElementById("doubleVerifyTeamId").value;
-    const errBox = document.getElementById("doubleVerifyErrorBox");
-    const verifyBtn = document.getElementById("markReceiptVerifiedBtn");
-    const unverifyBtn = document.getElementById("markReceiptUnverifiedBtn");
-
-    errBox.style.display = "none";
-    verifyBtn.disabled = true;
-    unverifyBtn.disabled = true;
-
-    try {
-      const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}/receipt-verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ verified: !!verified }),
-      });
-      let data = {};
-      try {
-        data = await resp.json();
-      } catch (_) {
-        data = { success: false, error: `Server returned status ${resp.status}.` };
-      }
-      if (!resp.ok || !data.success) {
-        errBox.textContent = data.error || "Failed to update Payment SS verification status.";
-        errBox.style.display = "block";
-        return;
-      }
-
-      const flagStr = data.receipt_verified ? "1" : "0";
-      document.querySelectorAll(`[data-team-id="${teamId}"].team-row, [data-team-id="${teamId}"].approved-ev-row`).forEach((row) => {
-        row.dataset.receiptVerified = flagStr;
-      });
-      document.querySelectorAll(`[data-receipt-badge="${teamId}"]`).forEach((b) => {
-        b.textContent = data.receipt_verified ? "Payment SS Verified" : "SS Not Verified";
-        b.className = "event-badge " + (data.receipt_verified ? "badge-success" : "badge-warning");
-      });
-      document.querySelectorAll(`[data-receipt-btn="${teamId}"]`).forEach((b) => {
-        b.dataset.verified = flagStr;
-        b.className = "btn " + (data.receipt_verified ? "btn-secondary" : "btn-success") + " btn-sm";
-        if (b.closest("#teamsByLotView")) {
-          b.textContent = data.receipt_verified ? "Re-verify SS" : "Verify SS";
-        } else {
-          b.textContent = data.receipt_verified ? "Re-verify SS" : "Double Verify SS";
-        }
-      });
-
-      updateReceiptVerifySummary();
-      applyApprovedTeamsFilters();
-      closeModal("doubleVerifyReceiptModal");
-      showAdminToast(
-        data.receipt_verified
-          ? "Approved team Payment SS marked as Verified."
-          : "Approved team Payment SS marked as Not Verified.",
-        false
-      );
-    } catch (err) {
-      errBox.textContent = "Network error while updating Payment SS verification status.";
-      errBox.style.display = "block";
-    } finally {
-      verifyBtn.disabled = false;
-      unverifyBtn.disabled = false;
     }
   };
 

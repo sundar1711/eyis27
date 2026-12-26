@@ -459,18 +459,8 @@
           <button type="button" class="btn btn-secondary btn-sm approved-view-btn" data-view="by-lot" onclick="switchApprovedTeamsView('by-lot', this)">
             All Teams (By Lot No.)
           </button>
-          {% if teams %}
-          <span id="receiptVerifySummaryBadge" class="event-badge {{ 'badge-success' if stats.receipt_unverified_count == 0 else 'badge-warning' }}">
-            Payment SS Check: {{ stats.receipt_verified_count }} Verified &middot; {{ stats.receipt_unverified_count }} Not Verified
-          </span>
-          {% endif %}
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-          <select id="approvedReceiptFilter" class="form-control" style="width: auto; min-width: 170px; padding: 8px 12px;">
-            <option value="all">All Payment SS Status</option>
-            <option value="verified">Payment SS Verified</option>
-            <option value="unverified">Payment SS Not Verified</option>
-          </select>
           <select id="approvedEventFilter" class="form-control" style="width: auto; min-width: 190px; padding: 8px 12px;">
             <option value="all">All Events</option>
             {% for ev in events %}
@@ -510,14 +500,9 @@
               </thead>
               <tbody>
                 {% for entry in ev_teams %}
-                <tr class="approved-ev-row" data-team-id="{{ entry.team_id }}" data-receipt-verified="{{ '1' if entry.receipt_verified else '0' }}" data-search="{{ entry.lot_number }} {{ entry.college_name|lower }} {{ entry.department_name|lower }} {{ entry.leader_email|lower }} {{ (entry.participants | join(' '))|lower }}">
+                <tr class="approved-ev-row" data-team-id="{{ entry.team_id }}" data-search="{{ entry.lot_number }} {{ entry.college_name|lower }} {{ entry.department_name|lower }} {{ entry.leader_email|lower }} {{ (entry.participants | join(' '))|lower }}">
                   <td>
                     <span class="lot-pill">{{ entry.lot_number }}</span>
-                    <div style="margin-top: 6px;">
-                      <span class="event-badge {{ 'badge-success' if entry.receipt_verified else 'badge-warning' }}" data-receipt-badge="{{ entry.team_id }}">
-                        {{ 'Payment SS Verified' if entry.receipt_verified else 'SS Not Verified' }}
-                      </span>
-                    </div>
                   </td>
                   <td>
                     <strong data-team-college="{{ entry.team_id }}">{{ entry.college_name }}</strong><br />
@@ -573,21 +558,6 @@
                       <a href="{{ url_for('admin_download_payment_receipts_zip', team_id=entry.team_id) }}" class="btn btn-secondary btn-sm" title="Download generated Payment Receipt as ZIP">
                         Receipt ZIP
                       </a>
-                      <button
-                        type="button"
-                        class="btn {{ 'btn-secondary' if entry.receipt_verified else 'btn-success' }} btn-sm"
-                        data-receipt-btn="{{ entry.team_id }}"
-                        data-team-id="{{ entry.team_id }}"
-                        data-lot="{{ entry.lot_number }}"
-                        data-college="{{ entry.college_name }}"
-                        data-dept="{{ entry.department_name }}"
-                        data-amount="{{ entry.total_amount }}"
-                        data-receipt-url="{{ url_for('admin_download_receipt', team_id=entry.team_id) }}"
-                        data-verified="{{ '1' if entry.receipt_verified else '0' }}"
-                        onclick="openDoubleVerifyReceiptModal(this)"
-                      >
-                        {{ 'Re-verify SS' if entry.receipt_verified else 'Double Verify SS' }}
-                      </button>
                       <a href="{{ url_for('admin_export_team_verification_pdf', team_id=entry.team_id) }}" class="btn btn-primary btn-sm">
                         Team PDF
                       </a>
@@ -640,7 +610,7 @@
             {% for t in teams %}
             {% set t_groups = regs_grouped_by_team.get(t.id, []) %}
             {% set t_ev_ids = t_groups | map(attribute='event_id') | list %}
-            <tr class="team-row" data-team-id="{{ t.id }}" data-receipt-verified="{{ '1' if t.receipt_verified else '0' }}" data-event-ids=",{{ t_ev_ids | join(',') }}," data-search="{{ t.lot_number }} {{ t.college_name|lower }} {{ t.department_name|lower }} {{ t.leader_email|lower }} {% for g in t_groups %}{{ g.event_name|lower }} {% for reg in g.regs %}{{ reg.participant_name|lower }} {% endfor %}{% endfor %}">
+            <tr class="team-row" data-team-id="{{ t.id }}" data-event-ids=",{{ t_ev_ids | join(',') }}," data-search="{{ t.lot_number }} {{ t.college_name|lower }} {{ t.department_name|lower }} {{ t.leader_email|lower }} {% for g in t_groups %}{{ g.event_name|lower }} {% for reg in g.regs %}{{ reg.participant_name|lower }} {% endfor %}{% endfor %}">
               <td><span class="lot-pill">{{ t.lot_number }}</span></td>
               <td>
                 <strong data-team-college="{{ t.id }}">{{ t.college_name }}</strong><br />
@@ -694,11 +664,6 @@
               </td>
               <td>
                 <div><strong>₹{{ t.total_amount }}</strong> ({{ t.unique_participant_count }} pax)</div>
-                <div style="margin-top: 6px;">
-                  <span class="event-badge {{ 'badge-success' if t.receipt_verified else 'badge-warning' }}" data-receipt-badge="{{ t.id }}">
-                    {{ 'Payment SS Verified' if t.receipt_verified else 'SS Not Verified' }}
-                  </span>
-                </div>
                 <div style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px;">
                   <a href="{{ url_for('admin_download_receipt', team_id=t.id) }}" target="_blank" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;" title="View payment screenshot uploaded by team">
                     Payment SS
@@ -709,22 +674,6 @@
                   <a href="{{ url_for('admin_download_payment_receipts_zip', team_id=t.id) }}" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;" title="Download generated Payment Receipt as ZIP">
                     Receipt ZIP
                   </a>
-                  <button
-                    type="button"
-                    class="btn {{ 'btn-secondary' if t.receipt_verified else 'btn-success' }} btn-sm"
-                    style="padding: 4px 8px; font-size: 0.76rem;"
-                    data-receipt-btn="{{ t.id }}"
-                    data-team-id="{{ t.id }}"
-                    data-lot="{{ t.lot_number }}"
-                    data-college="{{ t.college_name }}"
-                    data-dept="{{ t.department_name }}"
-                    data-amount="{{ t.total_amount }}"
-                    data-receipt-url="{{ url_for('admin_download_receipt', team_id=t.id) }}"
-                    data-verified="{{ '1' if t.receipt_verified else '0' }}"
-                    onclick="openDoubleVerifyReceiptModal(this)"
-                  >
-                    {{ 'Re-verify SS' if t.receipt_verified else 'Verify SS' }}
-                  </button>
                   {% if t.ppt_path %}
                   <a href="{{ url_for('admin_download_ppt', team_id=t.id) }}" class="btn btn-secondary btn-sm" style="padding: 4px 8px; font-size: 0.76rem;">
                     PPT File
@@ -2869,13 +2818,6 @@ function doPost(e) {
       <strong>Final Confirmation:</strong> Approving this team will assign the next sequential <strong>Lot Number</strong> and add all participants to their selected events.
     </div>
     <div id="approveTeamStep2Summary" class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 0.92rem; display: grid; gap: 6px;"></div>
-    <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.9rem; margin-bottom: 12px;">
-      <input type="checkbox" id="approveTeamMarkReceiptVerified" style="margin-top: 3px; width: 16px; height: 16px;" />
-      <span>
-        Also mark uploaded Payment SS as <strong>Double-Verified ("Payment SS Verified")</strong> now
-        <span style="display: block; font-size: 0.8rem; color: var(--text-secondary);">Leave unchecked if uploaded Payment SS will be double-verified separately in the Approved Teams tab.</span>
-      </span>
-    </label>
     <div id="approveStep2ErrorBox" class="alert alert-error" style="display: none;"></div>
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" onclick="closeModal('approveTeamStep2Modal')">Cancel</button>
@@ -2918,52 +2860,12 @@ function doPost(e) {
       <strong>Final Confirmation:</strong> Approving these selected teams will assign sequential <strong>Lot Numbers</strong> (in submission order) and unlock all selected events for their participants.
     </div>
     <div id="bulkApproveStep2Summary" class="sub-panel-box" style="max-height: 240px; overflow-y: auto; padding: 12px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 0.9rem; display: grid; gap: 6px;"></div>
-    <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.9rem; margin-bottom: 12px;">
-      <input type="checkbox" id="bulkApproveMarkReceiptVerified" style="margin-top: 3px; width: 16px; height: 16px;" />
-      <span>
-        Also mark uploaded Payment SS as <strong>Double-Verified ("Payment SS Verified")</strong> for all selected teams now
-        <span style="display: block; font-size: 0.8rem; color: var(--text-secondary);">Leave unchecked if uploaded Payment SS will be double-verified individually in the Approved Teams tab.</span>
-      </span>
-    </label>
     <div id="bulkApproveStep2ErrorBox" class="alert alert-error" style="display: none;"></div>
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" onclick="closeModal('bulkApproveStep2Modal')">Cancel</button>
       <button type="button" class="btn btn-success" id="executeBulkApproveBtn" onclick="executeBulkApproveTeams()">
         Confirm Approve Selected &amp; Assign Lots
       </button>
-    </div>
-  </div>
-</div>
-
-<!-- Double Verify Approved Team Receipt Modal -->
-<div class="modal-backdrop" id="doubleVerifyReceiptModal">
-  <div class="modal-dialog">
-    <div class="modal-header">
-      <h3 class="modal-title">Double Verify Approved Team Payment SS</h3>
-      <button type="button" class="modal-close" onclick="closeModal('doubleVerifyReceiptModal')">&times;</button>
-    </div>
-    <input type="hidden" id="doubleVerifyTeamId" />
-    <div id="doubleVerifyDetailsBox" class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 0.92rem; display: grid; gap: 6px;"></div>
-    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px;">
-      <a id="doubleVerifyReceiptLink" href="#" target="_blank" class="btn btn-primary btn-sm">
-        View Uploaded Payment SS
-      </a>
-      <span id="doubleVerifyCurrentStatusBadge" class="event-badge badge-warning">SS Not Verified</span>
-    </div>
-    <p style="margin: 0 0 12px; font-size: 0.88rem; color: var(--text-secondary);">
-      Verify whether this approved team's uploaded payment screenshot (Payment SS) is valid and matches the fee amount, or mark it as <strong>SS Not Verified</strong>.
-    </p>
-    <div id="doubleVerifyErrorBox" class="alert alert-error" style="display: none;"></div>
-    <div class="modal-actions" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-      <button type="button" class="btn btn-secondary" onclick="closeModal('doubleVerifyReceiptModal')">Cancel</button>
-      <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-        <button type="button" class="btn btn-danger" id="markReceiptUnverifiedBtn" onclick="submitDoubleVerifyReceipt(false)">
-          Mark SS Not Verified
-        </button>
-        <button type="button" class="btn btn-success" id="markReceiptVerifiedBtn" onclick="submitDoubleVerifyReceipt(true)">
-          Mark Payment SS Verified
-        </button>
-      </div>
     </div>
   </div>
 </div>
