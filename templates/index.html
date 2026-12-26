@@ -149,6 +149,15 @@
     modal.addEventListener("click", function (e) {
       if (e.target === modal) closeModal();
     });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" || !modal.classList.contains("open")) return;
+      const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
+      if (tag === "BUTTON" || tag === "A") return;
+      if (!proceedBtn.disabled) {
+        e.preventDefault();
+        proceedBtn.click();
+      }
+    });
   })();
 </script>
 {% endblock %}

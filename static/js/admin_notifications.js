@@ -10,6 +10,7 @@
   const historyFooterCloseBtn = document.getElementById("adminHistoryFooterCloseBtn");
   const historyListEl = document.getElementById("adminHistoryList");
   const historyRefreshBtn = document.getElementById("adminHistoryRefreshBtn");
+  const historyClearBtn = document.getElementById("adminHistoryClearBtn");
   const historyAdminFilter = document.getElementById("adminHistoryAdminFilter");
   const historyStatusText = document.getElementById("adminHistoryStatusText");
   const filterBtns = document.querySelectorAll(".admin-history-filter-btn");
@@ -351,10 +352,56 @@
       fetchHistoryLogs(false);
     });
   }
+  async function clearHistoryLogs() {
+    if (historyInFlight) return;
+    if (!confirm("Clear all Admin Change & Activity History logs? This cannot be undone.")) return;
+    const origText = historyClearBtn ? historyClearBtn.textContent : "";
+    if (historyClearBtn) {
+      historyClearBtn.disabled = true;
+      historyClearBtn.textContent = "Clearing...";
+    }
+    try {
+      const resp = await fetch("/admin/api/audit-logs", {
+        method: "DELETE",
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        if (historyStatusText) {
+          historyStatusText.textContent = (data && data.error) || "Could not clear history logs.";
+        }
+        return;
+      }
+      unreadCount = 0;
+      updateUnreadBadge();
+      if (historyAdminFilter) {
+        historyAdminFilter.value = "all";
+      }
+      renderHistoryLogs([]);
+      if (historyStatusText) {
+        const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        historyStatusText.textContent = "History cleared at " + nowStr + " (10s auto-refresh; page untouched).";
+      }
+    } catch (_) {
+      if (historyStatusText) {
+        historyStatusText.textContent = "Network error while clearing history logs.";
+      }
+    } finally {
+      if (historyClearBtn) {
+        historyClearBtn.disabled = false;
+        historyClearBtn.textContent = origText;
+      }
+    }
+  }
+
   if (historyRefreshBtn) {
     historyRefreshBtn.addEventListener("click", function () {
       fetchHistoryLogs(false);
     });
+  }
+  if (historyClearBtn) {
+    historyClearBtn.addEventListener("click", clearHistoryLogs);
   }
 
   // Isolated 10-second polling timer for the notification module ONLY

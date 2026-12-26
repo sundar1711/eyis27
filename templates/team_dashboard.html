@@ -520,6 +520,17 @@
     waModal.addEventListener("click", function (e) {
       if (e.target === waModal) closeWaModal();
     });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" || !waModal.classList.contains("open")) return;
+      const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
+      if (tag === "BUTTON" || tag === "A") return;
+      e.preventDefault();
+      if (joinBtn) {
+        joinBtn.click();
+      } else if (dismissBtn) {
+        dismissBtn.click();
+      }
+    });
   })();
 </script>
 {% if requires_ppt_team and not team.ppt_path %}

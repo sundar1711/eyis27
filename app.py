@@ -2377,6 +2377,25 @@ def admin_get_audit_logs():
         conn.close()
 
 
+@app.route("/admin/api/audit-logs", methods=["DELETE"])
+@admin_required
+def admin_clear_audit_logs():
+    """Clears all recorded admin change history logs while preserving AUTO_INCREMENT."""
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM admin_audit_logs")
+            deleted_count = cur.rowcount
+            cur.execute("SELECT COALESCE(MAX(id), 0) AS max_id FROM admin_audit_logs")
+            max_row = cur.fetchone()
+            latest_id = int(max_row["max_id"]) if max_row else 0
+        return jsonify({"success": True, "deleted_count": deleted_count, "latest_id": latest_id})
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
 def _team_dept_identity_keys(team):
     keys = set()
     if team.get("college_id") is not None and team.get("department_id") is not None:

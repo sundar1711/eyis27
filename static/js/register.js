@@ -546,6 +546,28 @@
     });
   }
 
+  // Enter key support on registration form & confirmation/demo modals
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" || e.isComposing) return;
+    const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
+    if (tag === "BUTTON" || tag === "A" || tag === "TEXTAREA" || tag === "SUMMARY") return;
+
+    if (demoModal && demoModal.classList.contains("open")) {
+      e.preventDefault();
+      if (okDemoBtn) okDemoBtn.click();
+      return;
+    }
+    if (confirmModal && confirmModal.classList.contains("open")) {
+      e.preventDefault();
+      if (finalSubmitBtn && !finalSubmitBtn.disabled) finalSubmitBtn.click();
+      return;
+    }
+    if (form && e.target && form.contains(e.target) && (tag === "INPUT" || tag === "SELECT")) {
+      e.preventDefault();
+      if (reviewSubmitBtn && !reviewSubmitBtn.disabled) reviewSubmitBtn.click();
+    }
+  });
+
   // Sync initial UI state (e.g., if browser restored checkbox/input values on back navigation)
   document.querySelectorAll(".event-checkbox").forEach((chk) => {
     const card = chk.closest(".event-reg-card");

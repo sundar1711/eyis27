@@ -126,6 +126,8 @@
           b.setAttribute("aria-pressed", isSelected ? "true" : "false");
         });
         if (adminSelectErr) adminSelectErr.style.display = "none";
+        const secretInp = document.getElementById("secret_code");
+        if (secretInp) secretInp.focus();
       });
     });
   }

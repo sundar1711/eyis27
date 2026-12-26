@@ -3351,4 +3351,157 @@
     if (lots) params.set("lots", lots);
     window.location.href = "/admin/reports/event-pdf?" + params.toString();
   };
+
+  // ---------------- Universal Enter Key Support Across All Admin Sections & Modals ----------------
+  function clickBtnById(id) {
+    const el = document.getElementById(id);
+    if (el && !el.disabled) {
+      el.click();
+      return true;
+    }
+    return false;
+  }
+
+  function clickSelectorIn(root, selector) {
+    if (!root) return false;
+    const el = root.querySelector(selector);
+    if (el && !el.disabled) {
+      el.click();
+      return true;
+    }
+    return false;
+  }
+
+  const modalEnterHandlers = {
+    editParticipantModal: () => submitParticipantEdit(),
+    editTeamCollegeDeptModal: () => submitTeamCollegeDeptEdit(),
+    shutdownStep1Modal: () => proceedToShutdownStep2(),
+    shutdownStep2Modal: () => clickBtnById("executeShutdownBtn"),
+    editAllEventRulesModal: () => clickBtnById("saveAllEventRulesBtn"),
+    publishStep1Modal: () => proceedToPublishStep2(),
+    publishStep2Modal: () => clickBtnById("executePublishBtn"),
+    approveTeamStep1Modal: () => proceedToApproveTeamStep2(),
+    approveTeamStep2Modal: () => clickBtnById("executeApproveTeamBtn"),
+    bulkApproveStep1Modal: () => proceedToBulkApproveStep2(),
+    bulkApproveStep2Modal: () => clickBtnById("executeBulkApproveBtn"),
+    removeTeamStep1Modal: () => proceedToRemoveTeamStep2(),
+    removeTeamStep2Modal: () => clickBtnById("executeRemoveTeamBtn"),
+    deleteAllTeamsStep1Modal: () => proceedToDeleteAllTeamsStep2(),
+    deleteAllTeamsStep2Modal: () => clickBtnById("executeDeleteAllTeamsBtn"),
+    adminHistoryModal: () => clickBtnById("adminHistoryRefreshBtn"),
+  };
+
+  const exactIdEnterHandlers = {
+    verificationWhatsappLinkInput: () => clickBtnById("saveWaLinkBtn"),
+    adminNotificationEmailInput: () => clickBtnById("saveAdminNotifEmailBtn"),
+    adminNotificationEmail2Input: () => clickBtnById("saveAdminNotifEmailBtn"),
+    settingEventDate: () => saveGlobalSettings(),
+    settingValedictoryTiming: () => saveGlobalSettings(),
+    settingValedictoryVenue: () => saveGlobalSettings(),
+    settingWhatsappGroupLink: () => saveGlobalSettings(),
+    settingPaymentUpiId: () => saveGlobalSettings(),
+    settingPaymentPayeeName: () => saveGlobalSettings(),
+    qrCropX: () => clickBtnById("saveQrBtn"),
+    qrCropY: () => clickBtnById("saveQrBtn"),
+    qrCropSize: () => clickBtnById("saveQrBtn"),
+    newEventName: () => addNewEvent(),
+    newEventMaxParticipants: () => addNewEvent(),
+    newEventVenue: () => addNewEvent(),
+    newEventPrelimsVenue: () => addNewEvent(),
+    newEventPrelimsTiming: () => addNewEvent(),
+    newEventTiming: () => addNewEvent(),
+    newEventCoordName: () => addNewEvent(),
+    newEventCoordPhone: () => addNewEvent(),
+    newEventRequiresPpt: () => addNewEvent(),
+    newEventHasPrelims: () => addNewEvent(),
+    newCollegeName: () => addCollege(),
+    newDeptName: () => addDepartment(),
+    deptCollegeFilter: () => addDepartment(),
+    suppReportEventSelect: () => downloadSupplementaryEventReport(),
+    suppReportFromLot: () => downloadSupplementaryEventReport(),
+    suppReportLotsInput: () => downloadSupplementaryEventReport(),
+    zipTeamSelect: () => downloadSelectedTeamZip(),
+    certOverallWinnerSelect: () => saveOverallWinners("cert"),
+    certOverallRunnerSelect: () => saveOverallWinners("cert"),
+    ctrlOverallWinnerSelect: () => saveOverallWinners("control"),
+    ctrlOverallRunnerSelect: () => saveOverallWinners("control"),
+    hodSigInput: () => clickBtnById("uploadHodSigBtn"),
+    principalSigInput: () => clickBtnById("uploadPrincipalSigBtn"),
+    receiptDateInput: () => clickBtnById("saveReceiptDateBtn"),
+    receiptZipTeamSelect: () => previewSelectedTeamReceipt(),
+    mailTransport: () => saveSmtpSettings(),
+    smtpUsername: () => saveSmtpSettings(),
+    smtpFromName: () => saveSmtpSettings(),
+    smtpHost: () => saveSmtpSettings(),
+    smtpPort: () => saveSmtpSettings(),
+    smtpSecurity: () => saveSmtpSettings(),
+    smtpPassword: () => saveSmtpSettings(),
+    mailApiKey: () => saveSmtpSettings(),
+    mailWebhookUrl: () => saveSmtpSettings(),
+    mailWebhookSecret: () => saveSmtpSettings(),
+    settingEventTitle: () => clickSelectorIn(document.getElementById("settingEventTitle")?.closest(".card"), 'button[onclick*="saveEventTitle"]'),
+    winnersMusicFileInput: () => clickBtnById("uploadWinnersMusicBtn"),
+    adminWinnersMusicVolume: () => clickBtnById("saveWinnersMusicVolBtn"),
+  };
+
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Enter" || ev.isComposing) return;
+    const target = ev.target;
+    if (!target || !target.tagName) return;
+    const tag = target.tagName.toUpperCase();
+
+    // Allow native activation on buttons, links, summary toggles, and newlines in textareas (unless Ctrl/Cmd+Enter)
+    if (tag === "BUTTON" || tag === "A" || tag === "SUMMARY") return;
+    if (tag === "TEXTAREA" && !(ev.ctrlKey || ev.metaKey)) return;
+
+    // 1. If an admin modal is open, trigger its primary action
+    const openModal = target.closest(".modal-backdrop.open") || document.querySelector(".modal-backdrop.open");
+    if (openModal && openModal.id && modalEnterHandlers[openModal.id]) {
+      ev.preventDefault();
+      modalEnterHandlers[openModal.id]();
+      return;
+    }
+
+    // Only handle form inputs/selects outside modals
+    if (tag !== "INPUT" && tag !== "SELECT") return;
+    if (target.id === "teamSearchInput" || target.id === "feedbackSearchInput") {
+      ev.preventDefault();
+      return;
+    }
+
+    // 2. Exact field ID match
+    if (target.id && exactIdEnterHandlers[target.id]) {
+      ev.preventDefault();
+      exactIdEnterHandlers[target.id]();
+      return;
+    }
+
+    // 3. Event editor card inputs -> save that specific event
+    const evCard = target.closest(".event-editor-card");
+    if (evCard) {
+      ev.preventDefault();
+      clickSelectorIn(evCard, 'button[onclick*="saveEventDetails"]');
+      return;
+    }
+
+    // 4. Winner selection dropdowns -> Save Winners Selection
+    if (target.classList.contains("winner-select")) {
+      ev.preventDefault();
+      saveWinners();
+      return;
+    }
+
+    // 5. PPT file inputs -> click sibling Upload/Replace button
+    if (target.id && (target.id.startsWith("adminPptInput_") || target.id.startsWith("adminPptReplaceInput_"))) {
+      ev.preventDefault();
+      clickSelectorIn(target.parentElement, 'button[onclick*="adminUploadTeamPpt"]');
+      return;
+    }
+
+    // 6. Pending team selection checkbox -> open bulk approve if any selected
+    if (target.classList.contains("pending-team-checkbox")) {
+      ev.preventDefault();
+      clickBtnById("bulkApproveSelectedBtn");
+    }
+  });
 })();
