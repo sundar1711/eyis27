@@ -39,7 +39,6 @@ from mailer import (
     _resolve_smtp_config,
     open_smtp_connection,
     send_admin_approval_notification_email,
-    send_admin_team_action_email,
     send_admin_verification_request_email,
     send_team_certificates_email,
     test_smtp_connection,
@@ -375,46 +374,6 @@ def _format_audit_log_row(row):
         "created_at_ist": created_at_ist,
         "created_at_iso": created_at_iso,
     }
-
-
-def _send_admin_team_action_email_async(
-    settings_snapshot,
-    subject_title,
-    header_title,
-    header_color,
-    action_by,
-    action_at_str,
-    detail_rows,
-    participants=None,
-    teams_summary=None,
-    admin_panel_url="",
-    button_label="Open Admin Panel",
-):
-    recipients = _get_admin_notification_emails(settings_snapshot)
-    if not recipients:
-        return
-
-    def _worker():
-        try:
-            send_admin_team_action_email(
-                recipient_email=recipients,
-                settings=settings_snapshot,
-                subject_title=subject_title,
-                header_title=header_title,
-                header_color=header_color,
-                action_by=action_by,
-                action_at_str=action_at_str,
-                detail_rows=detail_rows,
-                participants=participants,
-                teams_summary=teams_summary,
-                admin_panel_url=admin_panel_url,
-                button_label=button_label,
-            )
-        except Exception as exc:
-            app.logger.warning("Failed to send admin team action notification email: %s", exc)
-
-    t = threading.Thread(target=_worker, name="AdminTeamActionMailThread", daemon=True)
-    t.start()
 
 
 def _is_admin_authenticated():
@@ -2794,9 +2753,6 @@ def admin_reject_team(team_id):
                 """,
                 (reason, team_id),
             )
-            cur.execute("SELECT setting_key, setting_value FROM settings")
-            settings_snapshot = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
-            participants_map = _fetch_participants_by_team_ids(cur, [team_id])
             _log_admin_audit_tx(
                 cur,
                 category="team",
@@ -2806,25 +2762,6 @@ def admin_reject_team(team_id):
                 target_label=row["college_name"],
             )
         conn.commit()
-
-        action_by = (session.get("admin_name") or "Admin").strip()
-        _send_admin_team_action_email_async(
-            settings_snapshot=settings_snapshot,
-            subject_title=f"Team Rejected: {row['college_name']} ({row['department_name']})",
-            header_title="Team Rejected",
-            header_color="#b91c1c",
-            action_by=action_by,
-            action_at_str=_format_ist_now(),
-            detail_rows=[
-                ("College", row["college_name"]),
-                ("Department", row["department_name"]),
-                ("Leader Email", row.get("leader_email") or ""),
-                ("Rejection Reason", reason),
-            ],
-            participants=participants_map.get(team_id, []),
-            admin_panel_url=f"{_get_public_base_url()}/admin?tab=verification",
-            button_label="Open Verification Desk",
-        )
         return jsonify({"success": True})
     except Exception as exc:
         conn.rollback()
@@ -2862,9 +2799,6 @@ def admin_delete_team(team_id):
                         "error": "Double confirmation required. Please type DELETE to remove an approved team.",
                     }
                 ), 400
-            cur.execute("SELECT setting_key, setting_value FROM settings")
-            settings_snapshot = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
-            participants_map = _fetch_participants_by_team_ids(cur, [team_id])
             lot_label = f"Lot #{row['lot_number']}" if row.get("lot_number") is not None else row["verification_status"]
             cur.execute("DELETE FROM teams WHERE id = %s", (team_id,))
             _log_admin_audit_tx(
@@ -2883,26 +2817,6 @@ def admin_delete_team(team_id):
                     os.remove(p)
                 except OSError:
                     pass
-
-        lot_label = f"Lot #{row['lot_number']}" if row.get("lot_number") is not None else row["verification_status"]
-        action_by = (session.get("admin_name") or "Admin").strip()
-        _send_admin_team_action_email_async(
-            settings_snapshot=settings_snapshot,
-            subject_title=f"Team Deleted ({lot_label}): {row['college_name']} ({row['department_name']})",
-            header_title=f"Team Deleted — {lot_label}",
-            header_color="#b91c1c",
-            action_by=action_by,
-            action_at_str=_format_ist_now(),
-            detail_rows=[
-                ("Lot / Status", lot_label),
-                ("College", row["college_name"]),
-                ("Department", row["department_name"]),
-                ("Leader Email", row.get("leader_email") or ""),
-            ],
-            participants=participants_map.get(team_id, []),
-            admin_panel_url=f"{_get_public_base_url()}/admin?tab=teams",
-            button_label="Open Admin Panel",
-        )
         return jsonify({"success": True})
     except Exception as exc:
         conn.rollback()
@@ -2940,8 +2854,6 @@ def admin_delete_all_teams():
                 conn.rollback()
                 return jsonify({"success": False, "error": "No teams found to delete."}), 404
 
-            cur.execute("SELECT setting_key, setting_value FROM settings")
-            settings_snapshot = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
             deleted_count = len(rows)
             cur.execute("DELETE FROM teams")
             cur.execute(
@@ -2967,20 +2879,6 @@ def admin_delete_all_teams():
                         os.remove(p)
                     except OSError:
                         pass
-
-        action_by = (session.get("admin_name") or "Admin").strip()
-        _send_admin_team_action_email_async(
-            settings_snapshot=settings_snapshot,
-            subject_title=f"All Teams Deleted ({deleted_count} Teams)",
-            header_title=f"All Teams Deleted ({deleted_count} Teams)",
-            header_color="#b91c1c",
-            action_by=action_by,
-            action_at_str=_format_ist_now(),
-            detail_rows=[("Total Teams Deleted", str(deleted_count))],
-            teams_summary=rows,
-            admin_panel_url=f"{_get_public_base_url()}/admin",
-            button_label="Open Admin Panel",
-        )
         return jsonify({"success": True, "deleted_count": deleted_count})
     except Exception as exc:
         conn.rollback()
@@ -4325,10 +4223,7 @@ def admin_update_participant_name(reg_id):
                 "UPDATE teams SET unique_participant_count = %s WHERE id = %s",
                 (unique_count, team_id),
             )
-            settings_snapshot = {}
             if old_name != new_name:
-                cur.execute("SELECT setting_key, setting_value FROM settings")
-                settings_snapshot = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
                 lot_lbl = f"Lot #{row['lot_number']}" if row.get("lot_number") is not None else row["verification_status"]
                 _log_admin_audit_tx(
                     cur,
@@ -4339,29 +4234,6 @@ def admin_update_participant_name(reg_id):
                     target_label=lot_lbl,
                 )
         conn.commit()
-
-        if old_name != new_name:
-            lot_label = f"Lot #{row['lot_number']}" if row.get("lot_number") is not None else row["verification_status"]
-            action_by = (session.get("admin_name") or "Admin").strip()
-            target_tab = "teams" if row["verification_status"] == "APPROVED" else "verification"
-            _send_admin_team_action_email_async(
-                settings_snapshot=settings_snapshot,
-                subject_title=f"Participant Name Updated ({lot_label}): {row['college_name']}",
-                header_title=f"Team Modified — Participant Name ({lot_label})",
-                header_color="#1d4ed8",
-                action_by=action_by,
-                action_at_str=_format_ist_now(),
-                detail_rows=[
-                    ("Lot / Status", lot_label),
-                    ("College", row["college_name"]),
-                    ("Department", row["department_name"]),
-                    ("Event", row["event_name"]),
-                    ("Previous Name", old_name),
-                    ("Updated Name", new_name),
-                ],
-                admin_panel_url=f"{_get_public_base_url()}/admin?tab={target_tab}",
-                button_label="Open Admin Panel",
-            )
         return jsonify({"success": True, "participant_name": new_name, "unique_participant_count": unique_count})
     except Exception as exc:
         conn.rollback()
@@ -4480,12 +4352,7 @@ def admin_update_team_college_dept(team_id):
                     team.get("ppt_original_name"),
                 )
             changed = (old_college != college_name) or (old_dept != department_name)
-            settings_snapshot = {}
-            participants_map = {}
             if changed:
-                cur.execute("SELECT setting_key, setting_value FROM settings")
-                settings_snapshot = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
-                participants_map = _fetch_participants_by_team_ids(cur, [team_id])
                 lot_lbl = f"Lot #{team['lot_number']}" if team.get("lot_number") is not None else team["verification_status"]
                 _log_admin_audit_tx(
                     cur,
@@ -4496,29 +4363,6 @@ def admin_update_team_college_dept(team_id):
                     target_label=lot_lbl,
                 )
         conn.commit()
-
-        if changed:
-            lot_label = f"Lot #{team['lot_number']}" if team.get("lot_number") is not None else team["verification_status"]
-            action_by = (session.get("admin_name") or "Admin").strip()
-            target_tab = "teams" if team["verification_status"] == "APPROVED" else "verification"
-            _send_admin_team_action_email_async(
-                settings_snapshot=settings_snapshot,
-                subject_title=f"College / Department Updated ({lot_label}): {college_name}",
-                header_title=f"Team Modified — College / Department ({lot_label})",
-                header_color="#1d4ed8",
-                action_by=action_by,
-                action_at_str=_format_ist_now(),
-                detail_rows=[
-                    ("Lot / Status", lot_label),
-                    ("Previous College", old_college),
-                    ("Updated College", college_name),
-                    ("Previous Department", old_dept),
-                    ("Updated Department", department_name),
-                ],
-                participants=participants_map.get(team_id, []),
-                admin_panel_url=f"{_get_public_base_url()}/admin?tab={target_tab}",
-                button_label="Open Admin Panel",
-            )
         return jsonify(
             {
                 "success": True,
