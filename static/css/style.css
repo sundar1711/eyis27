@@ -580,10 +580,10 @@ main {
 }
 
 .hero-emblem-eyis {
-  width: 184px;
-  height: 184px;
-  border-radius: 50%;
-  padding: 10px;
+  width: 224px;
+  height: 136px;
+  border-radius: 28px;
+  padding: 4px;
 }
 
 .hero-emblem-eyis img {
@@ -711,8 +711,9 @@ main {
   }
 
   .hero-emblem-eyis {
-    width: 136px;
-    height: 136px;
+    width: 184px;
+    height: 108px;
+    padding: 4px;
   }
 
   .eyis-inline-logo-wrap {
