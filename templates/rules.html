@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Symposium General Rules — {{ event_title }} | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
+{% block title %}Symposium General Rules and Guidelines — {{ event_title }} | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
 
 {% block content %}
 <div style="padding: 28px 0 48px;">
@@ -20,14 +20,13 @@
   {% else %}
   <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px;">
     <div>
-      <h2 style="margin: 0; font-size: 1.65rem; font-weight: 800;">{{ event_title }} — Symposium General Rules</h2>
+      <h2 style="margin: 0; font-size: 1.65rem; font-weight: 800;">{{ event_title }} — Symposium General Rules and Guidelines</h2>
     </div>
     <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">&larr; Back to Home</a>
   </div>
 
   <section class="rules-section" style="padding: 0 0 22px;">
     <div class="card">
-      <h3 class="card-title">Overall Symposium Rules &amp; Guidelines</h3>
       <pre class="rules-list-pre">{{ overall_rules | ordinal_sup }}</pre>
 
       {% if events %}

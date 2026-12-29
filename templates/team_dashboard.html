@@ -30,7 +30,12 @@
         <div style="font-size: 0.84rem;" class="text-accent">{{ team.department_name }} &middot; {{ team.leader_email }}</div>
       </div>
     </div>
-    <a href="{{ url_for('team_logout') }}" class="btn btn-danger btn-sm">Logout</a>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+      {% if team.verification_status == 'PENDING' %}
+      <a href="{{ url_for('rules_page') }}" class="btn btn-secondary btn-sm">General Rules</a>
+      {% endif %}
+      <a href="{{ url_for('team_logout') }}" class="btn btn-danger btn-sm">Logout</a>
+    </div>
   </div>
 </div>
 {% endblock %}
@@ -78,7 +83,7 @@
       </ul>
     </div>
     <p style="margin: 14px 0 0; color: var(--text-secondary); font-size: 0.9rem;">
-      You can check the status of your verification request anytime by logging in with your Team Leader / Coordinator email address.
+      You can check the status of your verification request anytime by logging in with your Team Leader / Coordinator email address in Team Login.
     </p>
   </div>
 
