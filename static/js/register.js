@@ -101,7 +101,7 @@
         });
         const otherOpt = document.createElement("option");
         otherOpt.value = "other";
-        otherOpt.textContent = "Others";
+        otherOpt.textContent = "Other Department";
         deptSelect.appendChild(otherOpt);
         deptSelect.disabled = false;
       } else {

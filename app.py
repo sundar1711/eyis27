@@ -24,6 +24,7 @@ from flask import (
     session,
     url_for,
 )
+from markupsafe import Markup, escape as html_escape
 from PIL import Image, ImageOps
 from werkzeug.utils import secure_filename
 
@@ -154,7 +155,14 @@ def _ensure_db_once():
 
 NAME_REGEX = re.compile(r"^[A-Za-z ]+$")
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+ORDINAL_DATE_RE = re.compile(r"\b(\d+)(st|nd|rd|th)\b", re.IGNORECASE)
 LOGO_PATH = os.path.join(app.root_path, "static", "images", "college_logo.png")
+
+
+@app.template_filter("ordinal_sup")
+def ordinal_sup_filter(value):
+    escaped = str(html_escape(value or ""))
+    return Markup(ORDINAL_DATE_RE.sub(r"\1<sup>\2</sup>", escaped))
 
 
 def _allowed_file(filename, allowed_set):
@@ -785,7 +793,7 @@ def index():
         "index.html",
         home_greeting_title=(
             settings.get("home_greeting_title")
-            or "We cordially invite you to the EYIS-2k'27 Inter-Collegiate Meet"
+            or "We cordially invite you to"
         ),
         home_venue=(settings.get("home_venue") or "Idhayam Rajendran Computer Block"),
         home_display_date=(settings.get("home_display_date") or "07.01.2027"),

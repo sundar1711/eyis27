@@ -753,7 +753,7 @@ main {
 }
 
 .event-hero-sub {
-  margin: 10px auto 28px;
+  margin: 8px auto 20px;
   font-size: clamp(1.05rem, 2.5vw, 1.45rem);
   font-weight: 500;
   color: var(--text-secondary);
@@ -940,37 +940,33 @@ main {
   padding: 16px 0 48px;
 }
 
-/* Home Invitation & Greetings Card */
-.home-invite-section {
-  padding: 12px 0 48px;
+/* Home Invitation Lead, Glowing Venue/Date Box & Greetings */
+.home-invite-lead {
+  margin: 0 0 8px;
+  font-size: clamp(1.02rem, 2vw, 1.24rem);
+  font-weight: 600;
+  color: var(--text-accent);
+  letter-spacing: 0.02em;
 }
 
-.home-invite-card {
-  max-width: 860px;
-  margin: 0 auto;
-  text-align: center;
-  padding: 32px 28px;
-}
-
-.home-invite-greeting {
-  margin: 0 0 18px;
-  font-size: clamp(1.22rem, 2.5vw, 1.65rem);
-  font-weight: 800;
-  line-height: 1.35;
-  color: var(--text-strong);
-  letter-spacing: -0.01em;
-}
-
-.home-invite-meta {
+.home-venue-date-box {
   display: inline-flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px 22px;
+  gap: 10px 22px;
   margin: 0 auto 20px;
-  padding: 14px 22px;
+  padding: 12px 24px;
   border-radius: var(--radius-md);
-  background: var(--surface-muted);
-  border: 1px solid var(--border-strong);
+  background: var(--surface-card);
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.24), inset 0 0 10px rgba(56, 189, 248, 0.08);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+:root[data-theme="light"] .home-venue-date-box {
+  border-color: rgba(37, 99, 235, 0.45);
+  box-shadow: 0 0 16px rgba(59, 130, 246, 0.18), inset 0 0 8px rgba(59, 130, 246, 0.06);
 }
 
 .home-invite-meta-item {
@@ -997,11 +993,11 @@ main {
 }
 
 .home-invite-message {
-  max-width: 700px;
-  margin: 0 auto;
+  max-width: 640px;
+  margin: 0 auto 24px;
   white-space: pre-line;
-  font-size: 1rem;
-  line-height: 1.75;
+  font-size: 0.97rem;
+  line-height: 1.72;
   color: var(--text-secondary);
 }
 

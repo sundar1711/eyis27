@@ -16,7 +16,10 @@
     </div>
 
     <div class="hero-center-col">
-      <span class="hero-badge">State Level Technical Symposium</span>
+      {% if home_greeting_title %}
+      <p class="home-invite-lead">{{ home_greeting_title }}</p>
+      {% endif %}
+
       <h2 class="event-hero-title">{{ event_title }}</h2>
       <p class="event-hero-sub">
         {% if event_started %}
@@ -25,6 +28,23 @@
           State Level Inter-Collegiate Meet
         {% endif %}
       </p>
+
+      <div class="home-venue-date-box">
+        <div class="home-invite-meta-item">
+          <span class="home-invite-meta-label">Venue</span>
+          <span class="home-invite-meta-sep">-</span>
+          <span class="home-invite-meta-val">{{ home_venue }}</span>
+        </div>
+        <div class="home-invite-meta-item">
+          <span class="home-invite-meta-label">Date</span>
+          <span class="home-invite-meta-sep">-</span>
+          <span class="home-invite-meta-val">{{ home_display_date | ordinal_sup }}</span>
+        </div>
+      </div>
+
+      {% if home_invitation_message %}
+      <div class="home-invite-message">{{ home_invitation_message | ordinal_sup }}</div>
+      {% endif %}
 
       <div class="hero-actions">
         {% if event_started %}
@@ -59,29 +79,6 @@
       </div>
       <span class="hero-emblem-caption">{{ event_title }}</span>
     </div>
-  </div>
-</section>
-
-<section class="home-invite-section">
-  <div class="card home-invite-card">
-    <h3 class="home-invite-greeting">{{ home_greeting_title }}</h3>
-
-    <div class="home-invite-meta">
-      <div class="home-invite-meta-item">
-        <span class="home-invite-meta-label">Venue</span>
-        <span class="home-invite-meta-sep">-</span>
-        <span class="home-invite-meta-val">{{ home_venue }}</span>
-      </div>
-      <div class="home-invite-meta-item">
-        <span class="home-invite-meta-label">Date</span>
-        <span class="home-invite-meta-sep">-</span>
-        <span class="home-invite-meta-val">{{ home_display_date }}</span>
-      </div>
-    </div>
-
-    {% if home_invitation_message %}
-    <div class="home-invite-message">{{ home_invitation_message }}</div>
-    {% endif %}
   </div>
 </section>
 {% endblock %}

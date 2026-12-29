@@ -185,7 +185,7 @@ DEFAULT_SETTINGS = {
     ),
     "event_date": "7th January, 2027",
     "receipt_date": "07.01.2027",
-    "home_greeting_title": "We cordially invite you to the EYIS-2k'27 Inter-Collegiate Meet",
+    "home_greeting_title": "We cordially invite you to",
     "home_venue": "Idhayam Rajendran Computer Block",
     "home_display_date": "07.01.2027",
     "home_invitation_message": (
@@ -804,6 +804,28 @@ def ensure_database_and_tables():
                     """
                     INSERT INTO settings (setting_key, setting_value)
                     VALUES ('paper_lot_rule_v1', '1')
+                    ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                    """
+                )
+
+            # One-time migration to shorten home_greeting_title lead-in above EYIS title
+            cur.execute(
+                "SELECT setting_value FROM settings WHERE setting_key = 'home_greeting_v2'"
+            )
+            hg_row = cur.fetchone()
+            if not hg_row or hg_row["setting_value"] != "1":
+                cur.execute(
+                    """
+                    UPDATE settings
+                    SET setting_value = 'We cordially invite you to'
+                    WHERE setting_key = 'home_greeting_title'
+                      AND setting_value = 'We cordially invite you to the EYIS-2k''27 Inter-Collegiate Meet'
+                    """
+                )
+                cur.execute(
+                    """
+                    INSERT INTO settings (setting_key, setting_value)
+                    VALUES ('home_greeting_v2', '1')
                     ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
                     """
                 )

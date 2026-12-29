@@ -654,7 +654,7 @@
       </h2>
       <p class="party-hero-sub">
         Thank you to every college, department, coordinator, and participant who made <strong>{{ event_title }}</strong>
-        {% if event_date %}({{ event_date }}){% endif %} an unforgettable showcase of talent, technology, and teamwork.
+        {% if event_date %}({{ event_date | ordinal_sup }}){% endif %} an unforgettable showcase of talent, technology, and teamwork.
       </p>
       {% if feedback_enabled or (not team_login_disabled) %}
       <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; align-items: center;">
@@ -798,7 +798,7 @@
       {{ event_title }} Has Ended
     </h1>
     <p style="margin: 0 auto 18px; max-width: 580px; color: var(--text-secondary); font-size: 1rem; line-height: 1.6;">
-      Thank you to all participating colleges, departments, and students for being part of <strong>{{ event_title }}</strong>{% if event_date %} ({{ event_date }}){% endif %}.
+      Thank you to all participating colleges, departments, and students for being part of <strong>{{ event_title }}</strong>{% if event_date %} ({{ event_date | ordinal_sup }}){% endif %}.
       Registrations are now closed.
     </p>
     {% if eyis_ended_at %}

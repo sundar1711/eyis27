@@ -77,6 +77,9 @@
         {% endfor %}
       </ul>
     </div>
+    <p style="margin: 14px 0 0; color: var(--text-secondary); font-size: 0.9rem;">
+      You can check the status of your verification request anytime by logging in with your Team Leader / Coordinator email address.
+    </p>
   </div>
 
   {% elif team.verification_status == 'REJECTED' %}
@@ -388,7 +391,7 @@
             {% endif %}
           </div>
         </div>
-        <pre class="rules-list-pre" style="font-size: 0.89rem; color: var(--text-secondary);">{{ ev.rules }}</pre>
+        <pre class="rules-list-pre" style="font-size: 0.89rem; color: var(--text-secondary);">{{ ev.rules | ordinal_sup }}</pre>
       </div>
       {% endfor %}
     </div>
@@ -421,7 +424,7 @@
           <tr>
             <th>Event</th>
             <th>Coordinator Name</th>
-            <th>Phone Number</th>
+            <th>Contact</th>
           </tr>
         </thead>
         <tbody>
