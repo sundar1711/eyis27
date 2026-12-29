@@ -789,7 +789,7 @@
                   </button>
                 </div>
                 <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 4px;">
-                  Renamed automatically to <code>Lot_{{ t.lot_number }}_&lt;CollegeName&gt;.&lt;ext&gt;</code>
+                  Renamed automatically to <code>Lot_{{ t.lot_number }}_&lt;CollegeName&gt;.&lt;ext&gt;</code> &middot; <small class="upload-limit-note" style="margin-left: 0;">(Upload less than 15 MB)</small>
                 </div>
               </td>
             </tr>
@@ -900,6 +900,7 @@
                     >
                       Replace
                     </button>
+                    <small class="upload-limit-note" style="margin-left: 0;">(Upload less than 15 MB)</small>
                   </div>
                 </div>
               </td>
@@ -1014,7 +1015,7 @@
 
         <div style="flex: 1 1 280px;">
           <div class="form-group">
-            <label class="form-label" for="qrFileInput">Upload / Replace Payment QR Image</label>
+            <label class="form-label" for="qrFileInput">Upload / Replace Payment QR Image <small class="upload-limit-note">(Upload less than 15 MB)</small></label>
             <input type="file" id="qrFileInput" class="form-control" accept=".png,.jpg,.jpeg,.webp" />
           </div>
 
@@ -1554,7 +1555,7 @@
           <div style="border: 1px solid var(--border-subtle); border-radius: 10px; padding: 14px; background: rgba(255,255,255,0.03);">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;">
               <div>
-                <strong style="font-size: 0.94rem;">HOD Signature</strong>
+                <strong style="font-size: 0.94rem;">HOD Signature</strong> <small class="upload-limit-note">(Upload less than 15 MB)</small>
                 <div style="font-size: 0.78rem; color: var(--text-secondary);">Mr. Z. Ramya Sushil (Certificates &amp; Payment Receipt)</div>
               </div>
               <span id="hodSigBadge" class="event-badge {{ 'badge-success' if has_hod_sig else 'badge-warning' }}">
@@ -1581,7 +1582,7 @@
           <div style="border: 1px solid var(--border-subtle); border-radius: 10px; padding: 14px; background: rgba(255,255,255,0.03);">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px;">
               <div>
-                <strong style="font-size: 0.94rem;">Principal Signature</strong>
+                <strong style="font-size: 0.94rem;">Principal Signature</strong> <small class="upload-limit-note">(Upload less than 15 MB)</small>
                 <div style="font-size: 0.78rem; color: var(--text-secondary);">Dr. A. Sarathi (Merit &amp; Participation Certificates)</div>
               </div>
               <span id="principalSigBadge" class="event-badge {{ 'badge-success' if has_principal_sig else 'badge-warning' }}">
@@ -2253,7 +2254,7 @@ function doPost(e) {
 
       <div class="form-grid" style="align-items: end; margin-bottom: 14px;">
         <div class="form-group" style="margin-bottom: 0;">
-          <label class="form-label" for="winnersMusicFileInput">Upload Background Music (.mp3, .wav, .ogg, .m4a, .aac, .webm)</label>
+          <label class="form-label" for="winnersMusicFileInput">Upload Background Music (.mp3, .wav, .ogg, .m4a, .aac, .webm) <small class="upload-limit-note">(Upload less than 15 MB)</small></label>
           <input type="file" id="winnersMusicFileInput" class="form-control" accept=".mp3,.wav,.ogg,.m4a,.aac,.webm,audio/*" />
         </div>
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
@@ -2714,7 +2715,7 @@ function doPost(e) {
         </div>
       </div>
       <div style="font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 8px;">
-        Attach each team's individual Attendance Certificate (sent only to that team's email).
+        Attach each team's individual Attendance Certificate (sent only to that team's email). <small class="upload-limit-note">(Upload less than 15 MB)</small>
       </div>
       {% if teams %}
       <div id="publishTeamFilesContainer" style="display: grid; gap: 8px; max-height: 210px; overflow-y: auto; padding-right: 4px;">
@@ -2741,7 +2742,7 @@ function doPost(e) {
         <button type="button" class="btn btn-secondary btn-sm" id="clearPublishExtraFileBtn" style="display: none; padding: 3px 8px; font-size: 0.75rem;" onclick="clearPublishExtraFile()">Clear File</button>
       </div>
       <div class="form-group" style="margin-bottom: 10px;">
-        <label class="form-label" for="publishExtraFile" style="font-size: 0.82rem;">Choose File to Attach (PDF, Image, Doc, etc.)</label>
+        <label class="form-label" for="publishExtraFile" style="font-size: 0.82rem;">Choose File to Attach (PDF, Image, Doc, etc.) <small class="upload-limit-note">(Upload less than 15 MB)</small></label>
         <input type="file" id="publishExtraFile" class="form-control" onchange="onPublishExtraFileChange()" />
       </div>
       <div class="form-group" style="margin-bottom: 0;">

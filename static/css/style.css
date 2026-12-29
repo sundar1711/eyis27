@@ -1104,6 +1104,13 @@ main {
   color: var(--text-muted);
 }
 
+.upload-limit-note {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+
 .form-control {
   width: 100%;
   padding: 11px 14px;

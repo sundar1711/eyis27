@@ -156,7 +156,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
             {% if ev.requires_ppt %}
             <div class="form-group ppt-upload-box">
               <label class="form-label text-accent" for="paperPptInput_{{ ev.id }}">
-                Upload Presentation File (.ppt / .pptx / .pdf) (Optional)
+                Upload Presentation File (.ppt / .pptx / .pdf) (Optional) <small class="upload-limit-note">(Upload less than 15 MB)</small>
               </label>
               <input
                 type="file"
@@ -273,7 +273,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
       </div>
 
       <div class="form-group" style="margin-bottom: 0;">
-        <label class="form-label" for="paymentReceiptInput">Upload Payment Receipt (PNG / JPG / PDF) *</label>
+        <label class="form-label" for="paymentReceiptInput">Upload Payment Receipt (PNG / JPG / PDF) * <small class="upload-limit-note">(Upload less than 15 MB)</small></label>
         <input
           type="file"
           id="paymentReceiptInput"
