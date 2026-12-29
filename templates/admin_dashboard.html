@@ -282,7 +282,7 @@
                 {% for reg in tregs %}
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed rgba(59,130,246,0.16);">
                   <div>
-                    <span style="font-size: 0.78rem; color: #93b4f5;">{{ reg.event_name }}:</span>
+                    <span class="text-accent-soft" style="font-size: 0.78rem;">{{ reg.event_name }}:</span>
                     <strong id="regName_pending_{{ reg.id }}">{{ reg.participant_name }}</strong>
                   </div>
                   <button
@@ -528,7 +528,7 @@
                       <div>
                         <strong id="regName_ev_{{ reg.id }}">{{ reg.participant_name }}</strong>
                         {% if reg.winner_rank %}
-                          <span class="event-badge" style="margin-left: 4px; background: rgba(234,179,8,0.2); color: #fde047;">
+                          <span class="event-badge prize-rank-badge">
                             #{{ reg.winner_rank }} Prize
                           </span>
                         {% endif %}
@@ -641,7 +641,7 @@
                     <div>
                       <strong id="regName_{{ reg.id }}">{{ reg.participant_name }}</strong>
                       {% if reg.winner_rank %}
-                        <span class="event-badge" style="margin-left: 4px; background: rgba(234,179,8,0.2); color: #fde047;">
+                        <span class="event-badge prize-rank-badge">
                           #{{ reg.winner_rank }} Prize
                         </span>
                       {% endif %}
@@ -999,7 +999,7 @@
 
       <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start;">
         <div id="savedQrPreviewWrap" style="{% if not has_payment_qr %}display: none;{% endif %} text-align: center;">
-          <div style="font-size: 0.78rem; color: #9ec2ff; margin-bottom: 6px; font-weight: 600;">Active QR on Registration Page</div>
+          <div class="text-accent" style="font-size: 0.78rem; margin-bottom: 6px; font-weight: 600;">Active QR on Registration Page</div>
           <div style="background: #ffffff; padding: 8px; border-radius: 10px; display: inline-block;">
             <img id="savedQrImg" src="{% if has_payment_qr %}{{ url_for('serve_payment_qr', v=qr_version) }}{% endif %}" alt="Active Payment QR" style="width: 150px; height: 150px; display: block; object-fit: contain;" />
           </div>
@@ -1017,11 +1017,11 @@
           <div id="qrCropWorkspace" class="sub-panel-box" style="display: none; border-color: var(--border-strong);">
             <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;">
               <div>
-                <div style="font-size: 0.78rem; color: #9ec2ff; margin-bottom: 6px;">Source Image (Drag or adjust crop box)</div>
+                <div class="text-accent" style="font-size: 0.78rem; margin-bottom: 6px;">Source Image (Drag or adjust crop box)</div>
                 <canvas id="qrSourceCanvas" style="max-width: 280px; max-height: 280px; border-radius: 8px; border: 1px solid var(--border-subtle); cursor: move; touch-action: none;"></canvas>
               </div>
               <div>
-                <div style="font-size: 0.78rem; color: #86efac; margin-bottom: 6px; font-weight: 600;">Cropped Output (QR Code Only)</div>
+                <div class="text-success-accent" style="font-size: 0.78rem; margin-bottom: 6px; font-weight: 600;">Cropped Output (QR Code Only)</div>
                 <div style="background: #ffffff; padding: 8px; border-radius: 10px; display: inline-block;">
                   <canvas id="qrPreviewCanvas" width="160" height="160" style="width: 160px; height: 160px; display: block;"></canvas>
                 </div>
@@ -1564,7 +1564,7 @@
                 alt="HOD Signature Preview"
                 style="max-width: 100%; max-height: 68px; object-fit: contain; {{ '' if has_hod_sig else 'display: none;' }}"
               />
-              <span id="hodSigEmptyText" style="font-size: 0.8rem; color: #64748b; {{ 'display: none;' if has_hod_sig else '' }}">No HOD signature uploaded</span>
+              <span id="hodSigEmptyText" style="font-size: 0.8rem; color: #334155; {{ 'display: none;' if has_hod_sig else '' }}">No HOD signature uploaded</span>
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
               <input type="file" id="hodSigInput" accept=".png,.jpg,.jpeg,.webp" class="form-control" style="flex: 1 1 180px; padding: 6px 8px; font-size: 0.82rem;" />
@@ -1591,7 +1591,7 @@
                 alt="Principal Signature Preview"
                 style="max-width: 100%; max-height: 68px; object-fit: contain; {{ '' if has_principal_sig else 'display: none;' }}"
               />
-              <span id="principalSigEmptyText" style="font-size: 0.8rem; color: #64748b; {{ 'display: none;' if has_principal_sig else '' }}">No Principal signature uploaded</span>
+              <span id="principalSigEmptyText" style="font-size: 0.8rem; color: #334155; {{ 'display: none;' if has_principal_sig else '' }}">No Principal signature uploaded</span>
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
               <input type="file" id="principalSigInput" accept=".png,.jpg,.jpeg,.webp" class="form-control" style="flex: 1 1 180px; padding: 6px 8px; font-size: 0.82rem;" />
