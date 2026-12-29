@@ -3769,7 +3769,7 @@ def admin_update_settings():
         "home_greeting_title": "Home Greeting Title",
         "home_venue": "Home Venue",
         "home_display_date": "Home Display Date",
-        "home_display_time": "Home Display Time",
+        "home_display_time": "Home Inauguration Time",
         "home_invitation_message": "Home Invitation Message",
         "overall_rules": "Overall Rules",
         "payment_instructions": "Payment Instructions",
