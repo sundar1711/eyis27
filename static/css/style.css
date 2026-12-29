@@ -940,6 +940,71 @@ main {
   padding: 16px 0 48px;
 }
 
+/* Home Invitation & Greetings Card */
+.home-invite-section {
+  padding: 12px 0 48px;
+}
+
+.home-invite-card {
+  max-width: 860px;
+  margin: 0 auto;
+  text-align: center;
+  padding: 32px 28px;
+}
+
+.home-invite-greeting {
+  margin: 0 0 18px;
+  font-size: clamp(1.22rem, 2.5vw, 1.65rem);
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--text-strong);
+  letter-spacing: -0.01em;
+}
+
+.home-invite-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 22px;
+  margin: 0 auto 20px;
+  padding: 14px 22px;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  border: 1px solid var(--border-strong);
+}
+
+.home-invite-meta-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.98rem;
+  color: var(--text-primary);
+}
+
+.home-invite-meta-label {
+  font-weight: 700;
+  color: var(--text-accent);
+}
+
+.home-invite-meta-sep {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.home-invite-meta-val {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.home-invite-message {
+  max-width: 700px;
+  margin: 0 auto;
+  white-space: pre-line;
+  font-size: 1rem;
+  line-height: 1.75;
+  color: var(--text-secondary);
+}
+
 .rules-list-pre {
   margin: 0;
   white-space: pre-wrap;

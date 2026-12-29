@@ -333,7 +333,7 @@
       {% if team.ppt_original_name %}
         &nbsp;|&nbsp; <strong>Paper Presentation File:</strong> {{ ppt_display_name or team.ppt_original_name }} <span class="event-badge badge-success" style="margin-left: 4px;">Uploaded</span>
       {% elif requires_ppt_team %}
-        &nbsp;|&nbsp; <strong>Paper Presentation File:</strong> <span class="event-badge badge-warning">Pending Upload (Before 6th Jan 2027)</span>
+        &nbsp;|&nbsp; <strong>Paper Presentation File:</strong> <span class="event-badge badge-warning">Pending Upload (Before 6<sup>th</sup> Jan 2027)</span>
       {% endif %}
     </div>
   </div>
@@ -344,7 +344,7 @@
     <div style="margin-bottom: 10px;">
       <h3 class="card-title" style="margin: 0;">Upload Paper Presentation File (.ppt / .pptx / .pdf)</h3>
       <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
-        Required for <strong>{{ ppt_event_names | join(', ') }}</strong>. You must upload your presentation file on or before <strong>6th January 2027</strong>.
+        Required for <strong>{{ ppt_event_names | join(', ') }}</strong>. You must upload your presentation file on or before <strong>6<sup>th</sup> January 2027</strong>.
       </p>
     </div>
     <div class="alert alert-warning" style="margin-bottom: 14px; font-size: 0.86rem;">

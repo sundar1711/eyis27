@@ -53,7 +53,7 @@
       </div>
 
       <div class="form-grid" id="otherCollegeFields" style="display: none;">
-        <div class="form-group">
+        <div class="form-group" id="otherCollegeNameGroup">
           <label class="form-label" for="otherCollegeName">Enter College Name (with City) *</label>
           <input
             type="text"
@@ -64,7 +64,7 @@
             maxlength="255"
           />
         </div>
-        <div class="form-group">
+        <div class="form-group" id="otherDepartmentNameGroup">
           <label class="form-label" for="otherDepartmentName">Enter Department Name *</label>
           <input
             type="text"
@@ -99,7 +99,7 @@
       <h3 class="card-title">2. Select Events &amp; Enter Participant Names</h3>
       <p style="margin: -6px 0 14px; color: var(--text-secondary); font-size: 0.9rem;">
         Participating in all the events is <strong>not mandatory</strong>.
-        <strong>Entering all the participants' name is mandatory for each selected event</strong> (letters and spaces only, no numbers or special characters).
+        <strong>Entering all the participants' name with initial (e.g., John M or M John) is mandatory for each selected event</strong> (letters and spaces only, no numbers or special characters).
       </p>
 
       <div class="event-cards-grid">
@@ -142,7 +142,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
                 class="form-control participant-name-input"
                 data-event-id="{{ ev.id }}"
                 data-slot="{{ i }}"
-                placeholder="Enter full name"
+                placeholder="Enter full name (e.g., John M or M John)"
                 autocomplete="off"
               />
               <div class="field-error name-error">Only letters and spaces are allowed (min 2 letters).</div>
@@ -163,7 +163,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
                 data-event-id="{{ ev.id }}"
                 accept=".ppt,.pptx,.pdf"
               />
-              <span class="form-hint">Not mandatory during registration. If not uploaded now, you must upload it on or before 6th January 2027 via the Team Login page.</span>
+              <span class="form-hint">Not mandatory during registration. If not uploaded now, you must upload it on or before 6<sup>th</sup> January 2027 via the Team Login page.</span>
             </div>
             {% endif %}
           </div>
@@ -306,7 +306,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
         <strong>Note:</strong> The details given (Department Name, College Name, Participant Name) will be printed in certificates.
       </div>
       <div id="confirmPptDeadlineNote" style="margin-top: 6px; display: none;">
-        <strong>Paper Presentation Note:</strong> PPT file should be uploaded on or before <strong>6th January 2027</strong> only through the <strong>Team Login Page</strong>.
+        <strong>Paper Presentation Note:</strong> PPT file should be uploaded on or before <strong>6<sup>th</sup> January 2027</strong> only through the <strong>Team Login Page</strong>.
       </div>
     </div>
 

@@ -32,9 +32,9 @@
             {{ event_title }} Has Started (Live)
           </span>
         {% else %}
-          <button type="button" id="openRegisterNoticeBtn" class="btn btn-primary btn-lg">
+          <a href="{{ url_for('rules_page') }}" class="btn btn-primary btn-lg">
             Register Your Team
-          </button>
+          </a>
         {% endif %}
         {% if not team_login_disabled %}
           {% if logged_in_team %}
@@ -62,102 +62,26 @@
   </div>
 </section>
 
-<section class="rules-section">
-  <div class="card">
-    <h3 class="card-title">Overall Symposium Rules &amp; Guidelines</h3>
-    <pre class="rules-list-pre">{{ overall_rules }}</pre>
+<section class="home-invite-section">
+  <div class="card home-invite-card">
+    <h3 class="home-invite-greeting">{{ home_greeting_title }}</h3>
 
-    {% if events %}
-    <div class="events-preview-grid">
-      {% for ev in events %}
-      <div class="mini-event-chip">
-        <strong>{{ ev.name }}</strong>
-        <span>
-          Max {{ ev.max_participants }} {{ 'Participant' if ev.max_participants == 1 else 'Participants' }}
-          {% if ev.requires_ppt %} &middot; PPT/PPTX/PDF Required{% endif %}
-        </span>
+    <div class="home-invite-meta">
+      <div class="home-invite-meta-item">
+        <span class="home-invite-meta-label">Venue</span>
+        <span class="home-invite-meta-sep">-</span>
+        <span class="home-invite-meta-val">{{ home_venue }}</span>
       </div>
-      {% endfor %}
+      <div class="home-invite-meta-item">
+        <span class="home-invite-meta-label">Date</span>
+        <span class="home-invite-meta-sep">-</span>
+        <span class="home-invite-meta-val">{{ home_display_date }}</span>
+      </div>
     </div>
+
+    {% if home_invitation_message %}
+    <div class="home-invite-message">{{ home_invitation_message }}</div>
     {% endif %}
   </div>
 </section>
-
-<!-- One-Time Registration Notice Modal -->
-<div class="modal-backdrop" id="registerNoticeModal" role="dialog" aria-modal="true" aria-labelledby="noticeModalTitle">
-  <div class="modal-dialog">
-    <div class="modal-header">
-      <h3 class="modal-title" id="noticeModalTitle">Important Registration Notice</h3>
-      <button type="button" class="modal-close" id="closeNoticeModalBtn" aria-label="Close">&times;</button>
-    </div>
-    <div class="alert alert-warning" style="margin-bottom: 14px;">
-      <strong>Please read carefully before proceeding:</strong>
-    </div>
-    <p style="margin: 0 0 10px; color: var(--text-primary);">
-      Only <strong>one-time registration</strong> is permitted for each team, and each Coordinator / Team Leader email address can be registered only once.
-    </p>
-    <p style="margin: 0 0 10px; color: var(--text-secondary);">
-      Please ensure that all the participants' name is ready before proceeding. (If participating in Paper Presentation, the <code>.ppt</code> / <code>.pptx</code> / <code>.pdf</code> file is not mandatory during registration and can be uploaded later via Team Login on or before 6th January 2027.)
-    </p>
-    <p style="margin: 0; color: var(--text-muted); font-size: 0.9rem;">
-      Registration details cannot be modified after the final submission.
-    </p>
-    <label class="notice-agree-box" for="agreeNoticeCheckbox">
-      <input type="checkbox" id="agreeNoticeCheckbox" class="notice-agree-checkbox" />
-      <span style="color: var(--text-strong); font-size: 0.92rem; font-weight: 600; line-height: 1.45;">
-        I have read and agreed to the registration rules and instructions given above.
-      </span>
-    </label>
-    <div class="modal-actions">
-      <button type="button" class="btn btn-secondary" id="cancelNoticeBtn">Cancel</button>
-      <button type="button" class="btn btn-primary" id="agreeProceedBtn" disabled>Continue to Register &rarr;</button>
-    </div>
-  </div>
-</div>
-{% endblock %}
-
-{% block scripts %}
-<script>
-  (function () {
-    const openBtn = document.getElementById("openRegisterNoticeBtn");
-    const modal = document.getElementById("registerNoticeModal");
-    const closeBtn = document.getElementById("closeNoticeModalBtn");
-    const cancelBtn = document.getElementById("cancelNoticeBtn");
-    const agreeChk = document.getElementById("agreeNoticeCheckbox");
-    const proceedBtn = document.getElementById("agreeProceedBtn");
-
-    function closeModal() {
-      modal.classList.remove("open");
-    }
-
-    if (!openBtn || !modal) return;
-
-    openBtn.addEventListener("click", function () {
-      agreeChk.checked = false;
-      proceedBtn.disabled = true;
-      modal.classList.add("open");
-    });
-    agreeChk.addEventListener("change", function () {
-      proceedBtn.disabled = !this.checked;
-    });
-    proceedBtn.addEventListener("click", function () {
-      if (!agreeChk.checked) return;
-      window.location.href = "{{ url_for('register_page') }}";
-    });
-    closeBtn.addEventListener("click", closeModal);
-    cancelBtn.addEventListener("click", closeModal);
-    modal.addEventListener("click", function (e) {
-      if (e.target === modal) closeModal();
-    });
-    document.addEventListener("keydown", function (e) {
-      if (e.key !== "Enter" || !modal.classList.contains("open")) return;
-      const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
-      if (tag === "BUTTON" || tag === "A") return;
-      if (!proceedBtn.disabled) {
-        e.preventDefault();
-        proceedBtn.click();
-      }
-    });
-  })();
-</script>
 {% endblock %}

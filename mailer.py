@@ -712,12 +712,15 @@ def _format_participants_summary(participants):
     return "\n".join(participant_lines), "".join(participant_rows_html)
 
 
-def _send_html_notification_email(recipient_email, settings, subject, text_body, html_body):
+def _send_html_notification_email(
+    recipient_email, settings, subject, text_body, html_body, attachments=None
+):
     """Dispatches an HTML + plain-text notification email to one or more recipients across any configured transport."""
     recipients = _parse_recipient_emails(recipient_email)
     if not recipients:
         raise RuntimeError("Admin notification email address is not configured.")
 
+    attachments = list(attachments or [])
     smtp_cfg = _resolve_smtp_config(settings)
     transport = smtp_cfg["transport"]
 
@@ -728,7 +731,7 @@ def _send_html_notification_email(recipient_email, settings, subject, text_body,
             recipients,
             subject,
             text_body,
-            attachments=[],
+            attachments=attachments,
             html_body=html_body,
         )
         return subject
@@ -739,6 +742,13 @@ def _send_html_notification_email(recipient_email, settings, subject, text_body,
     msg["To"] = ", ".join(recipients)
     msg.set_content(text_body)
     msg.add_alternative(html_body, subtype="html")
+    for att in attachments:
+        msg.add_attachment(
+            att["data"],
+            maintype=att["maintype"],
+            subtype=att["subtype"],
+            filename=att["filename"],
+        )
     _send_smtp_message(smtp_cfg, msg, server=None)
     return subject
 
@@ -750,17 +760,20 @@ def build_admin_verification_request_email(
     participants,
     submitted_at_str,
     admin_verify_url,
+    payment_ss_filename="",
 ):
     """Builds subject, plain-text fallback, and concise HTML body for an admin verification alert."""
     subject = f"Verification Request: {college_name} ({department_name}) — {ev_title}"
     participant_text, rows_html = _format_participants_summary(participants)
 
+    ss_line_text = f"Payment Screenshot: Attached ({payment_ss_filename})\n" if payment_ss_filename else ""
     text_body = (
         f"New Team Verification Request — {ev_title}\n\n"
         f"College: {college_name}\n"
         f"Department: {department_name}\n"
-        f"Date & Time: {submitted_at_str}\n\n"
-        "Participants:\n"
+        f"Date & Time: {submitted_at_str}\n"
+        + ss_line_text
+        + "\nParticipants:\n"
         + participant_text
         + "\n\n"
         f"Approve / Open Verification Desk:\n{admin_verify_url}\n"
@@ -771,6 +784,14 @@ def build_admin_verification_request_email(
     safe_dept = html.escape(department_name)
     safe_dt = html.escape(submitted_at_str)
     safe_url = html.escape(admin_verify_url, quote=True)
+    ss_row_html = ""
+    if payment_ss_filename:
+        ss_row_html = (
+            "<tr>"
+            '<td style="padding:6px 0;width:130px;color:#475569;font-size:13px;font-weight:700;vertical-align:top;">Payment SS</td>'
+            f'<td style="padding:6px 0;color:#0f172a;font-size:13px;">Attached ({html.escape(payment_ss_filename)})</td>'
+            "</tr>"
+        )
 
     html_body = f"""<!DOCTYPE html>
 <html lang="en">
@@ -798,6 +819,7 @@ def build_admin_verification_request_email(
             <td style="padding:6px 0;width:130px;color:#475569;font-size:13px;font-weight:700;vertical-align:top;">Date &amp; Time</td>
             <td style="padding:6px 0;color:#0f172a;font-size:13px;">{safe_dt}</td>
           </tr>
+          {ss_row_html}
         </table>
 
         <div style="font-size:13px;font-weight:700;color:#334155;margin:12px 0 6px;">Participants</div>
@@ -839,9 +861,32 @@ def send_admin_verification_request_email(
     participants,
     submitted_at_str,
     admin_verify_url,
+    receipt_path=None,
+    receipt_original_name=None,
 ):
-    """Sends an HTML verification-request alert email to one or more configured admin recipient addresses."""
+    """Sends an HTML verification-request alert email (with payment receipt attached when available) to admin recipients."""
     ev_title = (settings.get("event_title") or "EYIS-2k'27").strip()
+    attachments = []
+    attach_name = ""
+    if receipt_path and os.path.exists(receipt_path):
+        mime_type, _ = mimetypes.guess_type(receipt_path)
+        if mime_type and "/" in mime_type:
+            maintype, subtype = mime_type.split("/", 1)
+        else:
+            maintype, subtype = "application", "octet-stream"
+        orig_name = os.path.basename(receipt_original_name or "") or os.path.basename(receipt_path)
+        attach_name = f"Payment_SS_{_safe_filename(college_name)[:40]}_{orig_name}"
+        with open(receipt_path, "rb") as rf:
+            attachments.append(
+                {
+                    "filename": attach_name,
+                    "maintype": maintype,
+                    "subtype": subtype,
+                    "content_type": f"{maintype}/{subtype}",
+                    "data": rf.read(),
+                }
+            )
+
     subject, text_body, html_body = build_admin_verification_request_email(
         ev_title=ev_title,
         college_name=college_name,
@@ -849,8 +894,16 @@ def send_admin_verification_request_email(
         participants=participants,
         submitted_at_str=submitted_at_str,
         admin_verify_url=admin_verify_url,
+        payment_ss_filename=attach_name,
     )
-    return _send_html_notification_email(recipient_email, settings, subject, text_body, html_body)
+    return _send_html_notification_email(
+        recipient_email,
+        settings,
+        subject,
+        text_body,
+        html_body,
+        attachments=attachments,
+    )
 
 
 def build_admin_approval_notification_email(

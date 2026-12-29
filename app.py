@@ -234,6 +234,8 @@ def _send_admin_verification_email_async(
     participants,
     submitted_at_str,
     admin_verify_url,
+    receipt_path=None,
+    receipt_original_name=None,
 ):
     recipients = _get_admin_notification_emails(settings_snapshot)
     if not recipients:
@@ -249,6 +251,8 @@ def _send_admin_verification_email_async(
                 participants=participants,
                 submitted_at_str=submitted_at_str,
                 admin_verify_url=admin_verify_url,
+                receipt_path=receipt_path,
+                receipt_original_name=receipt_original_name,
             )
         except Exception as exc:
             app.logger.warning("Failed to send admin verification notification email: %s", exc)
@@ -779,9 +783,46 @@ def index():
         conn.close()
     return render_template(
         "index.html",
-        overall_rules=settings.get("overall_rules", ""),
+        home_greeting_title=(
+            settings.get("home_greeting_title")
+            or "We cordially invite you to the EYIS-2k'27 Inter-Collegiate Meet"
+        ),
+        home_venue=(settings.get("home_venue") or "Idhayam Rajendran Computer Block"),
+        home_display_date=(settings.get("home_display_date") or "07.01.2027"),
+        home_invitation_message=(
+            settings.get("home_invitation_message")
+            or (
+                "On this notable occasion we have planned to conduct many technical events, to which, we invite the spirited participation of your students.\n\n"
+                "Looking forward to the pleasure of meeting your wards at VHNSNC"
+            )
+        ),
         events=events,
         logged_in_team=bool(session.get("team_id")),
+    )
+
+
+@app.route("/rules")
+def rules_page():
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        g._cached_settings = settings
+        if _is_eyis_ended(settings) or _is_event_started(settings):
+            return render_template(
+                "rules.html",
+                registration_closed=True,
+                closed_due_to_started=bool(_is_event_started(settings) and not _is_eyis_ended(settings)),
+                overall_rules="",
+                events=[],
+            )
+        events = _fetch_all_events(conn)
+    finally:
+        conn.close()
+    return render_template(
+        "rules.html",
+        registration_closed=False,
+        overall_rules=settings.get("overall_rules", ""),
+        events=events,
     )
 
 
@@ -895,30 +936,7 @@ def register_page():
                 payment_upi_mc="",
             )
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT c.id, c.name
-                FROM colleges c
-                WHERE EXISTS (
-                    SELECT 1
-                    FROM departments d
-                    WHERE d.college_id = c.id
-                      AND NOT EXISTS (
-                          SELECT 1
-                          FROM teams t
-                          WHERE t.verification_status = 'APPROVED'
-                            AND (
-                                (t.college_id = c.id AND t.department_id = d.id)
-                                OR (
-                                    LOWER(TRIM(t.college_name)) = LOWER(TRIM(c.name))
-                                    AND LOWER(TRIM(t.department_name)) = LOWER(TRIM(d.name))
-                                )
-                            )
-                      )
-                )
-                ORDER BY c.name ASC
-                """
-            )
+            cur.execute("SELECT c.id, c.name FROM colleges c ORDER BY c.name ASC")
             colleges = cur.fetchall()
         events = _fetch_all_events(conn)
     finally:
@@ -1040,11 +1058,18 @@ def api_register_team():
     events_raw = request.form.get("events_json", "{}")
 
     is_other_college = college_id_raw == "other"
+    is_other_dept = (not is_other_college) and (department_id_raw == "other")
     if is_other_college:
         if not other_college_name or len(other_college_name) < 3 or len(other_college_name) > 255:
             return jsonify({"success": False, "error": "Please enter a valid College Name (3–255 characters)."}), 400
         if not other_department_name or len(other_department_name) < 2 or len(other_department_name) > 255:
             return jsonify({"success": False, "error": "Please enter a valid Department Name (2–255 characters)."}), 400
+    elif is_other_dept:
+        if not college_id_raw.isdigit():
+            return jsonify({"success": False, "error": "Please select a valid College."}), 400
+        if not other_department_name or len(other_department_name) < 2 or len(other_department_name) > 255:
+            return jsonify({"success": False, "error": "Please enter a valid Department Name (2–255 characters)."}), 400
+        college_id = int(college_id_raw)
     else:
         if not college_id_raw.isdigit() or not department_id_raw.isdigit():
             return jsonify({"success": False, "error": "Please select both College and Department."}), 400
@@ -1078,6 +1103,13 @@ def api_register_team():
             if is_other_college:
                 college = {"id": None, "name": other_college_name}
                 department = {"id": None, "name": other_department_name}
+            elif is_other_dept:
+                cur.execute("SELECT id, name FROM colleges WHERE id = %s", (college_id,))
+                college = cur.fetchone()
+                if not college:
+                    conn.rollback()
+                    return jsonify({"success": False, "error": "Selected college does not exist."}), 400
+                department = {"id": None, "name": other_department_name}
             else:
                 # Verify college & department belong together
                 cur.execute("SELECT id, name FROM colleges WHERE id = %s", (college_id,))
@@ -1098,7 +1130,7 @@ def api_register_team():
                     ), 400
 
             # Prevent duplicate registration for an already approved (College, Department) team
-            if not is_other_college:
+            if not is_other_college and not is_other_dept:
                 cur.execute(
                     """
                     SELECT id FROM teams
@@ -1288,6 +1320,8 @@ def api_register_team():
             participants=participants_for_mail,
             submitted_at_str=submitted_at_str,
             admin_verify_url=admin_verify_url,
+            receipt_path=receipt_disk_path,
+            receipt_original_name=receipt_orig,
         )
 
         return jsonify(
@@ -3646,6 +3680,10 @@ def admin_update_settings():
     data = request.get_json(silent=True) or {}
     allowed_keys = {
         "event_title",
+        "home_greeting_title",
+        "home_venue",
+        "home_display_date",
+        "home_invitation_message",
         "overall_rules",
         "payment_instructions",
         "payment_upi_id",
@@ -3705,6 +3743,10 @@ def admin_update_settings():
 
     setting_labels = {
         "event_title": "Symposium Title",
+        "home_greeting_title": "Home Greeting Title",
+        "home_venue": "Home Venue",
+        "home_display_date": "Home Display Date",
+        "home_invitation_message": "Home Invitation Message",
         "overall_rules": "Overall Rules",
         "payment_instructions": "Payment Instructions",
         "payment_upi_id": "Payment UPI ID",

@@ -3,10 +3,13 @@
   const NAME_REGEX = /^[A-Za-z ]+$/;
   const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+  const form = document.getElementById("registrationForm");
   const collegeSelect = document.getElementById("collegeSelect");
   const deptSelect = document.getElementById("departmentSelect");
   const deptSelectGroup = document.getElementById("deptSelectGroup");
   const otherCollegeFields = document.getElementById("otherCollegeFields");
+  const otherCollegeNameGroup = document.getElementById("otherCollegeNameGroup");
+  const otherDepartmentNameGroup = document.getElementById("otherDepartmentNameGroup");
   const otherCollegeNameInput = document.getElementById("otherCollegeName");
   const otherDepartmentNameInput = document.getElementById("otherDepartmentName");
   const leaderEmailInput = document.getElementById("leaderEmail");
@@ -70,10 +73,14 @@
       deptSelect.disabled = true;
       deptSelect.innerHTML = '<option value="">-- Other Selected --</option>';
       otherCollegeFields.style.display = "grid";
+      if (otherCollegeNameGroup) otherCollegeNameGroup.style.display = "";
+      if (otherDepartmentNameGroup) otherDepartmentNameGroup.style.display = "";
       return;
     }
 
     otherCollegeFields.style.display = "none";
+    if (otherCollegeNameGroup) otherCollegeNameGroup.style.display = "";
+    if (otherDepartmentNameGroup) otherDepartmentNameGroup.style.display = "";
     deptSelectGroup.style.display = "";
     deptSelect.innerHTML = '<option value="">Loading departments...</option>';
     deptSelect.disabled = true;
@@ -84,20 +91,36 @@
     try {
       const resp = await fetch("/api/departments/" + encodeURIComponent(collegeId));
       const data = await resp.json();
-      if (data.success && data.departments.length) {
+      if (data.success) {
         deptSelect.innerHTML = '<option value="">-- Select Department --</option>';
-        data.departments.forEach((d) => {
+        (data.departments || []).forEach((d) => {
           const opt = document.createElement("option");
           opt.value = d.id;
           opt.textContent = d.name;
           deptSelect.appendChild(opt);
         });
+        const otherOpt = document.createElement("option");
+        otherOpt.value = "other";
+        otherOpt.textContent = "Others";
+        deptSelect.appendChild(otherOpt);
         deptSelect.disabled = false;
       } else {
-        deptSelect.innerHTML = '<option value="">No available departments for this college</option>';
+        deptSelect.innerHTML = '<option value="">Failed to load departments</option>';
       }
     } catch (e) {
       deptSelect.innerHTML = '<option value="">Failed to load departments</option>';
+    }
+  });
+
+  deptSelect.addEventListener("change", function () {
+    if (collegeSelect.value === "other") return;
+    if (this.value === "other") {
+      otherCollegeFields.style.display = "grid";
+      if (otherCollegeNameGroup) otherCollegeNameGroup.style.display = "none";
+      if (otherDepartmentNameGroup) otherDepartmentNameGroup.style.display = "";
+      if (otherDepartmentNameInput) otherDepartmentNameInput.focus();
+    } else {
+      otherCollegeFields.style.display = "none";
     }
   });
 
@@ -283,6 +306,7 @@
     }
 
     const isOtherCollege = collegeSelect.value === "other";
+    const isOtherDept = !isOtherCollege && deptSelect.value === "other";
     let collegeName = "";
     let deptId = "";
     let deptName = "";
@@ -295,6 +319,15 @@
         otherCollegeNameInput.focus();
         return null;
       }
+      if (!deptName || deptName.length < 2) {
+        showError("Please enter your Department Name (at least 2 characters).");
+        otherDepartmentNameInput.focus();
+        return null;
+      }
+    } else if (isOtherDept) {
+      collegeName = collegeSelect.options[collegeSelect.selectedIndex].text;
+      deptId = "other";
+      deptName = normalizeName(otherDepartmentNameInput.value);
       if (!deptName || deptName.length < 2) {
         showError("Please enter your Department Name (at least 2 characters).");
         otherDepartmentNameInput.focus();
@@ -392,6 +425,7 @@
 
     return {
       isOtherCollege,
+      isOtherDept,
       collegeId: collegeSelect.value,
       collegeName,
       deptId,
@@ -430,7 +464,7 @@
         showError("This Coordinator / Team Leader email has already been registered. Only one registration per email is permitted.");
         return;
       }
-      if (payload.isOtherCollege) {
+      if (payload.isOtherCollege || payload.isOtherDept) {
         const teamResp = await fetch(
           "/api/check-team?college_name=" +
             encodeURIComponent(payload.collegeName) +
@@ -464,7 +498,7 @@
           payload.pptFile
             ? `<div><strong>Paper Presentation File:</strong> ${escapeHtml(payload.pptFile.name)}</div>`
             : payload.pptRequired
-            ? `<div><strong>Paper Presentation File:</strong> Not uploaded yet (must upload before 6th January 2027 via Team Login)</div>`
+            ? `<div><strong>Paper Presentation File:</strong> Not uploaded yet (must upload before 6<sup>th</sup> January 2027 via Team Login)</div>`
             : ""
         }
       </div>
@@ -501,6 +535,8 @@
     fd.append("department_id", validatedPayload.deptId);
     if (validatedPayload.isOtherCollege) {
       fd.append("other_college_name", validatedPayload.collegeName);
+      fd.append("other_department_name", validatedPayload.deptName);
+    } else if (validatedPayload.isOtherDept) {
       fd.append("other_department_name", validatedPayload.deptName);
     }
     fd.append("leader_email", validatedPayload.email);

@@ -889,11 +889,19 @@
     const upiMcEl = document.getElementById("settingPaymentUpiMc");
     const valTimEl = document.getElementById("settingValedictoryTiming");
     const valVenEl = document.getElementById("settingValedictoryVenue");
+    const homeGreetingEl = document.getElementById("settingHomeGreetingTitle");
+    const homeVenueEl = document.getElementById("settingHomeVenue");
+    const homeDisplayDateEl = document.getElementById("settingHomeDisplayDate");
+    const homeInviteMsgEl = document.getElementById("settingHomeInvitationMessage");
     const payload = {
       event_date: document.getElementById("settingEventDate").value,
       valedictory_timing: valTimEl ? valTimEl.value.trim() : "",
       valedictory_venue: valVenEl ? valVenEl.value.trim() : "",
       whatsapp_group_link: waLink,
+      home_greeting_title: homeGreetingEl ? homeGreetingEl.value.trim() : "",
+      home_venue: homeVenueEl ? homeVenueEl.value.trim() : "",
+      home_display_date: homeDisplayDateEl ? homeDisplayDateEl.value.trim() : "",
+      home_invitation_message: homeInviteMsgEl ? homeInviteMsgEl.value.trim() : "",
       overall_rules: document.getElementById("settingOverallRules").value,
       payment_instructions: document.getElementById("settingPaymentInstructions").value,
       payment_upi_id: upiIdEl ? upiIdEl.value.trim() : "",

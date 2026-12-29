@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}Symposium General Rules — {{ event_title }} | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}
+
+{% block content %}
+<div style="padding: 28px 0 48px;">
+  {% if registration_closed %}
+  <div class="card" style="max-width: 640px; margin: 22px auto; text-align: center;">
+    <span class="hero-badge badge-warning" style="margin-bottom: 12px;">Registration Closed</span>
+    <h2 class="card-title" style="font-size: 1.5rem;">{{ event_title }} Registrations Are Closed</h2>
+    <p style="margin: 0 0 18px; color: var(--text-secondary); font-size: 0.96rem;">
+      {% if closed_due_to_started %}
+        <strong>{{ event_title }}</strong> has started and is currently in progress. Online team registrations are closed.
+      {% else %}
+        <strong>{{ event_title }}</strong> has ended for this year. Visit the Home Page to check updates and results!
+      {% endif %}
+    </p>
+    <a href="{{ url_for('index') }}" class="btn btn-primary">Go to Home Page &rarr;</a>
+  </div>
+  {% else %}
+  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px;">
+    <div>
+      <h2 style="margin: 0; font-size: 1.65rem; font-weight: 800;">{{ event_title }} — Symposium General Rules</h2>
+    </div>
+    <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">&larr; Back to Home</a>
+  </div>
+
+  <section class="rules-section" style="padding: 0 0 22px;">
+    <div class="card">
+      <h3 class="card-title">Overall Symposium Rules &amp; Guidelines</h3>
+      <pre class="rules-list-pre">{{ overall_rules }}</pre>
+
+      {% if events %}
+      <div class="events-preview-grid">
+        {% for ev in events %}
+        <div class="mini-event-chip">
+          <strong>{{ ev.name }}</strong>
+          <span>
+            Max {{ ev.max_participants }} {{ 'Participant' if ev.max_participants == 1 else 'Participants' }}
+            {% if ev.requires_ppt %} &middot; PPT/PPTX/PDF Required{% endif %}
+          </span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section>
+    <div class="card" style="border-color: var(--border-strong);">
+      <h3 class="card-title">Important Registration Notice</h3>
+      <div class="alert alert-warning" style="margin-bottom: 14px;">
+        <strong>Please read carefully before proceeding:</strong>
+      </div>
+      <p style="margin: 0 0 10px; color: var(--text-primary);">
+        Only <strong>one-time registration</strong> is permitted for each team, and each Coordinator / Team Leader email address can be registered only once.
+      </p>
+      <p style="margin: 0 0 10px; color: var(--text-secondary);">
+        Please ensure that all the participants' name is ready before proceeding. (If participating in Paper Presentation, the <code>.ppt</code> / <code>.pptx</code> / <code>.pdf</code> file is not mandatory during registration and can be uploaded later via Team Login on or before 6<sup>th</sup> January 2027.)
+      </p>
+      <p style="margin: 0; color: var(--text-muted); font-size: 0.9rem;">
+        Registration details cannot be modified after the final submission.
+      </p>
+      <label class="notice-agree-box" for="agreeNoticeCheckbox">
+        <input type="checkbox" id="agreeNoticeCheckbox" class="notice-agree-checkbox" />
+        <span style="color: var(--text-strong); font-size: 0.92rem; font-weight: 600; line-height: 1.45;">
+          I have read and agreed to the registration rules and instructions given above.
+        </span>
+      </label>
+      <div class="modal-actions">
+        <a href="{{ url_for('index') }}" class="btn btn-secondary">Back to Home</a>
+        <button type="button" class="btn btn-primary" id="agreeProceedBtn" disabled>Proceed</button>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if not registration_closed %}
+<script>
+  (function () {
+    const agreeChk = document.getElementById("agreeNoticeCheckbox");
+    const proceedBtn = document.getElementById("agreeProceedBtn");
+    if (!agreeChk || !proceedBtn) return;
+
+    agreeChk.checked = false;
+    proceedBtn.disabled = true;
+
+    agreeChk.addEventListener("change", function () {
+      proceedBtn.disabled = !this.checked;
+    });
+    proceedBtn.addEventListener("click", function () {
+      if (!agreeChk.checked) return;
+      window.location.href = "{{ url_for('register_page') }}";
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" || e.isComposing) return;
+      const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
+      if (tag === "BUTTON" || tag === "A") return;
+      if (!proceedBtn.disabled) {
+        e.preventDefault();
+        proceedBtn.click();
+      }
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}

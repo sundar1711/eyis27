@@ -129,7 +129,8 @@ DEFAULT_EVENTS = [
         "rules": (
             "1. Two Participants per Department.\n"
             "2. Full paper should reach us on or before 5th January 2027.\n"
-            "3. Duration for presentation is 8 minutes and for question answering 2 minutes."
+            "3. Duration for presentation is 8 minutes and for question answering 2 minutes.\n"
+            "4. Presenters are not permitted to disclose their identities. They must begin their presentations by announcing their respective lot numbers."
         ),
         "venue": "Main Auditorium",
         "prelims_venue": "",
@@ -184,6 +185,13 @@ DEFAULT_SETTINGS = {
     ),
     "event_date": "7th January, 2027",
     "receipt_date": "07.01.2027",
+    "home_greeting_title": "We cordially invite you to the EYIS-2k'27 Inter-Collegiate Meet",
+    "home_venue": "Idhayam Rajendran Computer Block",
+    "home_display_date": "07.01.2027",
+    "home_invitation_message": (
+        "On this notable occasion we have planned to conduct many technical events, to which, we invite the spirited participation of your students.\n\n"
+        "Looking forward to the pleasure of meeting your wards at VHNSNC"
+    ),
     "valedictory_timing": "",
     "valedictory_venue": "",
     "whatsapp_group_link": "",
@@ -756,6 +764,46 @@ def ensure_database_and_tables():
                     """
                     INSERT INTO settings (setting_key, setting_value)
                     VALUES ('prelims_schema_version', 'eyis-2k27-prelims-v1')
+                    ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                    """
+                )
+
+            # One-time migration to append presenter identity/lot rule to Paper Presentation
+            cur.execute(
+                "SELECT setting_value FROM settings WHERE setting_key = 'paper_lot_rule_v1'"
+            )
+            paper_lot_row = cur.fetchone()
+            if not paper_lot_row or paper_lot_row["setting_value"] != "1":
+                cur.execute(
+                    "SELECT id, rules FROM events WHERE slug = 'paper-presentation' LIMIT 1"
+                )
+                pp_ev = cur.fetchone()
+                if pp_ev:
+                    existing_rules = (pp_ev.get("rules") or "").rstrip()
+                    new_rule_text = (
+                        "Presenters are not permitted to disclose their identities. "
+                        "They must begin their presentations by announcing their respective lot numbers."
+                    )
+                    if "disclose their identities" not in existing_rules.lower():
+                        line_nums = [
+                            int(line.split(".", 1)[0].strip())
+                            for line in existing_rules.splitlines()
+                            if "." in line and line.split(".", 1)[0].strip().isdigit()
+                        ]
+                        next_num = (max(line_nums) + 1) if line_nums else 4
+                        updated_rules = (
+                            f"{existing_rules}\n{next_num}. {new_rule_text}"
+                            if existing_rules
+                            else f"1. {new_rule_text}"
+                        )
+                        cur.execute(
+                            "UPDATE events SET rules = %s WHERE id = %s",
+                            (updated_rules, pp_ev["id"]),
+                        )
+                cur.execute(
+                    """
+                    INSERT INTO settings (setting_key, setting_value)
+                    VALUES ('paper_lot_rule_v1', '1')
                     ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
                     """
                 )
