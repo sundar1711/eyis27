@@ -180,6 +180,7 @@ html.theme-transition .college-title,
 html.theme-transition .dept-subtitle,
 html.theme-transition .college-meta-line,
 html.theme-transition .college-meta-sub,
+html.theme-transition .home-invite-message,
 html.theme-transition .card-title,
 html.theme-transition .theme-toggle-btn {
   transition:
@@ -999,6 +1000,12 @@ main {
   font-size: 0.97rem;
   line-height: 1.72;
   color: var(--text-secondary);
+}
+
+:root[data-theme="light"] .home-invite-message {
+  color: var(--text-strong);
+  font-weight: 500;
+  opacity: 1;
 }
 
 .rules-list-pre {
