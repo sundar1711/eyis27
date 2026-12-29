@@ -892,6 +892,7 @@
     const homeGreetingEl = document.getElementById("settingHomeGreetingTitle");
     const homeVenueEl = document.getElementById("settingHomeVenue");
     const homeDisplayDateEl = document.getElementById("settingHomeDisplayDate");
+    const homeDisplayTimeEl = document.getElementById("settingHomeDisplayTime");
     const homeInviteMsgEl = document.getElementById("settingHomeInvitationMessage");
     const payload = {
       event_date: document.getElementById("settingEventDate").value,
@@ -901,6 +902,7 @@
       home_greeting_title: homeGreetingEl ? homeGreetingEl.value.trim() : "",
       home_venue: homeVenueEl ? homeVenueEl.value.trim() : "",
       home_display_date: homeDisplayDateEl ? homeDisplayDateEl.value.trim() : "",
+      home_display_time: homeDisplayTimeEl ? homeDisplayTimeEl.value.trim() : "",
       home_invitation_message: homeInviteMsgEl ? homeInviteMsgEl.value.trim() : "",
       overall_rules: document.getElementById("settingOverallRules").value,
       payment_instructions: document.getElementById("settingPaymentInstructions").value,

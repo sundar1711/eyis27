@@ -188,6 +188,7 @@ DEFAULT_SETTINGS = {
     "home_greeting_title": "We cordially invite you to",
     "home_venue": "Idhayam Rajendran Computer Block",
     "home_display_date": "07.01.2027",
+    "home_display_time": "9:15 AM",
     "home_invitation_message": (
         "On this notable occasion we have planned to conduct many technical events, to which, we invite the spirited participation of your students.\n\n"
         "Looking forward to the pleasure of meeting your wards at VHNSNC"

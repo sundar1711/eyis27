@@ -797,6 +797,7 @@ def index():
         ),
         home_venue=(settings.get("home_venue") or "Idhayam Rajendran Computer Block"),
         home_display_date=(settings.get("home_display_date") or "07.01.2027"),
+        home_display_time=(settings.get("home_display_time") or "9:15 AM"),
         home_invitation_message=(
             settings.get("home_invitation_message")
             or (
@@ -3704,6 +3705,7 @@ def admin_update_settings():
         "home_greeting_title",
         "home_venue",
         "home_display_date",
+        "home_display_time",
         "home_invitation_message",
         "overall_rules",
         "payment_instructions",
@@ -3767,6 +3769,7 @@ def admin_update_settings():
         "home_greeting_title": "Home Greeting Title",
         "home_venue": "Home Venue",
         "home_display_date": "Home Display Date",
+        "home_display_time": "Home Display Time",
         "home_invitation_message": "Home Invitation Message",
         "overall_rules": "Overall Rules",
         "payment_instructions": "Payment Instructions",
