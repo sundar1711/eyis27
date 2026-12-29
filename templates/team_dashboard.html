@@ -32,7 +32,7 @@
     </div>
     <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
       {% if team.verification_status == 'PENDING' %}
-      <a href="{{ url_for('rules_page') }}" class="btn btn-secondary btn-sm">General Rules</a>
+      <a href="{{ url_for('rules_page', **{'from': 'pending'}) }}" class="btn btn-secondary btn-sm">General Rules</a>
       {% endif %}
       <a href="{{ url_for('team_logout') }}" class="btn btn-danger btn-sm">Logout</a>
     </div>

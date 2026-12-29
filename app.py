@@ -811,10 +811,21 @@ def index():
 
 @app.route("/rules")
 def rules_page():
+    pending_rules_only = False
+    requested_from_pending = request.args.get("from") == "pending"
     conn = get_connection(autocommit=True)
     try:
         settings = get_settings_dict(conn)
         g._cached_settings = settings
+        if requested_from_pending and session.get("team_id"):
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT verification_status FROM teams WHERE id = %s",
+                    (session["team_id"],),
+                )
+                team_row = cur.fetchone()
+            if team_row and team_row.get("verification_status") == "PENDING":
+                pending_rules_only = True
         if _is_eyis_ended(settings) or _is_event_started(settings):
             return render_template(
                 "rules.html",
@@ -822,6 +833,7 @@ def rules_page():
                 closed_due_to_started=bool(_is_event_started(settings) and not _is_eyis_ended(settings)),
                 overall_rules="",
                 events=[],
+                pending_rules_only=pending_rules_only,
             )
         events = _fetch_all_events(conn)
     finally:
@@ -831,6 +843,7 @@ def rules_page():
         registration_closed=False,
         overall_rules=settings.get("overall_rules", ""),
         events=events,
+        pending_rules_only=pending_rules_only,
     )
 
 

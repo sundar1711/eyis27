@@ -15,14 +15,22 @@
         <strong>{{ event_title }}</strong> has ended for this year. Visit the Home Page to check updates and results!
       {% endif %}
     </p>
+    {% if pending_rules_only %}
+    <a href="{{ url_for('team_dashboard') }}" class="btn btn-primary btn-sm">&larr; Back to Team Dashboard</a>
+    {% else %}
     <a href="{{ url_for('index') }}" class="btn btn-primary">Go to Home Page &rarr;</a>
+    {% endif %}
   </div>
   {% else %}
   <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px;">
     <div>
       <h2 style="margin: 0; font-size: 1.65rem; font-weight: 800;">{{ event_title }} — Symposium General Rules and Guidelines</h2>
     </div>
+    {% if pending_rules_only %}
+    <a href="{{ url_for('team_dashboard') }}" class="btn btn-primary btn-sm">&larr; Back to Team Dashboard</a>
+    {% else %}
     <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">&larr; Back to Home</a>
+    {% endif %}
   </div>
 
   <section class="rules-section" style="padding: 0 0 22px;">
@@ -42,9 +50,15 @@
         {% endfor %}
       </div>
       {% endif %}
+      {% if pending_rules_only %}
+      <div style="margin-top: 22px; display: flex; justify-content: flex-end;">
+        <a href="{{ url_for('team_dashboard') }}" class="btn btn-primary">&larr; Back to Team Dashboard</a>
+      </div>
+      {% endif %}
     </div>
   </section>
 
+  {% if not pending_rules_only %}
   <section>
     <div class="card" style="border-color: var(--border-strong);">
       <h3 class="card-title">Important Registration Notice</h3>
@@ -73,11 +87,12 @@
     </div>
   </section>
   {% endif %}
+  {% endif %}
 </div>
 {% endblock %}
 
 {% block scripts %}
-{% if not registration_closed %}
+{% if not registration_closed and not pending_rules_only %}
 <script>
   (function () {
     const agreeChk = document.getElementById("agreeNoticeCheckbox");
