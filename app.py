@@ -2500,10 +2500,34 @@ def admin_get_audit_logs():
         conn.close()
 
 
+def _verify_double_delete_request(expected_phrase="DELETE", action_label="this item"):
+    """Validates Step 1 acknowledgement and Step 2 confirmation phrase for destructive deletions."""
+    data = request.get_json(silent=True) or {}
+    acknowledged = bool(data.get("confirm_acknowledged"))
+    confirm_phrase = (data.get("confirm_phrase") or "").strip().upper()
+    if not acknowledged or confirm_phrase != expected_phrase:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": (
+                        f"Double verification required. Please complete Step 1 confirmation "
+                        f"and type {expected_phrase} in Step 2 to remove {action_label}."
+                    ),
+                }
+            ),
+            400,
+        )
+    return None
+
+
 @app.route("/admin/api/audit-logs", methods=["DELETE"])
 @admin_required
 def admin_clear_audit_logs():
     """Clears all recorded admin change history logs while preserving AUTO_INCREMENT."""
+    err_resp = _verify_double_delete_request("DELETE", "admin history logs")
+    if err_resp:
+        return err_resp
     conn = get_connection(autocommit=True)
     try:
         with conn.cursor() as cur:
@@ -2883,8 +2907,9 @@ def admin_reject_team(team_id):
 @app.route("/admin/api/teams/<int:team_id>", methods=["DELETE"])
 @admin_required
 def admin_delete_team(team_id):
-    data = request.get_json(silent=True) or {}
-    confirm_phrase = (data.get("confirm_phrase") or "").strip().upper()
+    err_resp = _verify_double_delete_request("DELETE", "this team")
+    if err_resp:
+        return err_resp
 
     conn = get_connection(autocommit=False)
     try:
@@ -2901,14 +2926,6 @@ def admin_delete_team(team_id):
             if not row:
                 conn.rollback()
                 return jsonify({"success": False, "error": "Team not found."}), 404
-            if row["verification_status"] == "APPROVED" and confirm_phrase != "DELETE":
-                conn.rollback()
-                return jsonify(
-                    {
-                        "success": False,
-                        "error": "Double confirmation required. Please type DELETE to remove an approved team.",
-                    }
-                ), 400
             cur.execute("SELECT setting_key, setting_value FROM settings")
             settings_snapshot = {r["setting_key"]: r["setting_value"] for r in cur.fetchall()}
             participants_map = _fetch_participants_by_team_ids(cur, [team_id])
@@ -2960,16 +2977,9 @@ def admin_delete_team(team_id):
 @app.route("/admin/api/teams/delete-all", methods=["DELETE", "POST"])
 @admin_required
 def admin_delete_all_teams():
-    data = request.get_json(silent=True) or {}
-    acknowledged = bool(data.get("confirm_acknowledged"))
-    confirm_phrase = (data.get("confirm_phrase") or "").strip().upper()
-    if not acknowledged or confirm_phrase != "DELETE ALL TEAMS":
-        return jsonify(
-            {
-                "success": False,
-                "error": "Dual verification required. Please acknowledge Step 1 and type DELETE ALL TEAMS in Step 2.",
-            }
-        ), 400
+    err_resp = _verify_double_delete_request("DELETE ALL TEAMS", "all teams")
+    if err_resp:
+        return err_resp
 
     conn = get_connection(autocommit=False)
     try:
@@ -3064,6 +3074,9 @@ def admin_detect_qr():
 @admin_required
 def admin_manage_qr():
     if request.method == "DELETE":
+        err_resp = _verify_double_delete_request("DELETE", "the active Payment QR code")
+        if err_resp:
+            return err_resp
         if os.path.exists(Config.PAYMENT_QR_PATH):
             os.remove(Config.PAYMENT_QR_PATH)
         _record_admin_audit(
@@ -3179,6 +3192,10 @@ def admin_add_college():
 @app.route("/admin/api/colleges/<int:college_id>", methods=["PUT", "DELETE"])
 @admin_required
 def admin_manage_college(college_id):
+    if request.method == "DELETE":
+        err_resp = _verify_double_delete_request("DELETE", "this college and its departments")
+        if err_resp:
+            return err_resp
     conn = get_connection(autocommit=True)
     try:
         with conn.cursor() as cur:
@@ -3258,6 +3275,10 @@ def admin_add_department():
 @app.route("/admin/api/departments/<int:dept_id>", methods=["PUT", "DELETE"])
 @admin_required
 def admin_manage_department(dept_id):
+    if request.method == "DELETE":
+        err_resp = _verify_double_delete_request("DELETE", "this department")
+        if err_resp:
+            return err_resp
     conn = get_connection(autocommit=True)
     try:
         with conn.cursor() as cur:
@@ -3413,6 +3434,9 @@ def admin_add_event():
 @admin_required
 def admin_update_event(event_id):
     if request.method == "DELETE":
+        err_resp = _verify_double_delete_request("DELETE", "this event")
+        if err_resp:
+            return err_resp
         conn = get_connection(autocommit=False)
         try:
             with conn.cursor() as cur:
@@ -3943,6 +3967,10 @@ def admin_toggle_team_login():
 @app.route("/admin/api/winners-music", methods=["POST", "DELETE"])
 @admin_required
 def admin_manage_winners_music():
+    if request.method == "DELETE":
+        err_resp = _verify_double_delete_request("DELETE", "the Winners Page background music")
+        if err_resp:
+            return err_resp
     conn = get_connection(autocommit=False)
     try:
         settings = get_settings_dict(conn)
@@ -4284,6 +4312,9 @@ def admin_toggle_feedback_permission():
 @app.route("/admin/api/feedback/<int:feedback_id>", methods=["DELETE"])
 @admin_required
 def admin_delete_feedback(feedback_id):
+    err_resp = _verify_double_delete_request("DELETE", "this feedback entry")
+    if err_resp:
+        return err_resp
     conn = get_connection(autocommit=False)
     try:
         with conn.cursor() as cur:
@@ -4312,6 +4343,9 @@ def admin_delete_feedback(feedback_id):
 @app.route("/admin/api/general-feedback/<int:gf_id>", methods=["DELETE"])
 @admin_required
 def admin_delete_general_feedback(gf_id):
+    err_resp = _verify_double_delete_request("DELETE", "this general feedback entry")
+    if err_resp:
+        return err_resp
     conn = get_connection(autocommit=False)
     try:
         with conn.cursor() as cur:
@@ -5246,6 +5280,9 @@ def admin_manage_signature(role):
         return jsonify({"success": False, "error": "Invalid signature role."}), 400
 
     if request.method == "DELETE":
+        err_resp = _verify_double_delete_request("DELETE", f"the {role_label} signature")
+        if err_resp:
+            return err_resp
         if os.path.exists(sig_path):
             try:
                 os.remove(sig_path)
@@ -6122,6 +6159,9 @@ def admin_download_local_backup(filename):
 @app.route("/admin/api/backup/<path:filename>", methods=["DELETE"])
 @admin_required
 def admin_delete_local_backup(filename):
+    err_resp = _verify_double_delete_request("DELETE", "this local backup file")
+    if err_resp:
+        return err_resp
     _, full_path = _resolve_safe_backup_path(filename)
     if not full_path or not os.path.isfile(full_path):
         return jsonify({"success": False, "error": "Backup file not found."}), 404

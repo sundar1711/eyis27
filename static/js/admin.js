@@ -670,23 +670,166 @@
     }
   };
 
-  window.deleteUnverifiedTeam = async function (arg1, emailArg) {
+  // Generic Reusable Double Verification Modal Controller
+  let pendingDoubleDeleteConfig = null;
+
+  window.openDoubleDeleteModal = function (config) {
+    pendingDoubleDeleteConfig = config || {};
+    const titleEl = document.getElementById("doubleDeleteStep1Title");
+    const warnEl = document.getElementById("doubleDeleteWarningBox");
+    const detailsEl = document.getElementById("doubleDeleteDetailsBox");
+    const impactEl = document.getElementById("doubleDeleteImpactText");
+    const ackEl = document.getElementById("doubleDeleteAckText");
+    const chkEl = document.getElementById("doubleDeleteAckChk");
+    const err1El = document.getElementById("doubleDeleteStep1Error");
+
+    if (titleEl) titleEl.textContent = `Verification 1 of 2: ${pendingDoubleDeleteConfig.title || "Confirm Removal"}`;
+    if (warnEl) {
+      warnEl.innerHTML = `<strong>Warning:</strong> ${escapeHtmlText(
+        pendingDoubleDeleteConfig.warningText || "You are about to permanently remove this item."
+      )}`;
+    }
+    if (detailsEl) {
+      const html = pendingDoubleDeleteConfig.detailsHtml || "";
+      detailsEl.innerHTML = html;
+      detailsEl.style.display = html ? "grid" : "none";
+    }
+    if (impactEl) {
+      impactEl.textContent =
+        pendingDoubleDeleteConfig.impactText || "This action will permanently remove the selected item.";
+    }
+    if (ackEl) {
+      ackEl.textContent =
+        pendingDoubleDeleteConfig.ackText || "I understand this removal is permanent and cannot be undone.";
+    }
+    if (chkEl) chkEl.checked = false;
+    if (err1El) err1El.style.display = "none";
+
+    const m1 = document.getElementById("doubleDeleteStep1Modal");
+    if (m1) m1.classList.add("open");
+  };
+
+  window.proceedToDoubleDeleteStep2 = function () {
+    const chkEl = document.getElementById("doubleDeleteAckChk");
+    const err1El = document.getElementById("doubleDeleteStep1Error");
+    if (!chkEl || !chkEl.checked) {
+      if (err1El) {
+        err1El.textContent = "Please check the acknowledgement box to continue to Verification 2.";
+        err1El.style.display = "block";
+      }
+      return;
+    }
+    if (err1El) err1El.style.display = "none";
+    closeModal("doubleDeleteStep1Modal");
+
+    const cfg = pendingDoubleDeleteConfig || {};
+    const step2TitleEl = document.getElementById("doubleDeleteStep2Title");
+    const finalBoxEl = document.getElementById("doubleDeleteFinalCheckBox");
+    const phraseEl = document.getElementById("confirmDoubleDeletePhrase");
+    const err2El = document.getElementById("doubleDeleteStep2Error");
+    const execBtn = document.getElementById("executeDoubleDeleteBtn");
+
+    if (step2TitleEl) {
+      step2TitleEl.textContent = `Verification 2 of 2: ${cfg.step2Title || "Final Permanent Deletion"}`;
+    }
+    if (finalBoxEl) {
+      finalBoxEl.innerHTML = `<strong>Final Check:</strong> ${escapeHtmlText(
+        cfg.finalCheckText || "This item will be permanently removed. This action cannot be undone."
+      )}`;
+    }
+    if (phraseEl) phraseEl.value = "";
+    if (err2El) err2El.style.display = "none";
+    if (execBtn) {
+      execBtn.disabled = false;
+      execBtn.textContent = cfg.buttonText || "Permanently Delete";
+    }
+
+    const m2 = document.getElementById("doubleDeleteStep2Modal");
+    if (m2) m2.classList.add("open");
+    if (phraseEl) setTimeout(() => phraseEl.focus(), 40);
+  };
+
+  window.executeDoubleDelete = async function () {
+    const cfg = pendingDoubleDeleteConfig;
+    const phraseEl = document.getElementById("confirmDoubleDeletePhrase");
+    const err2El = document.getElementById("doubleDeleteStep2Error");
+    const execBtn = document.getElementById("executeDoubleDeleteBtn");
+    const phrase = (phraseEl ? phraseEl.value : "").trim().toUpperCase();
+
+    if (phrase !== "DELETE") {
+      if (err2El) {
+        err2El.textContent = "Please type DELETE exactly to confirm permanent removal.";
+        err2El.style.display = "block";
+      }
+      return;
+    }
+    if (!cfg || typeof cfg.onConfirm !== "function") {
+      closeModal("doubleDeleteStep2Modal");
+      return;
+    }
+
+    if (err2El) err2El.style.display = "none";
+    const origBtnText = cfg.buttonText || "Permanently Delete";
+    if (execBtn) {
+      execBtn.disabled = true;
+      execBtn.textContent = "Removing...";
+    }
+
+    try {
+      const result = await cfg.onConfirm({
+        confirm_acknowledged: true,
+        confirm_phrase: phrase,
+      });
+      if (result && result.ok === false) {
+        if (err2El) {
+          err2El.textContent = result.error || "Removal failed.";
+          err2El.style.display = "block";
+        }
+        return;
+      }
+      closeModal("doubleDeleteStep2Modal");
+      pendingDoubleDeleteConfig = null;
+    } catch (err) {
+      if (err2El) {
+        err2El.textContent = (err && err.message) || "Network error while removing item.";
+        err2El.style.display = "block";
+      }
+    } finally {
+      if (execBtn) {
+        execBtn.disabled = false;
+        execBtn.textContent = origBtnText;
+      }
+    }
+  };
+
+  window.deleteUnverifiedTeam = function (arg1, emailArg) {
     const isBtn = arg1 && arg1.dataset;
     const teamId = isBtn ? arg1.dataset.teamId : arg1;
     const email = isBtn ? arg1.dataset.email : emailArg;
 
-    if (!confirm(`Permanently delete rejected entry for "${email}" so they can register again?`)) return;
-    try {
-      const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}`, { method: "DELETE" });
-      const data = await resp.json();
-      if (!resp.ok || !data.success) {
-        showAdminToast(data.error || "Delete failed.", true);
-        return;
-      }
-      window.location.reload();
-    } catch (err) {
-      showAdminToast("Network error while deleting team.", true);
-    }
+    openDoubleDeleteModal({
+      title: "Delete Rejected Registration",
+      warningText: "You are about to permanently delete this rejected team registration.",
+      detailsHtml: `<div><strong>Team Leader Email:</strong> ${escapeHtmlText(email || "")}</div>`,
+      impactText:
+        "Deleting this rejected entry will permanently remove its registration record and uploaded receipt/PPT files, freeing the Team Leader email to register again.",
+      ackText: "I understand this rejected registration and its uploaded files will be permanently deleted.",
+      finalCheckText: `Rejected registration for "${email || "this team"}" will be permanently deleted.`,
+      buttonText: "Permanently Delete Entry",
+      onConfirm: async (payload) => {
+        const resp = await fetch(`/admin/api/teams/${encodeURIComponent(teamId)}`, {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          return { ok: false, error: data.error || "Delete failed." };
+        }
+        window.location.reload();
+        return { ok: true };
+      },
+    });
   };
 
   // Remove Approved Team (Double Confirmation Modal Flow)
@@ -705,10 +848,24 @@
       <div><strong>Department:</strong> ${escapeHtmlText(deptName)}</div>
       <div><strong>Coordinator / Team Leader Email:</strong> ${escapeHtmlText(email)}</div>
     `;
+    const chk = document.getElementById("removeTeamAckChk");
+    const err1 = document.getElementById("removeTeamStep1Error");
+    if (chk) chk.checked = false;
+    if (err1) err1.style.display = "none";
     document.getElementById("removeTeamStep1Modal").classList.add("open");
   };
 
   window.proceedToRemoveTeamStep2 = function () {
+    const chk = document.getElementById("removeTeamAckChk");
+    const err1 = document.getElementById("removeTeamStep1Error");
+    if (!chk || !chk.checked) {
+      if (err1) {
+        err1.textContent = "Please check the acknowledgement box to continue to Confirmation 2.";
+        err1.style.display = "block";
+      }
+      return;
+    }
+    if (err1) err1.style.display = "none";
     closeModal("removeTeamStep1Modal");
     document.getElementById("confirmRemoveTeamPhrase").value = "";
     document.getElementById("removeTeamErrorBox").style.display = "none";
@@ -735,7 +892,7 @@
       const resp = await fetch(`/admin/api/teams/${teamId}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirm_phrase: phrase }),
+        body: JSON.stringify({ confirm_acknowledged: true, confirm_phrase: phrase }),
       });
       const data = await resp.json();
       if (!resp.ok || !data.success) {
@@ -1231,22 +1388,35 @@
   };
 
   // Delete event
-  window.deleteEvent = async function (arg1, eventNameArg) {
+  window.deleteEvent = function (arg1, eventNameArg) {
     const isBtn = arg1 && arg1.dataset;
     const eventId = isBtn ? arg1.dataset.eventId : arg1;
     const eventName = isBtn ? arg1.dataset.eventName : eventNameArg;
 
-    if (!confirm(`Delete event "${eventName}"? This will remove it from the website, registration page, and reports.`)) {
-      return;
-    }
-    const resp = await fetch("/admin/api/events/" + encodeURIComponent(eventId), { method: "DELETE" });
-    const data = await resp.json();
-    if (!resp.ok || !data.success) {
-      showAdminToast(data.error || "Could not delete event.", true);
-      return;
-    }
-    showAdminToast(`Event "${eventName}" deleted.`, false);
-    setTimeout(() => window.location.reload(), 700);
+    openDoubleDeleteModal({
+      title: "Delete Event",
+      warningText: "You are about to permanently delete this symposium event.",
+      detailsHtml: `<div><strong>Event Name:</strong> ${escapeHtmlText(eventName || "")}</div>`,
+      impactText:
+        "Deleting this event will remove it from the website, registration page, schedule, and reports (blocked if participant registrations exist).",
+      ackText: `I understand "${eventName || "this event"}" will be permanently deleted.`,
+      finalCheckText: `Event "${eventName || "this event"}" will be permanently deleted.`,
+      buttonText: "Permanently Delete Event",
+      onConfirm: async (payload) => {
+        const resp = await fetch("/admin/api/events/" + encodeURIComponent(eventId), {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          return { ok: false, error: data.error || "Could not delete event." };
+        }
+        showAdminToast(`Event "${eventName}" deleted.`, false);
+        setTimeout(() => window.location.reload(), 700);
+        return { ok: true };
+      },
+    });
   };
 
   // Colleges & Departments
@@ -1295,18 +1465,34 @@
     window.location.reload();
   };
 
-  window.deleteCollege = async function (arg1, nameArg) {
+  window.deleteCollege = function (arg1, nameArg) {
     const isBtn = arg1 && arg1.dataset;
     const id = isBtn ? arg1.dataset.id : arg1;
     const name = isBtn ? arg1.dataset.name : nameArg;
-    if (!confirm(`Delete college "${name}" and all its departments?`)) return;
-    const resp = await fetch("/admin/api/colleges/" + encodeURIComponent(id), { method: "DELETE" });
-    const data = await resp.json();
-    if (!data.success) {
-      showAdminToast(data.error, true);
-      return;
-    }
-    window.location.reload();
+
+    openDoubleDeleteModal({
+      title: "Delete College",
+      warningText: "You are about to permanently delete this college and all of its departments.",
+      detailsHtml: `<div><strong>College Name:</strong> ${escapeHtmlText(name || "")}</div>`,
+      impactText:
+        "This will remove the college and cascade-delete all departments listed under it from the registration directory.",
+      ackText: `I understand "${name || "this college"}" and all its departments will be permanently deleted.`,
+      finalCheckText: `College "${name || "this college"}" and all its departments will be permanently deleted.`,
+      buttonText: "Permanently Delete College",
+      onConfirm: async (payload) => {
+        const resp = await fetch("/admin/api/colleges/" + encodeURIComponent(id), {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          return { ok: false, error: data.error || "Could not delete college." };
+        }
+        window.location.reload();
+        return { ok: true };
+      },
+    });
   };
 
   window.addDepartment = async function () {
@@ -1345,18 +1531,33 @@
     window.location.reload();
   };
 
-  window.deleteDepartment = async function (arg1, nameArg) {
+  window.deleteDepartment = function (arg1, nameArg) {
     const isBtn = arg1 && arg1.dataset;
     const id = isBtn ? arg1.dataset.id : arg1;
     const name = isBtn ? arg1.dataset.name : nameArg;
-    if (!confirm(`Delete department "${name}"?`)) return;
-    const resp = await fetch("/admin/api/departments/" + encodeURIComponent(id), { method: "DELETE" });
-    const data = await resp.json();
-    if (!data.success) {
-      showAdminToast(data.error, true);
-      return;
-    }
-    window.location.reload();
+
+    openDoubleDeleteModal({
+      title: "Delete Department",
+      warningText: "You are about to permanently delete this department.",
+      detailsHtml: `<div><strong>Department Name:</strong> ${escapeHtmlText(name || "")}</div>`,
+      impactText: "This will remove the department from the selected college in the registration directory.",
+      ackText: `I understand department "${name || "this department"}" will be permanently deleted.`,
+      finalCheckText: `Department "${name || "this department"}" will be permanently deleted.`,
+      buttonText: "Permanently Delete Department",
+      onConfirm: async (payload) => {
+        const resp = await fetch("/admin/api/departments/" + encodeURIComponent(id), {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          return { ok: false, error: data.error || "Could not delete department." };
+        }
+        window.location.reload();
+        return { ok: true };
+      },
+    });
   };
 
   // Winners & Certificates
@@ -1620,40 +1821,51 @@
     }
   };
 
-  window.removeSignature = async function (role) {
+  window.removeSignature = function (role) {
     const isHod = role === "hod";
     const label = isHod ? "HOD" : "Principal";
-    if (!confirm(`Remove the uploaded ${label} signature?`)) return;
-
     const removeBtn = document.getElementById(isHod ? "removeHodSigBtn" : "removePrincipalSigBtn");
     const previewImg = document.getElementById(isHod ? "hodSigPreview" : "principalSigPreview");
     const emptyTxt = document.getElementById(isHod ? "hodSigEmptyText" : "principalSigEmptyText");
     const badge = document.getElementById(isHod ? "hodSigBadge" : "principalSigBadge");
 
-    if (removeBtn) removeBtn.disabled = true;
-    try {
-      const resp = await fetch(`/admin/api/signature/${encodeURIComponent(role)}`, { method: "DELETE" });
-      const data = await resp.json();
-      if (!resp.ok || !data.success) {
-        showAdminToast(data.error || `Failed to remove ${label} signature.`, true);
-        return;
-      }
-      if (previewImg) {
-        previewImg.src = "";
-        previewImg.style.display = "none";
-      }
-      if (emptyTxt) emptyTxt.style.display = "";
-      if (removeBtn) removeBtn.style.display = "none";
-      if (badge) {
-        badge.textContent = "Not Uploaded";
-        badge.className = "event-badge badge-warning";
-      }
-      showAdminToast(`${label} signature removed.`, false);
-    } catch (_) {
-      showAdminToast(`Network error while removing ${label} signature.`, true);
-    } finally {
-      if (removeBtn) removeBtn.disabled = false;
-    }
+    openDoubleDeleteModal({
+      title: `Remove ${label} Signature`,
+      warningText: `You are about to remove the uploaded ${label} certificate signature.`,
+      detailsHtml: `<div><strong>Signature Role:</strong> ${escapeHtmlText(label)}</div>`,
+      impactText: `Removing this signature will delete the image file and omit the ${label} signature from generated certificates until re-uploaded.`,
+      ackText: `I understand the ${label} signature image will be permanently removed.`,
+      finalCheckText: `The uploaded ${label} signature image will be permanently deleted.`,
+      buttonText: `Permanently Remove ${label} Signature`,
+      onConfirm: async (payload) => {
+        if (removeBtn) removeBtn.disabled = true;
+        try {
+          const resp = await fetch(`/admin/api/signature/${encodeURIComponent(role)}`, {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.success) {
+            return { ok: false, error: data.error || `Failed to remove ${label} signature.` };
+          }
+          if (previewImg) {
+            previewImg.src = "";
+            previewImg.style.display = "none";
+          }
+          if (emptyTxt) emptyTxt.style.display = "";
+          if (removeBtn) removeBtn.style.display = "none";
+          if (badge) {
+            badge.textContent = "Not Uploaded";
+            badge.className = "event-badge badge-warning";
+          }
+          showAdminToast(`${label} signature removed.`, false);
+          return { ok: true };
+        } finally {
+          if (removeBtn) removeBtn.disabled = false;
+        }
+      },
+    });
   };
 
   function getReceiptDateValue() {
@@ -2451,15 +2663,31 @@
     }
   };
 
-  window.deletePaymentQr = async function () {
-    if (!confirm("Remove the active Payment QR code from the registration page?")) return;
-    const resp = await fetch("/admin/api/qr-upload", { method: "DELETE" });
-    const data = await resp.json();
-    if (data.success) {
-      document.getElementById("savedQrPreviewWrap").style.display = "none";
-      document.getElementById("savedQrImg").src = "";
-      showAdminToast("Payment QR code removed.", false);
-    }
+  window.deletePaymentQr = function () {
+    openDoubleDeleteModal({
+      title: "Remove Payment QR Code",
+      warningText: "You are about to remove the active Payment QR code from the registration page.",
+      detailsHtml: `<div><strong>Target:</strong> Active Registration Payment QR Image</div>`,
+      impactText: "Participants will not see a custom QR code image on the registration page until a new QR is uploaded.",
+      ackText: "I understand the active Payment QR code image will be permanently removed.",
+      finalCheckText: "The active Payment QR code image will be permanently deleted.",
+      buttonText: "Permanently Remove QR Code",
+      onConfirm: async (payload) => {
+        const resp = await fetch("/admin/api/qr-upload", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          return { ok: false, error: data.error || "Failed to remove Payment QR code." };
+        }
+        document.getElementById("savedQrPreviewWrap").style.display = "none";
+        document.getElementById("savedQrImg").src = "";
+        showAdminToast("Payment QR code removed.", false);
+        return { ok: true };
+      },
+    });
   };
 
   // ---------------- Event Feedback Permission & Reader ----------------
@@ -2545,44 +2773,84 @@
   const fbSearch = document.getElementById("feedbackSearchInput");
   if (fbSearch) fbSearch.addEventListener("input", applyFeedbackFilters);
 
-  window.deleteFeedbackEntry = async function (feedbackId, btn) {
-    if (!confirm("Delete this feedback entry permanently?")) return;
-    btn.disabled = true;
-    try {
-      const resp = await fetch("/admin/api/feedback/" + feedbackId, { method: "DELETE" });
-      const data = await resp.json();
-      if (!resp.ok || !data.success) {
-        showAdminToast(data.error || "Failed to delete feedback.", true);
-        btn.disabled = false;
-        return;
-      }
-      const row = btn.closest("tr");
-      if (row) row.remove();
-      showAdminToast("Feedback entry deleted.", false);
-    } catch (_) {
-      showAdminToast("Network error while deleting feedback.", true);
-      btn.disabled = false;
-    }
+  window.deleteFeedbackEntry = function (feedbackId, btn) {
+    const row = btn ? btn.closest("tr") : null;
+    const teamCell = row && row.cells && row.cells[1] ? row.cells[1].innerText.trim().split("\n")[0] : "";
+    const eventCell = row && row.cells && row.cells[2] ? row.cells[2].innerText.trim() : "";
+
+    openDoubleDeleteModal({
+      title: "Delete Event Feedback Entry",
+      warningText: "You are about to permanently delete this event feedback entry.",
+      detailsHtml: `
+        <div><strong>Feedback ID:</strong> #${escapeHtmlText(feedbackId)}</div>
+        ${teamCell ? `<div><strong>College:</strong> ${escapeHtmlText(teamCell)}</div>` : ""}
+        ${eventCell ? `<div><strong>Event:</strong> ${escapeHtmlText(eventCell)}</div>` : ""}
+      `,
+      impactText: "This event rating and written comment will be permanently deleted from the database and feedback reports.",
+      ackText: "I understand this event feedback entry will be permanently deleted.",
+      finalCheckText: `Event feedback entry #${feedbackId} will be permanently deleted.`,
+      buttonText: "Permanently Delete Feedback",
+      onConfirm: async (payload) => {
+        if (btn) btn.disabled = true;
+        try {
+          const resp = await fetch("/admin/api/feedback/" + encodeURIComponent(feedbackId), {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.success) {
+            if (btn) btn.disabled = false;
+            return { ok: false, error: data.error || "Failed to delete feedback." };
+          }
+          if (row) row.remove();
+          showAdminToast("Feedback entry deleted.", false);
+          return { ok: true };
+        } catch (err) {
+          if (btn) btn.disabled = false;
+          throw err;
+        }
+      },
+    });
   };
 
-  window.deleteGeneralFeedbackEntry = async function (gfId, btn) {
-    if (!confirm("Delete this general feedback entry permanently?")) return;
-    btn.disabled = true;
-    try {
-      const resp = await fetch("/admin/api/general-feedback/" + gfId, { method: "DELETE" });
-      const data = await resp.json();
-      if (!resp.ok || !data.success) {
-        showAdminToast(data.error || "Failed to delete general feedback.", true);
-        btn.disabled = false;
-        return;
-      }
-      const row = btn.closest("tr");
-      if (row) row.remove();
-      showAdminToast("General feedback entry deleted.", false);
-    } catch (_) {
-      showAdminToast("Network error while deleting general feedback.", true);
-      btn.disabled = false;
-    }
+  window.deleteGeneralFeedbackEntry = function (gfId, btn) {
+    const row = btn ? btn.closest("tr") : null;
+    const teamCell = row && row.cells && row.cells[1] ? row.cells[1].innerText.trim().split("\n")[0] : "";
+
+    openDoubleDeleteModal({
+      title: "Delete General Feedback Entry",
+      warningText: "You are about to permanently delete this general feedback entry.",
+      detailsHtml: `
+        <div><strong>General Feedback ID:</strong> #${escapeHtmlText(gfId)}</div>
+        ${teamCell ? `<div><strong>College:</strong> ${escapeHtmlText(teamCell)}</div>` : ""}
+      `,
+      impactText: "This general feedback rating and written comment will be permanently deleted from the database and feedback reports.",
+      ackText: "I understand this general feedback entry will be permanently deleted.",
+      finalCheckText: `General feedback entry #${gfId} will be permanently deleted.`,
+      buttonText: "Permanently Delete Feedback",
+      onConfirm: async (payload) => {
+        if (btn) btn.disabled = true;
+        try {
+          const resp = await fetch("/admin/api/general-feedback/" + encodeURIComponent(gfId), {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.success) {
+            if (btn) btn.disabled = false;
+            return { ok: false, error: data.error || "Failed to delete general feedback." };
+          }
+          if (row) row.remove();
+          showAdminToast("General feedback entry deleted.", false);
+          return { ok: true };
+        } catch (err) {
+          if (btn) btn.disabled = false;
+          throw err;
+        }
+      },
+    });
   };
 
   // ---------------- Competition Title, Overall Winners, Team Login & Shutdown ----------------
@@ -3041,37 +3309,49 @@
     }
   };
 
-  window.deleteWinnersMusic = async function (btn) {
-    if (!confirm("Remove the Winners Page background music track?")) return;
-    const orig = btn ? btn.textContent : "";
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "Removing...";
-    }
-    try {
-      const resp = await fetch("/admin/api/winners-music", { method: "DELETE" });
-      const data = await resp.json();
-      if (!resp.ok || !data.success) {
-        showAdminToast(data.error || "Failed to remove background music.", true);
-        return;
-      }
-      const wrap = document.getElementById("winnersMusicPreviewWrap");
-      if (wrap) wrap.style.display = "none";
-      if (btn) btn.style.display = "none";
-      if (adminAudioPreview) {
-        adminAudioPreview.pause();
-        adminAudioPreview.removeAttribute("src");
-        adminAudioPreview.load();
-      }
-      showAdminToast("Winners Page background music removed.", false);
-    } catch (_) {
-      showAdminToast("Network error while removing background music.", true);
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = orig;
-      }
-    }
+  window.deleteWinnersMusic = function (btn) {
+    openDoubleDeleteModal({
+      title: "Remove Winners Background Music",
+      warningText: "You are about to remove the Winners Page background music track.",
+      detailsHtml: `<div><strong>Target:</strong> Winners Announcement Background Music</div>`,
+      impactText: "The uploaded audio file will be deleted from the server and will no longer play on the public Winners page.",
+      ackText: "I understand the Winners Page background music file will be permanently deleted.",
+      finalCheckText: "The Winners Page background music file will be permanently deleted.",
+      buttonText: "Permanently Remove Music",
+      onConfirm: async (payload) => {
+        const orig = btn ? btn.textContent : "";
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = "Removing...";
+        }
+        try {
+          const resp = await fetch("/admin/api/winners-music", {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.success) {
+            return { ok: false, error: data.error || "Failed to remove background music." };
+          }
+          const wrap = document.getElementById("winnersMusicPreviewWrap");
+          if (wrap) wrap.style.display = "none";
+          if (btn) btn.style.display = "none";
+          if (adminAudioPreview) {
+            adminAudioPreview.pause();
+            adminAudioPreview.removeAttribute("src");
+            adminAudioPreview.load();
+          }
+          showAdminToast("Winners Page background music removed.", false);
+          return { ok: true };
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = orig;
+          }
+        }
+      },
+    });
   };
 
   // ---------------- Full System Backup Controls ----------------
@@ -3228,27 +3508,40 @@
     }
   };
 
-  window.deleteLocalBackup = async function (btn) {
+  window.deleteLocalBackup = function (btn) {
     const filename = btn && btn.dataset ? btn.dataset.filename : "";
     if (!filename) return;
-    if (!confirm(`Delete saved local backup "${filename}"?`)) return;
-    btn.disabled = true;
-    try {
-      const resp = await fetch("/admin/api/backup/" + encodeURIComponent(filename), {
-        method: "DELETE",
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.success) {
-        showAdminToast(data.error || "Could not delete backup file.", true);
-        btn.disabled = false;
-        return;
-      }
-      renderLocalBackupsTable(data.backups || []);
-      showAdminToast(`Deleted backup "${filename}".`, false);
-    } catch (_) {
-      showAdminToast("Network error while deleting backup.", true);
-      btn.disabled = false;
-    }
+
+    openDoubleDeleteModal({
+      title: "Delete Local Backup",
+      warningText: "You are about to permanently delete a saved local backup ZIP archive.",
+      detailsHtml: `<div><strong>Backup File:</strong> ${escapeHtmlText(filename)}</div>`,
+      impactText: "This backup ZIP archive will be permanently removed from server storage and cannot be recovered.",
+      ackText: `I understand backup "${filename}" will be permanently deleted.`,
+      finalCheckText: `Local backup "${filename}" will be permanently deleted.`,
+      buttonText: "Permanently Delete Backup",
+      onConfirm: async (payload) => {
+        btn.disabled = true;
+        try {
+          const resp = await fetch("/admin/api/backup/" + encodeURIComponent(filename), {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.success) {
+            btn.disabled = false;
+            return { ok: false, error: data.error || "Could not delete backup file." };
+          }
+          renderLocalBackupsTable(data.backups || []);
+          showAdminToast(`Deleted backup "${filename}".`, false);
+          return { ok: true };
+        } catch (err) {
+          btn.disabled = false;
+          throw err;
+        }
+      },
+    });
   };
 
   // ---------------- Admin Manual PPT Upload & Supplementary Staff Reports ----------------
@@ -3398,6 +3691,8 @@
     removeTeamStep2Modal: () => clickBtnById("executeRemoveTeamBtn"),
     deleteAllTeamsStep1Modal: () => proceedToDeleteAllTeamsStep2(),
     deleteAllTeamsStep2Modal: () => clickBtnById("executeDeleteAllTeamsBtn"),
+    doubleDeleteStep1Modal: () => proceedToDoubleDeleteStep2(),
+    doubleDeleteStep2Modal: () => clickBtnById("executeDoubleDeleteBtn"),
     adminHistoryModal: () => clickBtnById("adminHistoryRefreshBtn"),
   };
 
@@ -3464,8 +3759,11 @@
     if (tag === "BUTTON" || tag === "A" || tag === "SUMMARY") return;
     if (tag === "TEXTAREA" && !(ev.ctrlKey || ev.metaKey)) return;
 
-    // 1. If an admin modal is open, trigger its primary action
-    const openModal = target.closest(".modal-backdrop.open") || document.querySelector(".modal-backdrop.open");
+    // 1. If an admin modal is open, trigger its primary action (preferring top-most modal)
+    const openModals = document.querySelectorAll(".modal-backdrop.open");
+    const openModal =
+      target.closest(".modal-backdrop.open") ||
+      (openModals.length ? openModals[openModals.length - 1] : null);
     if (openModal && openModal.id && modalEnterHandlers[openModal.id]) {
       ev.preventDefault();
       modalEnterHandlers[openModal.id]();

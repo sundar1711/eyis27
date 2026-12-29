@@ -2904,9 +2904,14 @@ function doPost(e) {
       <strong>Warning:</strong> You are about to remove an already verified &amp; approved team.
     </div>
     <div id="removeTeamDetailsBox" class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; border-color: rgba(239,68,68,0.35); margin-bottom: 14px; font-size: 0.92rem; display: grid; gap: 6px;"></div>
-    <p style="margin: 0; color: var(--text-secondary); font-size: 0.88rem;">
+    <p style="margin: 0 0 12px; color: var(--text-secondary); font-size: 0.88rem;">
       Removing this team will permanently delete its <strong>Lot Number</strong>, all <strong>event registrations</strong>, uploaded <strong>payment receipt / presentation file</strong>, and <strong>email logs</strong>, and will free the Team Leader email to register again.
     </p>
+    <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.9rem; margin-bottom: 10px;">
+      <input type="checkbox" id="removeTeamAckChk" style="margin-top: 3px; width: 16px; height: 16px;" />
+      <span>I understand this approved team and its uploaded files will be permanently deleted and cannot be undone.</span>
+    </label>
+    <div id="removeTeamStep1Error" class="alert alert-error" style="display: none;"></div>
     <div class="modal-actions">
       <button type="button" class="btn btn-secondary" onclick="closeModal('removeTeamStep1Modal')">Cancel</button>
       <button type="button" class="btn btn-danger" onclick="proceedToRemoveTeamStep2()">Continue to Final Confirmation &rarr;</button>
@@ -3058,6 +3063,54 @@ function doPost(e) {
         </span>
         <button type="button" class="btn btn-secondary btn-sm" id="adminHistoryFooterCloseBtn">Close</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- Generic Removal / Deletion Step 1 Modal (Double Verification 1/2) -->
+<div class="modal-backdrop" id="doubleDeleteStep1Modal" style="z-index: 1050;">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title" id="doubleDeleteStep1Title">Verification 1 of 2: Confirm Removal</h3>
+      <button type="button" class="modal-close" onclick="closeModal('doubleDeleteStep1Modal')">&times;</button>
+    </div>
+    <div class="alert alert-warning" id="doubleDeleteWarningBox">
+      <strong>Warning:</strong> You are about to permanently remove this item.
+    </div>
+    <div id="doubleDeleteDetailsBox" class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; border-color: rgba(239,68,68,0.35); margin-bottom: 14px; font-size: 0.9rem; display: grid; gap: 6px;"></div>
+    <p id="doubleDeleteImpactText" style="margin: 0 0 12px; color: var(--text-secondary); font-size: 0.88rem;"></p>
+    <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.9rem; margin-bottom: 10px;">
+      <input type="checkbox" id="doubleDeleteAckChk" style="margin-top: 3px; width: 16px; height: 16px;" />
+      <span id="doubleDeleteAckText">I understand this removal is permanent and cannot be undone.</span>
+    </label>
+    <div id="doubleDeleteStep1Error" class="alert alert-error" style="display: none;"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('doubleDeleteStep1Modal')">Cancel</button>
+      <button type="button" class="btn btn-danger" onclick="proceedToDoubleDeleteStep2()">Continue to Verification 2 &rarr;</button>
+    </div>
+  </div>
+</div>
+
+<!-- Generic Removal / Deletion Step 2 Modal (Double Verification 2/2) -->
+<div class="modal-backdrop" id="doubleDeleteStep2Modal" style="z-index: 1050;">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <h3 class="modal-title" id="doubleDeleteStep2Title">Verification 2 of 2: Final Permanent Deletion</h3>
+      <button type="button" class="modal-close" onclick="closeModal('doubleDeleteStep2Modal')">&times;</button>
+    </div>
+    <div class="alert alert-error" id="doubleDeleteFinalCheckBox">
+      <strong>Final Check:</strong> This action cannot be undone.
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="confirmDoubleDeletePhrase">Type <code>DELETE</code> below to confirm permanent removal:</label>
+      <input type="text" id="confirmDoubleDeletePhrase" class="form-control" placeholder="DELETE" autocomplete="off" />
+    </div>
+    <div id="doubleDeleteStep2Error" class="alert alert-error" style="display: none;"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('doubleDeleteStep2Modal')">Cancel</button>
+      <button type="button" class="btn btn-danger" id="executeDoubleDeleteBtn" onclick="executeDoubleDelete()">
+        Permanently Delete
+      </button>
     </div>
   </div>
 </div>

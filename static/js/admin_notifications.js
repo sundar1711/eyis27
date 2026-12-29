@@ -352,47 +352,56 @@
       fetchHistoryLogs(false);
     });
   }
-  async function clearHistoryLogs() {
+  function clearHistoryLogs() {
     if (historyInFlight) return;
-    if (!confirm("Clear all Admin Change & Activity History logs? This cannot be undone.")) return;
-    const origText = historyClearBtn ? historyClearBtn.textContent : "";
-    if (historyClearBtn) {
-      historyClearBtn.disabled = true;
-      historyClearBtn.textContent = "Clearing...";
-    }
-    try {
-      const resp = await fetch("/admin/api/audit-logs", {
-        method: "DELETE",
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.success) {
-        if (historyStatusText) {
-          historyStatusText.textContent = (data && data.error) || "Could not clear history logs.";
+    if (typeof window.openDoubleDeleteModal !== "function") return;
+    window.openDoubleDeleteModal({
+      title: "Clear Admin History Logs",
+      warningText: "You are about to permanently delete all Admin Change & Activity History logs.",
+      detailsHtml: "<div><strong>Target:</strong> All recorded Admin Activity &amp; Audit Logs</div>",
+      impactText: "All historical admin change records will be permanently wiped from the audit log table.",
+      ackText: "I understand all Admin Change & Activity History logs will be permanently cleared.",
+      finalCheckText: "All Admin Change & Activity History logs will be permanently cleared.",
+      buttonText: "Permanently Clear History",
+      onConfirm: async function (payload) {
+        const origText = historyClearBtn ? historyClearBtn.textContent : "";
+        if (historyClearBtn) {
+          historyClearBtn.disabled = true;
+          historyClearBtn.textContent = "Clearing...";
         }
-        return;
-      }
-      unreadCount = 0;
-      updateUnreadBadge();
-      if (historyAdminFilter) {
-        historyAdminFilter.value = "all";
-      }
-      renderHistoryLogs([]);
-      if (historyStatusText) {
-        const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-        historyStatusText.textContent = "History cleared at " + nowStr + " (10s auto-refresh; page untouched).";
-      }
-    } catch (_) {
-      if (historyStatusText) {
-        historyStatusText.textContent = "Network error while clearing history logs.";
-      }
-    } finally {
-      if (historyClearBtn) {
-        historyClearBtn.disabled = false;
-        historyClearBtn.textContent = origText;
-      }
-    }
+        try {
+          const resp = await fetch("/admin/api/audit-logs", {
+            method: "DELETE",
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.success) {
+            const errMsg = (data && data.error) || "Could not clear history logs.";
+            if (historyStatusText) historyStatusText.textContent = errMsg;
+            return { ok: false, error: errMsg };
+          }
+          unreadCount = 0;
+          updateUnreadBadge();
+          if (historyAdminFilter) {
+            historyAdminFilter.value = "all";
+          }
+          renderHistoryLogs([]);
+          if (historyStatusText) {
+            const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+            historyStatusText.textContent = "History cleared at " + nowStr + " (10s auto-refresh; page untouched).";
+          }
+          return { ok: true };
+        } finally {
+          if (historyClearBtn) {
+            historyClearBtn.disabled = false;
+            historyClearBtn.textContent = origText;
+          }
+        }
+      },
+    });
   }
 
   if (historyRefreshBtn) {
