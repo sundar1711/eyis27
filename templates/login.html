@@ -18,7 +18,7 @@
     {% else %}
     <h2 class="card-title" style="font-size: 1.45rem;">Team Login</h2>
     <p style="margin: -6px 0 18px; color: var(--text-secondary); font-size: 0.92rem;">
-      Enter the registered <strong>Coordinator / Team Leader Email Address</strong> to view your Lot Number, registered participants, updated event rules, venues, timings, and coordinator details.
+      Enter the registered <strong>Coordinator / Team Leader Email Address</strong> to view your Lot Number, registered participants, updated event rules, venues{% if hide_coordinator_in_team_login %}, and timings{% else %}, timings, and coordinator details{% endif %}.
     </p>
 
     <form method="POST" action="{{ url_for('team_login') }}">

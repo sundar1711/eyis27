@@ -130,11 +130,17 @@ def _esc(val):
     )
 
 
-def generate_staff_event_report_pdf(events_with_rows, event_title="EYIS-2k'27", subtitle_tag=None):
+def generate_staff_event_report_pdf(
+    events_with_rows,
+    event_title="EYIS-2k'27",
+    subtitle_tag=None,
+    hide_coordinator=False,
+):
     """
     Generates a pure Black & White, print-aligned PDF report for staff coordinators.
     events_with_rows: list of dicts {event: {...}, rows: [{lot_number, participant_name, college_name, department_name}]}
     subtitle_tag: optional suffix (e.g., for supplementary late-registered teams reports)
+    hide_coordinator: when True, omits the Coordinator field from the event metadata box
     """
     ev_title = (event_title or "EYIS-2k'27").strip()
     buffer = io.BytesIO()
@@ -167,17 +173,6 @@ def generate_staff_event_report_pdf(events_with_rows, event_title="EYIS-2k'27", 
         story.append(Paragraph(f"{_esc(ev_title)} — STATE LEVEL INTER-COLLEGIATE MEET | {sheet_label}", st["sub"]))
         story.append(Spacer(1, 10))
 
-        coord_display = (ev.get("coordinator_name") or "").strip()
-        coord_phone = (ev.get("coordinator_phone") or "").strip()
-        if coord_display and coord_phone:
-            coord_text = f"{coord_display} ({coord_phone})"
-        elif coord_display:
-            coord_text = coord_display
-        elif coord_phone:
-            coord_text = coord_phone
-        else:
-            coord_text = "___________________________"
-
         timing_str = (ev.get("timing") or "").strip() or "______________________"
         venue_str = (ev.get("venue") or "").strip() or "______________________"
         if ev.get("has_prelims"):
@@ -189,20 +184,47 @@ def generate_staff_event_report_pdf(events_with_rows, event_title="EYIS-2k'27", 
             timing_label = timing_str
             venue_label = venue_str
 
-        meta_data = [
-            [
-                Paragraph(f"<b>Event Name:</b> {_esc(ev.get('name'))}", st["meta"]),
-                Paragraph(f"<b>Venue:</b> {_esc(venue_label)}", st["meta"]),
-            ],
-            [
-                Paragraph(f"<b>Timing:</b> {_esc(timing_label)}", st["meta"]),
-                Paragraph(f"<b>Coordinator:</b> {_esc(coord_text)}", st["meta"]),
-            ],
-        ]
+        if hide_coordinator:
+            meta_data = [
+                [
+                    Paragraph(f"<b>Event Name:</b> {_esc(ev.get('name'))}", st["meta"]),
+                    Paragraph(f"<b>Venue:</b> {_esc(venue_label)}", st["meta"]),
+                ],
+                [
+                    Paragraph(f"<b>Timing:</b> {_esc(timing_label)}", st["meta"]),
+                    "",
+                ],
+            ]
+            meta_style_cmds = [("SPAN", (0, 1), (1, 1))]
+        else:
+            coord_display = (ev.get("coordinator_name") or "").strip()
+            coord_phone = (ev.get("coordinator_phone") or "").strip()
+            if coord_display and coord_phone:
+                coord_text = f"{coord_display} ({coord_phone})"
+            elif coord_display:
+                coord_text = coord_display
+            elif coord_phone:
+                coord_text = coord_phone
+            else:
+                coord_text = "___________________________"
+
+            meta_data = [
+                [
+                    Paragraph(f"<b>Event Name:</b> {_esc(ev.get('name'))}", st["meta"]),
+                    Paragraph(f"<b>Venue:</b> {_esc(venue_label)}", st["meta"]),
+                ],
+                [
+                    Paragraph(f"<b>Timing:</b> {_esc(timing_label)}", st["meta"]),
+                    Paragraph(f"<b>Coordinator:</b> {_esc(coord_text)}", st["meta"]),
+                ],
+            ]
+            meta_style_cmds = []
+
         meta_table = Table(meta_data, colWidths=[261.6, 261.6])
         meta_table.setStyle(
             TableStyle(
-                [
+                meta_style_cmds
+                + [
                     ("BOX", (0, 0), (-1, -1), 0.9, colors.black),
                     ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.black),
                     ("BACKGROUND", (0, 0), (-1, -1), colors.white),

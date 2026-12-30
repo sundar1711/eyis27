@@ -437,6 +437,7 @@
     </div>
   </div>
 
+  {% if not hide_coordinator_in_team_login %}
   <!-- Event Coordinators (Bottom of Page, left blank when not yet set by Admin) -->
   <div class="card">
     <h3 class="card-title">Event Coordinators</h3>
@@ -461,6 +462,7 @@
       </table>
     </div>
   </div>
+  {% endif %}
   {% endif %}
 </div>
 

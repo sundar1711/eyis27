@@ -645,6 +645,14 @@ def _is_team_login_disabled(settings=None):
     return str((settings or {}).get("team_login_disabled", "false")).strip().lower() == "true"
 
 
+def _is_coordinator_hidden_in_reports(settings=None):
+    return str((settings or {}).get("hide_coordinator_in_reports", "false")).strip().lower() == "true"
+
+
+def _is_coordinator_hidden_in_team_login(settings=None):
+    return str((settings or {}).get("hide_coordinator_in_team_login", "false")).strip().lower() == "true"
+
+
 def _is_winners_music_enabled(settings=None):
     val = str((settings or {}).get("winners_music_enabled", "true")).strip().lower()
     return val != "false"
@@ -695,6 +703,8 @@ def _inject_global_site_state():
         "eyis_ended": _is_eyis_ended(settings),
         "show_results_enabled": _is_show_results_enabled(settings),
         "team_login_disabled": _is_team_login_disabled(settings),
+        "hide_coordinator_in_reports": _is_coordinator_hidden_in_reports(settings),
+        "hide_coordinator_in_team_login": _is_coordinator_hidden_in_team_login(settings),
     }
 
 
@@ -3793,6 +3803,8 @@ def admin_update_settings():
         "overall_winner_team_id",
         "overall_runner_team_id",
         "winners_music_enabled",
+        "hide_coordinator_in_reports",
+        "hide_coordinator_in_team_login",
         "winners_music_volume",
     }
     if "winners_music_volume" in data:
@@ -3858,6 +3870,8 @@ def admin_update_settings():
         "overall_runner_team_id": "Overall Runner-Up",
         "winners_music_enabled": "Winners Music Toggle",
         "winners_music_volume": "Winners Music Volume",
+        "hide_coordinator_in_reports": "Hide Coordinator in Reports",
+        "hide_coordinator_in_team_login": "Hide Coordinator in Team Login Page",
     }
 
     conn = get_connection(autocommit=False)
@@ -3964,6 +3978,62 @@ def admin_save_overall_winners():
         return jsonify({"success": False, "error": str(exc)}), 500
     finally:
         conn.close()
+
+
+def _toggle_coordinator_visibility(
+    setting_key,
+    checker_fn,
+    audit_action,
+    label_prefix,
+):
+    data = request.get_json(silent=True) or {}
+    conn = get_connection(autocommit=False)
+    try:
+        settings = get_settings_dict(conn)
+        current_hidden = checker_fn(settings)
+        new_hidden = bool(data["disabled"]) if "disabled" in data else (not current_hidden)
+        with conn.cursor() as cur:
+            _upsert_setting(cur, setting_key, "true" if new_hidden else "false")
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action=audit_action,
+                title=f"{label_prefix} Coordinator {'Disabled' if new_hidden else 'Enabled'}",
+                details=(
+                    f"Coordinator display in {label_prefix} switched "
+                    f"{'OFF (Hidden)' if new_hidden else 'ON (Visible)'}."
+                ),
+                target_label=label_prefix,
+            )
+        conn.commit()
+        return jsonify({"success": True, setting_key: new_hidden})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/coordinator-reports-toggle", methods=["POST"])
+@admin_required
+def admin_toggle_coordinator_reports():
+    return _toggle_coordinator_visibility(
+        setting_key="hide_coordinator_in_reports",
+        checker_fn=_is_coordinator_hidden_in_reports,
+        audit_action="COORDINATOR_REPORTS_TOGGLED",
+        label_prefix="Staff Reports",
+    )
+
+
+@app.route("/admin/api/coordinator-team-login-toggle", methods=["POST"])
+@admin_required
+def admin_toggle_coordinator_team_login():
+    return _toggle_coordinator_visibility(
+        setting_key="hide_coordinator_in_team_login",
+        checker_fn=_is_coordinator_hidden_in_team_login,
+        audit_action="COORDINATOR_TEAM_LOGIN_TOGGLED",
+        label_prefix="Team Login Page",
+    )
 
 
 @app.route("/admin/api/team-login-toggle", methods=["POST"])
@@ -5026,7 +5096,13 @@ def admin_export_event_pdf():
             events_with_rows = non_empty
 
     ev_slug = _safe_zip_part(ev_title)
-    pdf_buf = generate_staff_event_report_pdf(events_with_rows, event_title=ev_title, subtitle_tag=subtitle_tag)
+    hide_coord_reports = _is_coordinator_hidden_in_reports(settings)
+    pdf_buf = generate_staff_event_report_pdf(
+        events_with_rows,
+        event_title=ev_title,
+        subtitle_tag=subtitle_tag,
+        hide_coordinator=hide_coord_reports,
+    )
     sup_tag = "_Supplementary" if supplement_active else ""
     fname = (
         f"{ev_slug}{sup_tag}_Event_Report_{events_with_rows[0]['event']['slug']}.pdf"

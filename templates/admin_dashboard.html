@@ -1149,6 +1149,58 @@
       <button type="button" class="btn btn-primary" onclick="addNewEvent()">Add Event</button>
     </div>
 
+    <div class="card" style="margin-bottom: 20px;">
+      <h3 class="card-title">Coordinator Display Control (Reports &amp; Team Login Page)</h3>
+      <p style="margin: -6px 0 14px; font-size: 0.86rem; color: var(--text-secondary);">
+        Independently disable or enable Event Coordinator details in Staff B&amp;W PDF Reports and on the Team Login / Dashboard page without erasing the saved coordinator names below.
+      </p>
+      <div style="display: grid; gap: 12px;">
+        <div class="sub-panel-box" style="padding: 14px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
+          <div style="flex: 1 1 280px;">
+            <div style="font-weight: 700; font-size: 0.96rem;" class="text-strong">Staff B&amp;W PDF Reports</div>
+            <div style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 2px;">
+              When disabled, the Coordinator field is completely removed from Staff B&amp;W PDF attendance reports.
+            </div>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+            <span class="event-badge js-coord-reports-badge {{ 'badge-danger' if hide_coordinator_in_reports else 'badge-success' }}">
+              {{ 'Reports Coordinator: DISABLED' if hide_coordinator_in_reports else 'Reports Coordinator: ENABLED' }}
+            </span>
+            <button
+              type="button"
+              class="btn js-coord-reports-btn {{ 'btn-success' if hide_coordinator_in_reports else 'btn-danger' }}"
+              data-disabled="{{ 'true' if hide_coordinator_in_reports else 'false' }}"
+              onclick="toggleCoordinatorReports(this)"
+            >
+              {{ 'Enable Coordinator in Reports' if hide_coordinator_in_reports else 'Disable Coordinator in Reports' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="sub-panel-box" style="padding: 14px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
+          <div style="flex: 1 1 280px;">
+            <div style="font-weight: 700; font-size: 0.96rem;" class="text-strong">Team Login / Dashboard Page</div>
+            <div style="font-size: 0.84rem; color: var(--text-secondary); margin-top: 2px;">
+              When disabled, the entire Event Coordinators section is hidden on the Team Login / Dashboard page.
+            </div>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+            <span class="event-badge js-coord-team-login-badge {{ 'badge-danger' if hide_coordinator_in_team_login else 'badge-success' }}">
+              {{ 'Team Login Coordinator: DISABLED' if hide_coordinator_in_team_login else 'Team Login Coordinator: ENABLED' }}
+            </span>
+            <button
+              type="button"
+              class="btn js-coord-team-login-btn {{ 'btn-success' if hide_coordinator_in_team_login else 'btn-danger' }}"
+              data-disabled="{{ 'true' if hide_coordinator_in_team_login else 'false' }}"
+              onclick="toggleCoordinatorTeamLogin(this)"
+            >
+              {{ 'Enable Coordinator in Team Login' if hide_coordinator_in_team_login else 'Disable Coordinator in Team Login' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="card">
       <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px;">
         <h3 class="card-title" style="margin: 0;">Edit Event Title, Max Participants, Rules, Venues, Timings &amp; Coordinators</h3>
@@ -1349,6 +1401,28 @@
           <a href="{{ url_for('admin_export_event_pdf', event_id='all') }}" class="btn btn-primary">
             Download All Events B&amp;W PDF
           </a>
+        </div>
+      </div>
+
+      <div class="sub-panel-box" style="padding: 12px 14px; border-radius: 10px; margin-bottom: 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;">
+        <div>
+          <strong style="font-size: 0.92rem;" class="text-strong">Coordinator Name in Staff PDF Reports</strong>
+          <div style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 2px;">
+            Disable to completely remove the Coordinator field from exported Staff B&amp;W PDF attendance sheets.
+          </div>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+          <span class="event-badge js-coord-reports-badge {{ 'badge-danger' if hide_coordinator_in_reports else 'badge-success' }}">
+            {{ 'Reports Coordinator: DISABLED' if hide_coordinator_in_reports else 'Reports Coordinator: ENABLED' }}
+          </span>
+          <button
+            type="button"
+            class="btn btn-sm js-coord-reports-btn {{ 'btn-success' if hide_coordinator_in_reports else 'btn-danger' }}"
+            data-disabled="{{ 'true' if hide_coordinator_in_reports else 'false' }}"
+            onclick="toggleCoordinatorReports(this)"
+          >
+            {{ 'Enable Coordinator in Reports' if hide_coordinator_in_reports else 'Disable Coordinator in Reports' }}
+          </button>
         </div>
       </div>
 
@@ -2226,6 +2300,30 @@ function doPost(e) {
             onclick="toggleTeamLogin(this)"
           >
             {{ 'Enable Team Login' if team_login_disabled else 'Disable Team Login' }}
+          </button>
+        </div>
+      </div>
+
+      <hr style="border: none; border-top: 1px solid var(--border-subtle); margin: 16px 0;" />
+
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;">
+        <div>
+          <h4 style="margin: 0 0 4px; font-size: 0.98rem;" class="text-strong">Event Coordinators Section on Team Login Page</h4>
+          <p style="margin: 0; font-size: 0.85rem; color: var(--text-secondary);">
+            Disable or enable the Event Coordinators table shown on the Team Login / Dashboard page.
+          </p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px;">
+          <span class="event-badge js-coord-team-login-badge {{ 'badge-danger' if hide_coordinator_in_team_login else 'badge-success' }}">
+            {{ 'Team Login Coordinator: DISABLED' if hide_coordinator_in_team_login else 'Team Login Coordinator: ENABLED' }}
+          </span>
+          <button
+            type="button"
+            class="btn js-coord-team-login-btn {{ 'btn-success' if hide_coordinator_in_team_login else 'btn-danger' }}"
+            data-disabled="{{ 'true' if hide_coordinator_in_team_login else 'false' }}"
+            onclick="toggleCoordinatorTeamLogin(this)"
+          >
+            {{ 'Enable Coordinator in Team Login' if hide_coordinator_in_team_login else 'Disable Coordinator in Team Login' }}
           </button>
         </div>
       </div>

@@ -222,6 +222,8 @@ DEFAULT_SETTINGS = {
     "overall_winner_team_id": "",
     "overall_runner_team_id": "",
     "team_login_disabled": "false",
+    "hide_coordinator_in_reports": "false",
+    "hide_coordinator_in_team_login": "false",
     "auto_backup_enabled": "true",
 }
 

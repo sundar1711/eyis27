@@ -3204,6 +3204,93 @@
     }
   };
 
+  async function toggleCoordinatorVisibility(btn, opts) {
+    const curDisabled = btn.dataset.disabled === "true";
+    const nextDisabled = !curDisabled;
+    const buttons = Array.from(document.querySelectorAll(opts.btnSelector));
+    const badges = Array.from(document.querySelectorAll(opts.badgeSelector));
+    const origTexts = buttons.map((b) => b.textContent);
+
+    buttons.forEach((b) => {
+      b.disabled = true;
+      b.textContent = "Updating...";
+    });
+    try {
+      const resp = await fetch(opts.endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ disabled: nextDisabled }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) {
+        showAdminToast(data.error || opts.errorMsg, true);
+        buttons.forEach((b, idx) => {
+          b.textContent = origTexts[idx];
+        });
+        return;
+      }
+      const isDisabled = !!data[opts.responseKey];
+      buttons.forEach((b) => {
+        const isSmall = b.classList.contains("btn-sm");
+        b.dataset.disabled = isDisabled ? "true" : "false";
+        b.className = `btn ${isSmall ? "btn-sm " : ""}${opts.btnClass} ${isDisabled ? "btn-success" : "btn-danger"}`;
+        b.textContent = isDisabled ? opts.enableBtnLabel : opts.disableBtnLabel;
+      });
+      badges.forEach((badge) => {
+        badge.textContent = isDisabled ? opts.disabledBadgeLabel : opts.enabledBadgeLabel;
+        badge.className = `event-badge ${opts.badgeClass} ${isDisabled ? "badge-danger" : "badge-success"}`;
+      });
+      showAdminToast(isDisabled ? opts.disabledToast : opts.enabledToast, false);
+    } catch (_) {
+      showAdminToast(opts.networkErrorMsg, true);
+      buttons.forEach((b, idx) => {
+        b.textContent = origTexts[idx];
+      });
+    } finally {
+      buttons.forEach((b) => {
+        b.disabled = false;
+      });
+    }
+  }
+
+  window.toggleCoordinatorReports = function (btn) {
+    return toggleCoordinatorVisibility(btn, {
+      endpoint: "/admin/api/coordinator-reports-toggle",
+      responseKey: "hide_coordinator_in_reports",
+      btnSelector: ".js-coord-reports-btn",
+      badgeSelector: ".js-coord-reports-badge",
+      btnClass: "js-coord-reports-btn",
+      badgeClass: "js-coord-reports-badge",
+      enableBtnLabel: "Enable Coordinator in Reports",
+      disableBtnLabel: "Disable Coordinator in Reports",
+      enabledBadgeLabel: "Reports Coordinator: ENABLED",
+      disabledBadgeLabel: "Reports Coordinator: DISABLED",
+      enabledToast: "Coordinator field in Staff Reports is now ENABLED.",
+      disabledToast: "Coordinator field in Staff Reports is now DISABLED.",
+      errorMsg: "Could not update Staff Reports coordinator visibility.",
+      networkErrorMsg: "Network error while toggling Staff Reports coordinator visibility.",
+    });
+  };
+
+  window.toggleCoordinatorTeamLogin = function (btn) {
+    return toggleCoordinatorVisibility(btn, {
+      endpoint: "/admin/api/coordinator-team-login-toggle",
+      responseKey: "hide_coordinator_in_team_login",
+      btnSelector: ".js-coord-team-login-btn",
+      badgeSelector: ".js-coord-team-login-badge",
+      btnClass: "js-coord-team-login-btn",
+      badgeClass: "js-coord-team-login-badge",
+      enableBtnLabel: "Enable Coordinator in Team Login",
+      disableBtnLabel: "Disable Coordinator in Team Login",
+      enabledBadgeLabel: "Team Login Coordinator: ENABLED",
+      disabledBadgeLabel: "Team Login Coordinator: DISABLED",
+      enabledToast: "Event Coordinators section on Team Login Page is now ENABLED.",
+      disabledToast: "Event Coordinators section on Team Login Page is now DISABLED.",
+      errorMsg: "Could not update Team Login Page coordinator visibility.",
+      networkErrorMsg: "Network error while toggling Team Login Page coordinator visibility.",
+    });
+  };
+
   window.toggleStartEvent = async function (btn, start) {
     const promptMsg = start
       ? "Start the event now? This will mark the event as Live / In Progress and close new team registrations (Team Login stays open)."
