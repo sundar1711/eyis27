@@ -172,6 +172,18 @@ def _allowed_file(filename, allowed_set):
     return ext in allowed_set
 
 
+def _exceeds_max_file_size(file_storage, max_bytes=Config.MAX_SINGLE_FILE_BYTES):
+    """Returns True when an uploaded FileStorage stream exceeds max_bytes."""
+    if not file_storage or not file_storage.stream:
+        return False
+    stream = file_storage.stream
+    pos = stream.tell()
+    stream.seek(0, os.SEEK_END)
+    size = stream.tell()
+    stream.seek(pos)
+    return size > max_bytes
+
+
 def _normalize_name(raw_name):
     cleaned = " ".join((raw_name or "").strip().split())
     return cleaned
@@ -1115,6 +1127,10 @@ def api_register_team():
         return jsonify(
             {"success": False, "error": "Payment receipt must be a PNG, JPG, JPEG, or PDF file."}
         ), 400
+    if _exceeds_max_file_size(receipt_file):
+        return jsonify(
+            {"success": False, "error": "Payment receipt file must be 15 MB or less."}
+        ), 400
 
     ppt_file = request.files.get("paper_ppt")
 
@@ -1259,6 +1275,14 @@ def api_register_team():
                         {
                             "success": False,
                             "error": "Paper Presentation file must be in .ppt or .pptx format.",
+                        }
+                    ), 400
+                if _exceeds_max_file_size(ppt_file):
+                    conn.rollback()
+                    return jsonify(
+                        {
+                            "success": False,
+                            "error": "Paper Presentation file must be 15 MB or less.",
                         }
                     ), 400
 
@@ -1578,6 +1602,8 @@ def api_team_upload_ppt():
         return jsonify({"success": False, "error": "Please select a .ppt or .pptx file to upload."}), 400
     if not _allowed_file(ppt_file.filename, Config.ALLOWED_PPT_EXTENSIONS):
         return jsonify({"success": False, "error": "Presentation file must be in .ppt or .pptx format."}), 400
+    if _exceeds_max_file_size(ppt_file):
+        return jsonify({"success": False, "error": "Presentation file must be 15 MB or less."}), 400
 
     conn = get_connection(autocommit=False)
     try:
@@ -4683,6 +4709,8 @@ def admin_upload_team_ppt(team_id):
         return jsonify({"success": False, "error": "Please select a .ppt or .pptx file to upload."}), 400
     if not _allowed_file(ppt_file.filename, Config.ALLOWED_PPT_EXTENSIONS):
         return jsonify({"success": False, "error": "Presentation file must be in .ppt or .pptx format."}), 400
+    if _exceeds_max_file_size(ppt_file):
+        return jsonify({"success": False, "error": "Presentation file must be 15 MB or less."}), 400
 
     conn = get_connection(autocommit=False)
     try:

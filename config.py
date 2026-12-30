@@ -25,7 +25,8 @@ _url_cfg = _parse_database_url()
 
 class Config:
     SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "ice26-vhnsn-it-symposium-secret-key")
-    MAX_CONTENT_LENGTH = 25 * 1024 * 1024  # 25 MB max upload
+    MAX_SINGLE_FILE_BYTES = 15 * 1024 * 1024  # 15 MB per file
+    MAX_CONTENT_LENGTH = 32 * 1024 * 1024  # 32 MB max total request payload
 
     UPLOAD_ROOT = os.getenv("UPLOAD_ROOT") or os.path.join(BASE_DIR, "uploads")
     BACKUP_FOLDER = os.getenv("BACKUP_FOLDER") or os.path.join(BASE_DIR, "backups")

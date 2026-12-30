@@ -3545,11 +3545,31 @@
   };
 
   // ---------------- Admin Manual PPT Upload & Supplementary Staff Reports ----------------
+  const MAX_PPT_UPLOAD_SIZE_BYTES = 15 * 1024 * 1024;
+
+  document.addEventListener("change", function (e) {
+    const target = e.target;
+    if (!target || !target.id) return;
+    if (!target.id.startsWith("adminPptInput_") && !target.id.startsWith("adminPptReplaceInput_")) return;
+    const file = target.files && target.files[0];
+    if (!file) return;
+    if (file.size > MAX_PPT_UPLOAD_SIZE_BYTES) {
+      target.value = "";
+      const msg = "Presentation file exceeds the 15 MB upload limit. Please select a smaller file.";
+      showAdminToast(msg, true);
+      alert(msg);
+    }
+  });
+
   window.adminUploadTeamPpt = async function (teamId, inputId, btn) {
     const fileInp = document.getElementById(inputId);
     const file = fileInp && fileInp.files && fileInp.files[0];
     if (!file) {
       showAdminToast("Please choose a .ppt or .pptx file to upload.", true);
+      return;
+    }
+    if (file.size > MAX_PPT_UPLOAD_SIZE_BYTES) {
+      showAdminToast("Presentation file must be less than 15 MB.", true);
       return;
     }
     const ext = (file.name.split(".").pop() || "").toLowerCase();

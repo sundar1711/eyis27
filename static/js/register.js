@@ -1,5 +1,6 @@
 (function () {
   const FEE = window.FEE_PER_PARTICIPANT || 236;
+  const MAX_UPLOAD_SIZE_BYTES = 15 * 1024 * 1024;
   const NAME_REGEX = /^[A-Za-z ]+$/;
   const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -298,6 +299,23 @@
     });
   });
 
+  function validateSelectedFileSize(inputEl, label) {
+    if (!inputEl) return;
+    inputEl.addEventListener("change", function () {
+      const file = this.files && this.files[0];
+      if (!file) return;
+      if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+        this.value = "";
+        alert(`${label} exceeds the 15 MB upload limit. Please select a smaller file.`);
+      }
+    });
+  }
+
+  validateSelectedFileSize(document.getElementById("paymentReceiptInput"), "Payment receipt file");
+  document.querySelectorAll(".paper-ppt-input").forEach((inp) => {
+    validateSelectedFileSize(inp, "Presentation file");
+  });
+
   function collectAndValidate() {
     clearError();
     if (!collegeSelect.value) {
@@ -402,6 +420,10 @@
     let pptFile = null;
     if (pptRequired && pptInputEl && pptInputEl.files && pptInputEl.files.length > 0) {
       pptFile = pptInputEl.files[0];
+      if (pptFile.size > MAX_UPLOAD_SIZE_BYTES) {
+        showError("Presentation file must be less than 15 MB.");
+        return null;
+      }
       const pptExt = pptFile.name.split(".").pop().toLowerCase();
       if (!["ppt", "pptx"].includes(pptExt)) {
         showError("Presentation file must be in .ppt or .pptx format.");
@@ -415,6 +437,10 @@
       return null;
     }
     const receiptFile = receiptInput.files[0];
+    if (receiptFile.size > MAX_UPLOAD_SIZE_BYTES) {
+      showError("Payment receipt file must be less than 15 MB.");
+      return null;
+    }
     const recExt = receiptFile.name.split(".").pop().toLowerCase();
     if (!["png", "jpg", "jpeg", "pdf"].includes(recExt)) {
       showError("Payment receipt must be a PNG, JPG, JPEG, or PDF file.");

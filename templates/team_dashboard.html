@@ -548,7 +548,22 @@
     const fileInp = document.getElementById("teamPptFileInput");
     const btn = document.getElementById("teamPptUploadBtn");
     const alertBox = document.getElementById("teamPptUploadAlert");
+    const MAX_UPLOAD_SIZE_BYTES = 15 * 1024 * 1024;
     if (!form || !fileInp || !btn) return;
+
+    fileInp.addEventListener("change", function () {
+      alertBox.style.display = "none";
+      const file = this.files && this.files[0];
+      if (!file) return;
+      if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+        this.value = "";
+        const msg = "Presentation file exceeds the 15 MB upload limit. Please select a smaller file.";
+        alertBox.className = "alert alert-error";
+        alertBox.textContent = msg;
+        alertBox.style.display = "block";
+        alert(msg);
+      }
+    });
 
     form.addEventListener("submit", async function (e) {
       e.preventDefault();
@@ -560,6 +575,12 @@
         return;
       }
       const file = fileInp.files[0];
+      if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+        alertBox.className = "alert alert-error";
+        alertBox.textContent = "Presentation file must be less than 15 MB.";
+        alertBox.style.display = "block";
+        return;
+      }
       const ext = (file.name.split(".").pop() || "").toLowerCase();
       if (!["ppt", "pptx"].includes(ext)) {
         alertBox.className = "alert alert-error";
