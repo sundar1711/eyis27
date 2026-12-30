@@ -5584,8 +5584,7 @@ def admin_download_certificates_zip():
                             logo_path=LOGO_PATH,
                             hod_sig_path=sig_info["hod_sig_path"],
                         )
-                        dept_slug = _safe_zip_part(team["department_name"])
-                        receipt_name = f"{ev_slug}_Lot{lot_no}_{college_slug}_{dept_slug}_Payment_Receipt.pdf"
+                        receipt_name = f"Lot_{lot_no}_Payment_Receipt.pdf"
                         receipt_arcname = (
                             receipt_name
                             if single_team
@@ -5661,8 +5660,8 @@ def admin_preview_payment_receipt():
         }
         dl_name = f"{ev_slug}_Sample_Payment_Receipt.pdf"
     else:
-        lot_part = f"Lot{team['lot_number']}" if team.get("lot_number") is not None else f"Team{team['id']}"
-        dl_name = f"{ev_slug}_{lot_part}_{_safe_zip_part(team['college_name'])}_Payment_Receipt.pdf"
+        lot_part = f"Lot_{team['lot_number']}" if team.get("lot_number") is not None else f"Team_{team['id']}"
+        dl_name = f"{lot_part}_Payment_Receipt.pdf"
 
     sig_info = _signature_paths_and_info()
     pdf_buf = generate_payment_receipt_pdf(
@@ -5725,9 +5724,7 @@ def admin_download_payment_receipts_zip():
                 hod_sig_path=sig_info["hod_sig_path"],
             )
             lot_no = team.get("lot_number")
-            college_slug = _safe_zip_part(team["college_name"])
-            dept_slug = _safe_zip_part(team["department_name"])
-            pdf_name = f"{ev_slug}_Lot{lot_no}_{college_slug}_{dept_slug}_Payment_Receipt.pdf"
+            pdf_name = f"Lot_{lot_no}_Payment_Receipt.pdf"
             zf.writestr(pdf_name, pdf_buf.read())
 
     zip_buf.seek(0)

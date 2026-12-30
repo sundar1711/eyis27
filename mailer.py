@@ -455,7 +455,7 @@ def _prepare_team_email_data(
         )
         attachments.append(
             {
-                "filename": f"{ev_slug}_Lot{lot_no}_Payment_Receipt.pdf",
+                "filename": f"Lot_{lot_no}_Payment_Receipt.pdf",
                 "maintype": "application",
                 "subtype": "pdf",
                 "content_type": "application/pdf",
