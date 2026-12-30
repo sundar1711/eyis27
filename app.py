@@ -5446,11 +5446,14 @@ def admin_download_certificates_zip():
     - team_id=all&type=winners: ZIP containing ONLY 1st/2nd/3rd place winner certificates across all events.
     - team_id=all&type=participation: ZIP containing ONLY non-winning participation certificates across all teams.
     - team_id=<id>&type=participation: ZIP containing ONLY non-winning participation certificates for that team.
+    - include_receipt=1: Also includes each team's generated Official Payment Receipt PDF in its folder.
     """
     team_id_raw = request.args.get("team_id", "all")
     cert_type = (request.args.get("type") or "all").strip().lower()
     winners_only = cert_type == "winners"
     participation_only = cert_type == "participation"
+    include_receipt = _parse_bool_flag(request.args.get("include_receipt"), default=False)
+    date_override = " ".join((request.args.get("receipt_date") or "").strip().split())
 
     conn = get_connection(autocommit=True)
     sig_info = _signature_paths_and_info()
@@ -5459,6 +5462,7 @@ def admin_download_certificates_zip():
         ev_title = _get_event_title(settings)
         ev_slug = _safe_zip_part(ev_title)
         event_date = settings.get("event_date", "7th January, 2027")
+        receipt_date = date_override or (settings.get("receipt_date") or "07.01.2027").strip() or "07.01.2027"
         with conn.cursor() as cur:
             if winners_only:
                 cur.execute(
@@ -5536,14 +5540,11 @@ def admin_download_certificates_zip():
                         (team["id"],),
                     )
                     regs = cur.fetchall()
-                    if not regs:
-                        continue
-
                     lot_no = team["lot_number"]
                     college_slug = _safe_zip_part(team["college_name"])
 
-                    cert_regs = filter_certificate_registrations(regs, participation_only=participation_only)
-                    if not cert_regs:
+                    cert_regs = filter_certificate_registrations(regs, participation_only=participation_only) if regs else []
+                    if not cert_regs and not include_receipt:
                         continue
                     for reg in cert_regs:
                         pdf_buf = generate_certificate_pdf(
@@ -5575,21 +5576,44 @@ def admin_download_certificates_zip():
                         zf.writestr(arcname, pdf_buf.read())
                         cert_count += 1
 
+                    if include_receipt:
+                        receipt_pdf_buf = generate_payment_receipt_pdf(
+                            team=team,
+                            receipt_date=receipt_date,
+                            event_title=ev_title,
+                            logo_path=LOGO_PATH,
+                            hod_sig_path=sig_info["hod_sig_path"],
+                        )
+                        dept_slug = _safe_zip_part(team["department_name"])
+                        receipt_name = f"{ev_slug}_Lot{lot_no}_{college_slug}_{dept_slug}_Payment_Receipt.pdf"
+                        receipt_arcname = (
+                            receipt_name
+                            if single_team
+                            else f"Lot_{lot_no}_{college_slug}/{receipt_name}"
+                        )
+                        zf.writestr(receipt_arcname, receipt_pdf_buf.read())
+                        cert_count += 1
+
             if cert_count == 0:
                 if participation_only:
                     return "No participation certificates found (all registered participants are event winners or no registrations exist).", 404
                 return "No certificates found for the selected team(s).", 404
 
             zip_buf.seek(0)
+            receipt_suffix = "_With_Payment_Receipt" if include_receipt and len(teams) == 1 and team_id_raw != "all" else ("_With_Payment_Receipts" if include_receipt else "")
             if len(teams) == 1 and team_id_raw != "all":
                 t0 = teams[0]
                 suffix = "Participation_Certificates" if participation_only else "Certificates"
-                dl_name = f"{ev_slug}_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_{suffix}.zip"
+                dl_name = f"{ev_slug}_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_{suffix}{receipt_suffix}.zip"
             else:
                 dl_name = (
-                    f"{ev_slug}_All_Colleges_Participation_Certificates.zip"
-                    if participation_only
-                    else f"{ev_slug}_All_Colleges_Certificates.zip"
+                    f"{ev_slug}_All_Teams_Participation_Certificates{receipt_suffix}.zip"
+                    if participation_only and include_receipt
+                    else (
+                        f"{ev_slug}_All_Colleges_Participation_Certificates.zip"
+                        if participation_only
+                        else f"{ev_slug}_All_Colleges_Certificates{receipt_suffix}.zip"
+                    )
                 )
 
             return send_file(

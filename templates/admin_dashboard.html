@@ -1470,6 +1470,9 @@
           <button type="button" class="btn btn-secondary" onclick="downloadAllParticipationCertsZip()">
             Download Only Participation Certificates (ZIP)
           </button>
+          <button type="button" class="btn btn-secondary" onclick="downloadAllParticipationWithReceiptsZip()">
+            Download All Teams Participation + Payment Receipts (ZIP)
+          </button>
           <button type="button" class="btn btn-secondary" onclick="downloadAllCertsZip()">
             Download All Colleges Certificates (ZIP)
           </button>
@@ -1538,7 +1541,7 @@
       {% endif %}
       {% if teams %}
       <p style="margin: 10px 0 0; font-size: 0.83rem; color: var(--text-secondary);">
-        Note: Downloaded ZIPs automatically save your current winner selections and include <strong>1st, 2nd &amp; 3rd Place Merit Certificates</strong> (<code>_Winner_1/2/3.pdf</code>) for winners, and <strong>Participation Certificates</strong> (<code>_Participation.pdf</code>) only for non-winning participants. Use <strong>Download Only Participation Certificates (ZIP)</strong> or <strong>Download Team Participation ZIP</strong> to download only participation certificates.
+        Note: Downloaded ZIPs automatically save your current winner selections and include <strong>1st, 2nd &amp; 3rd Place Merit Certificates</strong> (<code>_Winner_1/2/3.pdf</code>) for winners, and <strong>Participation Certificates</strong> (<code>_Participation.pdf</code>) only for non-winning participants. Use <strong>Download Only Participation Certificates (ZIP)</strong> or <strong>Download Team Participation ZIP</strong> to download only participation certificates, or <strong>Download All Teams Participation + Payment Receipts (ZIP)</strong> to include each team's generated official Payment Receipt PDF inside its folder.
       </p>
       {% endif %}
 

@@ -1605,6 +1605,14 @@
     window.location.href = "/admin/certificates/download-zip?team_id=all&type=participation";
   };
 
+  window.downloadAllParticipationWithReceiptsZip = async function () {
+    const ok = await window.saveWinners(true);
+    if (!ok) return;
+    await window.saveReceiptDate(true);
+    const d = encodeURIComponent(getReceiptDateValue());
+    window.location.href = `/admin/certificates/download-zip?team_id=all&type=participation&include_receipt=1&receipt_date=${d}`;
+  };
+
   window.downloadAllCertsZip = async function () {
     const ok = await window.saveWinners(true);
     if (!ok) return;
