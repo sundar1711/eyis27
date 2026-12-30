@@ -156,7 +156,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
             {% if ev.requires_ppt %}
             <div class="form-group ppt-upload-box">
               <label class="form-label text-accent" for="paperPptInput_{{ ev.id }}">
-                Upload Presentation File (.ppt / .pptx / .pdf) (Optional) <small class="upload-limit-note">(Upload less than 15 MB)</small>
+                Upload Presentation File (.ppt / .pptx) (Optional) <small class="upload-limit-note">(Upload less than 15 MB)</small>
               </label>
               <input
                 type="file"
@@ -164,7 +164,7 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
                 name="paper_ppt"
                 class="form-control paper-ppt-input"
                 data-event-id="{{ ev.id }}"
-                accept=".ppt,.pptx,.pdf"
+                accept=".ppt,.pptx"
               />
               <span class="form-hint">Not mandatory during registration. If not uploaded now, you must upload it on or before 6<sup>th</sup> January 2027 via the Team Login page.</span>
             </div>

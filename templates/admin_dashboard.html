@@ -754,7 +754,7 @@
               <th>College &amp; Department</th>
               <th>Team Leader Email</th>
               <th>Event &amp; Participant(s)</th>
-              <th>Manual Admin Upload (.ppt / .pptx / .pdf)</th>
+              <th>Manual Admin Upload (.ppt / .pptx)</th>
             </tr>
           </thead>
           <tbody>
@@ -777,7 +777,7 @@
                     type="file"
                     id="adminPptInput_{{ t.id }}"
                     class="form-control"
-                    accept=".ppt,.pptx,.pdf"
+                    accept=".ppt,.pptx"
                     style="max-width: 240px; padding: 6px 8px; font-size: 0.82rem;"
                   />
                   <button
@@ -890,7 +890,7 @@
                       type="file"
                       id="adminPptReplaceInput_{{ t.id }}"
                       class="form-control"
-                      accept=".ppt,.pptx,.pdf"
+                      accept=".ppt,.pptx"
                       style="max-width: 210px; padding: 4px 6px; font-size: 0.76rem;"
                     />
                     <button
@@ -1104,7 +1104,7 @@
         <div style="display: flex; align-items: center; gap: 10px;">
           <input type="checkbox" id="newEventRequiresPpt" style="width: 18px; height: 18px; accent-color: var(--cobalt-bright);" />
           <label for="newEventRequiresPpt" style="font-size: 0.9rem; color: var(--text-label); cursor: pointer;">
-            Requires Presentation File Upload (.ppt / .pptx / .pdf)
+            Requires Presentation File Upload (.ppt / .pptx)
           </label>
         </div>
         <div style="display: flex; align-items: center; gap: 10px;">
@@ -1187,7 +1187,7 @@
             <div style="display: flex; align-items: center; gap: 10px;">
               <input type="checkbox" class="ev-requires-ppt" id="evReqPpt_{{ ev.id }}" {% if ev.requires_ppt %}checked{% endif %} style="width: 17px; height: 17px; accent-color: var(--cobalt-bright);" />
               <label for="evReqPpt_{{ ev.id }}" style="font-size: 0.86rem; color: var(--text-label); cursor: pointer;">
-                Requires Presentation Upload (.ppt / .pptx / .pdf)
+                Requires Presentation Upload (.ppt / .pptx)
               </label>
             </div>
             <div style="display: flex; align-items: center; gap: 10px;">

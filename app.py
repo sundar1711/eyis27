@@ -1258,7 +1258,7 @@ def api_register_team():
                     return jsonify(
                         {
                             "success": False,
-                            "error": "Paper Presentation file must be in .ppt, .pptx, or .pdf format.",
+                            "error": "Paper Presentation file must be in .ppt or .pptx format.",
                         }
                     ), 400
 
@@ -1575,9 +1575,9 @@ def api_team_upload_ppt():
     team_id = session["team_id"]
     ppt_file = request.files.get("paper_ppt")
     if not ppt_file or not ppt_file.filename:
-        return jsonify({"success": False, "error": "Please select a .ppt, .pptx, or .pdf file to upload."}), 400
+        return jsonify({"success": False, "error": "Please select a .ppt or .pptx file to upload."}), 400
     if not _allowed_file(ppt_file.filename, Config.ALLOWED_PPT_EXTENSIONS):
-        return jsonify({"success": False, "error": "Presentation file must be in .ppt, .pptx, or .pdf format."}), 400
+        return jsonify({"success": False, "error": "Presentation file must be in .ppt or .pptx format."}), 400
 
     conn = get_connection(autocommit=False)
     try:
@@ -4680,9 +4680,9 @@ def admin_upload_team_ppt(team_id):
     """Allows Admin to manually upload (or replace) a team's PPT file, renamed by Lot Number."""
     ppt_file = request.files.get("paper_ppt")
     if not ppt_file or not ppt_file.filename:
-        return jsonify({"success": False, "error": "Please select a .ppt, .pptx, or .pdf file to upload."}), 400
+        return jsonify({"success": False, "error": "Please select a .ppt or .pptx file to upload."}), 400
     if not _allowed_file(ppt_file.filename, Config.ALLOWED_PPT_EXTENSIONS):
-        return jsonify({"success": False, "error": "Presentation file must be in .ppt, .pptx, or .pdf format."}), 400
+        return jsonify({"success": False, "error": "Presentation file must be in .ppt or .pptx format."}), 400
 
     conn = get_connection(autocommit=False)
     try:
@@ -4885,7 +4885,7 @@ def admin_download_all_receipts():
 @admin_required
 def admin_download_all_ppts():
     """
-    Packages all approved teams' Paper Presentation files (.ppt/.pptx/.pdf)
+    Packages all approved teams' Paper Presentation files (.ppt/.pptx)
     into a single ZIP renamed as Lot_<lot_number>_<College_Name>.<ext>.
     """
     conn = get_connection(autocommit=True)

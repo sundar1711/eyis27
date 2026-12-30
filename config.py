@@ -40,7 +40,7 @@ class Config:
     HOD_SIGNATURE_PATH = os.path.join(SIGNATURE_UPLOAD_FOLDER, "hod_signature.png")
     PRINCIPAL_SIGNATURE_PATH = os.path.join(SIGNATURE_UPLOAD_FOLDER, "principal_signature.png")
 
-    ALLOWED_PPT_EXTENSIONS = {"ppt", "pptx", "pdf"}
+    ALLOWED_PPT_EXTENSIONS = {"ppt", "pptx"}
     ALLOWED_RECEIPT_EXTENSIONS = {"png", "jpg", "jpeg", "pdf"}
     ALLOWED_QR_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
     ALLOWED_SIGNATURE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}

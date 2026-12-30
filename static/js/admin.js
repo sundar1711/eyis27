@@ -3549,12 +3549,12 @@
     const fileInp = document.getElementById(inputId);
     const file = fileInp && fileInp.files && fileInp.files[0];
     if (!file) {
-      showAdminToast("Please choose a .ppt, .pptx, or .pdf file to upload.", true);
+      showAdminToast("Please choose a .ppt or .pptx file to upload.", true);
       return;
     }
     const ext = (file.name.split(".").pop() || "").toLowerCase();
-    if (!["ppt", "pptx", "pdf"].includes(ext)) {
-      showAdminToast("Presentation file must be in .ppt, .pptx, or .pdf format.", true);
+    if (!["ppt", "pptx"].includes(ext)) {
+      showAdminToast("Presentation file must be in .ppt or .pptx format.", true);
       return;
     }
     const origText = btn ? btn.textContent : "";

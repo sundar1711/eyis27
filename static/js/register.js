@@ -403,8 +403,8 @@
     if (pptRequired && pptInputEl && pptInputEl.files && pptInputEl.files.length > 0) {
       pptFile = pptInputEl.files[0];
       const pptExt = pptFile.name.split(".").pop().toLowerCase();
-      if (!["ppt", "pptx", "pdf"].includes(pptExt)) {
-        showError("Presentation file must be in .ppt, .pptx, or .pdf format.");
+      if (!["ppt", "pptx"].includes(pptExt)) {
+        showError("Presentation file must be in .ppt or .pptx format.");
         return null;
       }
     }

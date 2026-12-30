@@ -587,15 +587,15 @@ def ensure_database_and_tables():
             cur.execute(
                 """
                 UPDATE events
-                SET rules = REPLACE(rules, '(.ppt or .pptx)', '(.ppt, .pptx, or .pdf)')
-                WHERE slug = 'paper-presentation' AND rules LIKE '%(.ppt or .pptx)%'
+                SET rules = REPLACE(rules, '(.ppt, .pptx, or .pdf)', '(.ppt or .pptx)')
+                WHERE slug = 'paper-presentation' AND rules LIKE '%(.ppt, .pptx, or .pdf)%'
                 """
             )
             cur.execute(
                 """
                 UPDATE settings
-                SET setting_value = REPLACE(setting_value, '(.ppt / .pptx)', '(.ppt, .pptx, or .pdf)')
-                WHERE setting_key = 'overall_rules' AND setting_value LIKE '%(.ppt / .pptx)%'
+                SET setting_value = REPLACE(setting_value, '(.ppt, .pptx, or .pdf)', '(.ppt / .pptx)')
+                WHERE setting_key = 'overall_rules' AND setting_value LIKE '%(.ppt, .pptx, or .pdf)%'
                 """
             )
             cur.execute(
