@@ -1464,16 +1464,16 @@
       <div style="margin-top: 18px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center;">
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
           {% if teams %}
-          <button type="button" class="btn btn-primary" onclick="downloadAllWinnersCertsZip()">
+          <button type="button" class="btn btn-primary cert-zip-action-btn" onclick="downloadAllWinnersCertsZip(this)">
             Download All Events Winners Certificates (ZIP)
           </button>
-          <button type="button" class="btn btn-secondary" onclick="downloadAllParticipationCertsZip()">
+          <button type="button" class="btn btn-secondary cert-zip-action-btn" onclick="downloadAllParticipationCertsZip(this)">
             Download Only Participation Certificates (ZIP)
           </button>
-          <button type="button" class="btn btn-secondary" onclick="downloadAllParticipationWithReceiptsZip()">
+          <button type="button" class="btn btn-primary cert-zip-action-btn" onclick="downloadAllParticipationWithReceiptsZip(this)">
             Download All Teams Participation + Payment Receipts (ZIP)
           </button>
-          <button type="button" class="btn btn-secondary" onclick="downloadAllCertsZip()">
+          <button type="button" class="btn btn-secondary cert-zip-action-btn" onclick="downloadAllCertsZip(this)">
             Download All Colleges Certificates (ZIP)
           </button>
           <select id="zipTeamSelect" class="form-control" style="width: auto; min-width: 220px; padding: 9px 12px;">
@@ -1481,10 +1481,14 @@
               <option value="{{ t.id }}">Lot #{{ t.lot_number }} — {{ t.college_name }}</option>
             {% endfor %}
           </select>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadSelectedTeamZip()">
+          <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.84rem; color: var(--text-secondary); cursor: pointer; padding: 4px 6px;">
+            <input type="checkbox" id="zipIncludeReceiptCheck" style="width: 15px; height: 15px;" />
+            <span>Include Payment Receipt</span>
+          </label>
+          <button type="button" class="btn btn-secondary btn-sm cert-zip-action-btn" onclick="downloadSelectedTeamZip(this)">
             Download Team ZIP
           </button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadSelectedTeamParticipationZip()">
+          <button type="button" class="btn btn-secondary btn-sm cert-zip-action-btn" onclick="downloadSelectedTeamParticipationZip(this)">
             Download Team Participation ZIP
           </button>
           {% endif %}
@@ -1499,6 +1503,17 @@
           <button type="button" class="btn btn-secondary" onclick="saveWinners()">Save Winners Selection</button>
           <button type="button" class="btn btn-primary" onclick="openPublishStep1()">Publish &amp; Email Certificates</button>
         </div>
+      </div>
+
+      <div id="certZipProgressBox" style="display: none; margin-top: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-subtle); background: rgba(59, 130, 246, 0.08);">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 0.88rem;">
+          <strong id="certZipProgressText">Preparing ZIP archive...</strong>
+          <span id="certZipProgressPct" style="font-weight: 700;">0%</span>
+        </div>
+        <div style="width: 100%; height: 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.25); overflow: hidden;">
+          <div id="certZipProgressBar" style="width: 0%; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #2563eb, #0ea5e9); transition: width 0.2s ease;"></div>
+        </div>
+        <div id="certZipProgressSubtext" style="margin-top: 6px; font-size: 0.8rem; color: var(--text-secondary);"></div>
       </div>
 
       {% if teams %}
@@ -1541,7 +1556,7 @@
       {% endif %}
       {% if teams %}
       <p style="margin: 10px 0 0; font-size: 0.83rem; color: var(--text-secondary);">
-        Note: Downloaded ZIPs automatically save your current winner selections and include <strong>1st, 2nd &amp; 3rd Place Merit Certificates</strong> (<code>_Winner_1/2/3.pdf</code>) for winners, and <strong>Participation Certificates</strong> (<code>_Participation.pdf</code>) only for non-winning participants. Use <strong>Download Only Participation Certificates (ZIP)</strong> or <strong>Download Team Participation ZIP</strong> to download only participation certificates, or <strong>Download All Teams Participation + Payment Receipts (ZIP)</strong> to include each team's generated official Payment Receipt PDF inside its folder.
+        Note: Downloaded ZIPs automatically save your current winner selections and include <strong>1st, 2nd &amp; 3rd Place Merit Certificates</strong> (<code>_Winner_1/2/3.pdf</code>) for winners, and <strong>Participation Certificates</strong> (<code>_Participation.pdf</code>) only for non-winning participants. Multi-team ZIPs also include a <code>00_Summary_Checklist.csv</code> at the root. Use <strong>Download All Teams Participation + Payment Receipts (ZIP)</strong> (or check <strong>Include Payment Receipt</strong> for a single team) to include each team's generated official Payment Receipt PDF inside its folder.
       </p>
       {% endif %}
 
@@ -1645,7 +1660,7 @@
       {% if teams %}
       <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center;">
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-          <button type="button" class="btn btn-primary" onclick="downloadAllPaymentReceiptsZip()">
+          <button type="button" class="btn btn-primary receipt-zip-action-btn" onclick="downloadAllPaymentReceiptsZip(this)">
             Download All Teams Payment Receipts (ZIP)
           </button>
           <select id="receiptZipTeamSelect" class="form-control" style="width: auto; min-width: 230px; padding: 9px 12px;">
@@ -1656,7 +1671,7 @@
           <button type="button" class="btn btn-secondary btn-sm" onclick="previewSelectedTeamReceipt()">
             Preview Team Receipt (PDF)
           </button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="downloadSelectedTeamReceiptZip()">
+          <button type="button" class="btn btn-secondary btn-sm receipt-zip-action-btn" onclick="downloadSelectedTeamReceiptZip(this)">
             Download Team Receipt (ZIP)
           </button>
         </div>

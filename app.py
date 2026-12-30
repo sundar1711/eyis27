@@ -1,9 +1,12 @@
+import csv
 import hmac
 import io
 import json
 import mimetypes
 import os
 import re
+import shutil
+import tempfile
 import threading
 import time
 import uuid
@@ -471,7 +474,11 @@ def admin_required(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
         if not _is_admin_authenticated():
-            if request.path.startswith("/admin/api"):
+            if (
+                request.path.startswith("/admin/api")
+                or request.path.startswith("/admin/certificates/prepare-zip")
+                or request.path.startswith("/admin/certificates/zip-status/")
+            ):
                 return jsonify({"success": False, "error": "Admin authentication required."}), 401
             next_target = _safe_admin_next_url(request.full_path.rstrip("?"))
             if next_target and next_target != "/admin":
@@ -5431,9 +5438,406 @@ def admin_preview_certificate():
     )
 
 
-def _safe_zip_part(text):
-    cleaned = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in str(text))
-    return "_".join(filter(None, cleaned.split("_"))) or "item"
+def _safe_zip_part(text, max_len=60):
+    cleaned = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in str(text or ""))
+    joined = "_".join(filter(None, cleaned.split("_"))) or "item"
+    if max_len and len(joined) > max_len:
+        joined = joined[:max_len].rstrip("_-") or "item"
+    return joined
+
+
+def _unique_zip_arcname(used_arcnames, arcname):
+    if arcname not in used_arcnames:
+        used_arcnames.add(arcname)
+        return arcname
+    if "." in arcname:
+        stem, ext = arcname.rsplit(".", 1)
+        dot_ext = f".{ext}"
+    else:
+        stem, dot_ext = arcname, ""
+    idx = 2
+    while True:
+        candidate = f"{stem}_{idx}{dot_ext}"
+        if candidate not in used_arcnames:
+            used_arcnames.add(candidate)
+            return candidate
+        idx += 1
+
+
+class _ZipEmptyError(Exception):
+    def __init__(self, message, status_code=404):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+_ZIP_JOBS_DIR = os.path.join(tempfile.gettempdir(), "eyis_zip_jobs")
+_ZIP_JOB_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+
+
+def _cleanup_old_zip_jobs(max_age_seconds=1800):
+    if not os.path.isdir(_ZIP_JOBS_DIR):
+        return
+    now = time.time()
+    try:
+        for entry in os.listdir(_ZIP_JOBS_DIR):
+            job_dir = os.path.join(_ZIP_JOBS_DIR, entry)
+            try:
+                if os.path.isdir(job_dir) and (now - os.path.getmtime(job_dir)) > max_age_seconds:
+                    shutil.rmtree(job_dir, ignore_errors=True)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _write_zip_job_status(job_dir, payload, ignore_transient=False):
+    os.makedirs(job_dir, exist_ok=True)
+    status_path = os.path.join(job_dir, "status.json")
+    tmp_path = os.path.join(job_dir, f"status.{uuid.uuid4().hex[:8]}.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f)
+
+    last_err = None
+    for attempt in range(8):
+        try:
+            os.replace(tmp_path, status_path)
+            return
+        except OSError as exc:
+            last_err = exc
+            time.sleep(0.015 * (attempt + 1))
+
+    # Fallback direct write if Windows file lock prevents atomic replace
+    try:
+        with open(status_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        return
+    except OSError as exc:
+        last_err = exc
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+    if not ignore_transient and last_err is not None:
+        raise last_err
+
+
+def _read_zip_job_status(job_dir):
+    status_path = os.path.join(job_dir, "status.json")
+    if not os.path.isfile(status_path):
+        return None
+    for attempt in range(6):
+        try:
+            with open(status_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            time.sleep(0.015 * (attempt + 1))
+    return None
+
+
+def _build_certificates_zip_archive(
+    team_id_raw="all",
+    cert_type="all",
+    include_receipt=False,
+    date_override="",
+    output_path=None,
+    progress_cb=None,
+):
+    """
+    Fetches required data in minimal batch SQL queries, closes the DB connection,
+    generates certificate/receipt PDFs, and writes a ZIP archive to output_path
+    (or a SpooledTemporaryFile when output_path is None).
+    Returns (archive_target, download_name, meta_dict).
+    """
+    team_id_raw = (team_id_raw or "all").strip()
+    cert_type = (cert_type or "all").strip().lower()
+    winners_only = cert_type == "winners"
+    participation_only = cert_type == "participation"
+    date_override = " ".join((date_override or "").strip().split())
+
+    sig_info = _signature_paths_and_info()
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        ev_slug = _safe_zip_part(ev_title, max_len=40)
+        event_date = settings.get("event_date", "7th January, 2027")
+        receipt_date = date_override or (settings.get("receipt_date") or "07.01.2027").strip() or "07.01.2027"
+
+        with conn.cursor() as cur:
+            if winners_only:
+                cur.execute(
+                    """
+                    SELECT er.*, e.name AS event_name, e.display_order,
+                           t.lot_number, t.college_name, t.department_name
+                    FROM event_registrations er
+                    JOIN events e ON e.id = er.event_id
+                    JOIN teams t ON t.id = er.team_id
+                    WHERE t.verification_status = 'APPROVED'
+                      AND er.winner_rank IN (1, 2, 3)
+                    ORDER BY e.display_order ASC, er.winner_rank ASC, t.lot_number ASC, er.slot_index ASC
+                    """
+                )
+                winner_rows = cur.fetchall()
+                teams = []
+                regs_by_team = {}
+            else:
+                winner_rows = []
+                if team_id_raw != "all" and team_id_raw.isdigit():
+                    cur.execute(
+                        "SELECT * FROM teams WHERE id = %s AND verification_status = 'APPROVED'",
+                        (int(team_id_raw),),
+                    )
+                    teams = cur.fetchall()
+                else:
+                    cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC, id ASC")
+                    teams = cur.fetchall()
+
+                regs_by_team = {}
+                if teams:
+                    team_ids = [t["id"] for t in teams]
+                    placeholders = ", ".join(["%s"] * len(team_ids))
+                    cur.execute(
+                        f"""
+                        SELECT er.*, e.name AS event_name
+                        FROM event_registrations er
+                        JOIN events e ON e.id = er.event_id
+                        WHERE er.team_id IN ({placeholders})
+                        ORDER BY er.team_id ASC, e.display_order ASC, er.slot_index ASC
+                        """,
+                        tuple(team_ids),
+                    )
+                    for r in cur.fetchall():
+                        regs_by_team.setdefault(r["team_id"], []).append(r)
+    finally:
+        conn.close()
+
+    if winners_only:
+        if not winner_rows:
+            raise _ZipEmptyError("No event winners have been selected yet.", 404)
+
+        total_items = len(winner_rows)
+        if progress_cb:
+            progress_cb(0, total_items, f"Preparing {total_items} winner certificate(s)...")
+
+        archive_target = output_path if output_path else tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+        used_arcnames = set()
+        try:
+            with zipfile.ZipFile(archive_target, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
+                for idx, reg in enumerate(winner_rows, start=1):
+                    pdf_buf = generate_certificate_pdf(
+                        participant_name=reg["participant_name"],
+                        college_name=reg["college_name"],
+                        department_name=reg["department_name"],
+                        event_name=reg["event_name"],
+                        winner_rank=reg["winner_rank"],
+                        event_date=event_date,
+                        logo_path=LOGO_PATH,
+                        event_title=ev_title,
+                        hod_sig_path=sig_info["hod_sig_path"],
+                        principal_sig_path=sig_info["principal_sig_path"],
+                    )
+                    ev_folder = f"{int(reg.get('display_order') or 0):02d}_{_safe_zip_part(reg['event_name'], max_len=40)}"
+                    lot_tag = f"Lot{reg['lot_number']}" if reg.get("lot_number") is not None else "Team"
+                    pdf_name = (
+                        f"{ev_slug}_Place{reg['winner_rank']}_{lot_tag}"
+                        f"_{_safe_zip_part(reg['college_name'], max_len=36)}_{_safe_zip_part(reg['participant_name'], max_len=36)}.pdf"
+                    )
+                    arcname = _unique_zip_arcname(used_arcnames, f"{ev_folder}/{pdf_name}")
+                    zf.writestr(arcname, pdf_buf.getvalue())
+                    if progress_cb:
+                        progress_cb(idx, total_items, f"{reg['event_name']} — {reg['participant_name']}")
+        except Exception:
+            if not output_path:
+                archive_target.close()
+            raise
+
+        if not output_path:
+            archive_target.seek(0)
+            file_size = archive_target.seek(0, os.SEEK_END)
+            archive_target.seek(0)
+        else:
+            file_size = os.path.getsize(output_path)
+
+        return (
+            archive_target,
+            f"{ev_slug}_All_Events_Winners_Certificates.zip",
+            {"cert_count": total_items, "team_count": len({r["team_id"] for r in winner_rows}), "file_size_bytes": file_size},
+        )
+
+    if not teams:
+        raise _ZipEmptyError("No approved teams found.", 404)
+
+    single_team = len(teams) == 1 and team_id_raw != "all"
+    team_plans = []
+    total_pdfs = 0
+    for team in teams:
+        regs = regs_by_team.get(team["id"], [])
+        cert_regs = filter_certificate_registrations(regs, participation_only=participation_only) if regs else []
+        if not cert_regs and not include_receipt:
+            continue
+        winners_excluded = max(0, len(regs) - len(cert_regs)) if participation_only else 0
+        team_plans.append((team, cert_regs, winners_excluded))
+        total_pdfs += len(cert_regs) + (1 if include_receipt else 0)
+
+    if total_pdfs == 0:
+        if participation_only:
+            raise _ZipEmptyError(
+                "No participation certificates found (all registered participants are event winners or no registrations exist).",
+                404,
+            )
+        raise _ZipEmptyError("No certificates found for the selected team(s).", 404)
+
+    if progress_cb:
+        progress_cb(0, total_pdfs, f"Starting ZIP generation for {len(team_plans)} team(s)...")
+
+    archive_target = output_path if output_path else tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+    used_arcnames = set()
+    used_folders = set()
+    summary_rows = []
+    completed_pdfs = 0
+
+    try:
+        with zipfile.ZipFile(archive_target, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
+            for team, cert_regs, winners_excluded in team_plans:
+                lot_no = team.get("lot_number")
+                lot_token = f"Lot{lot_no}" if lot_no is not None else f"Team{team['id']}"
+                lot_folder_prefix = f"Lot_{lot_no}" if lot_no is not None else f"Team_{team['id']}"
+                college_slug = _safe_zip_part(team["college_name"], max_len=42)
+
+                folder_name = ""
+                if not single_team:
+                    candidate_folder = f"{lot_folder_prefix}_{college_slug}"
+                    if candidate_folder in used_folders:
+                        candidate_folder = f"{lot_folder_prefix}_{college_slug}_ID{team['id']}"
+                    used_folders.add(candidate_folder)
+                    folder_name = candidate_folder
+
+                team_label = f"Lot #{lot_no} — {team['college_name']}" if lot_no is not None else team["college_name"]
+
+                for reg in cert_regs:
+                    pdf_buf = generate_certificate_pdf(
+                        participant_name=reg["participant_name"],
+                        college_name=team["college_name"],
+                        department_name=team["department_name"],
+                        event_name=reg["event_name"],
+                        winner_rank=reg.get("winner_rank"),
+                        event_date=event_date,
+                        logo_path=LOGO_PATH,
+                        event_title=ev_title,
+                        hod_sig_path=sig_info["hod_sig_path"],
+                        principal_sig_path=sig_info["principal_sig_path"],
+                    )
+                    rank_tag = (
+                        f"Winner_{reg['winner_rank']}"
+                        if reg.get("winner_rank") in (1, 2, 3)
+                        else "Participation"
+                    )
+                    pdf_name = (
+                        f"{ev_slug}_{lot_token}_{_safe_zip_part(reg['event_name'], max_len=36)}"
+                        f"_{_safe_zip_part(reg['participant_name'], max_len=36)}_{rank_tag}.pdf"
+                    )
+                    raw_arcname = pdf_name if single_team else f"{folder_name}/{pdf_name}"
+                    arcname = _unique_zip_arcname(used_arcnames, raw_arcname)
+                    zf.writestr(arcname, pdf_buf.getvalue())
+                    completed_pdfs += 1
+                    if progress_cb:
+                        progress_cb(completed_pdfs, total_pdfs, f"{team_label} ({reg['participant_name']})")
+
+                if include_receipt:
+                    receipt_pdf_buf = generate_payment_receipt_pdf(
+                        team=team,
+                        receipt_date=receipt_date,
+                        event_title=ev_title,
+                        logo_path=LOGO_PATH,
+                        hod_sig_path=sig_info["hod_sig_path"],
+                    )
+                    receipt_name = f"{lot_folder_prefix}_Payment_Receipt.pdf"
+                    raw_receipt_arcname = receipt_name if single_team else f"{folder_name}/{receipt_name}"
+                    receipt_arcname = _unique_zip_arcname(used_arcnames, raw_receipt_arcname)
+                    zf.writestr(receipt_arcname, receipt_pdf_buf.getvalue())
+                    completed_pdfs += 1
+                    if progress_cb:
+                        progress_cb(completed_pdfs, total_pdfs, f"{team_label} (Payment Receipt)")
+
+                summary_rows.append(
+                    [
+                        lot_no if lot_no is not None else team["id"],
+                        team.get("college_name") or "",
+                        team.get("department_name") or "",
+                        team.get("leader_email") or "",
+                        team.get("unique_participant_count") or 0,
+                        team.get("total_amount") or 0,
+                        receipt_date if include_receipt else "—",
+                        len(cert_regs),
+                        winners_excluded,
+                        "Yes" if include_receipt else "No",
+                        folder_name or "(Root)",
+                    ]
+                )
+
+            if len(team_plans) > 1:
+                csv_buf = io.StringIO()
+                writer = csv.writer(csv_buf)
+                writer.writerow(
+                    [
+                        "Lot No",
+                        "College Name",
+                        "Department",
+                        "Leader Email",
+                        "Unique Participants",
+                        "Total Fee Paid (Rs.)",
+                        "Receipt Date",
+                        "Certificates Included",
+                        "Winners Excluded",
+                        "Payment Receipt Included",
+                        "ZIP Folder",
+                    ]
+                )
+                writer.writerows(summary_rows)
+                summary_name = _unique_zip_arcname(used_arcnames, "00_Summary_Checklist.csv")
+                zf.writestr(summary_name, ("\ufeff" + csv_buf.getvalue()).encode("utf-8"))
+    except Exception:
+        if not output_path:
+            archive_target.close()
+        raise
+
+    if not output_path:
+        archive_target.seek(0)
+        file_size = archive_target.seek(0, os.SEEK_END)
+        archive_target.seek(0)
+    else:
+        file_size = os.path.getsize(output_path)
+
+    receipt_suffix = (
+        "_With_Payment_Receipt"
+        if include_receipt and single_team
+        else ("_With_Payment_Receipts" if include_receipt else "")
+    )
+    if single_team:
+        t0 = teams[0]
+        lot_dl = f"Lot{t0['lot_number']}" if t0.get("lot_number") is not None else f"Team{t0['id']}"
+        suffix = "Participation_Certificates" if participation_only else "Certificates"
+        dl_name = f"{ev_slug}_{lot_dl}_{_safe_zip_part(t0['college_name'], max_len=40)}_{suffix}{receipt_suffix}.zip"
+    else:
+        dl_name = (
+            f"{ev_slug}_All_Teams_Participation_Certificates{receipt_suffix}.zip"
+            if participation_only and include_receipt
+            else (
+                f"{ev_slug}_All_Colleges_Participation_Certificates.zip"
+                if participation_only
+                else f"{ev_slug}_All_Colleges_Certificates{receipt_suffix}.zip"
+            )
+        )
+
+    return (
+        archive_target,
+        dl_name,
+        {"cert_count": completed_pdfs, "team_count": len(team_plans), "file_size_bytes": file_size},
+    )
 
 
 @app.route("/admin/certificates/download-zip")
@@ -5450,179 +5854,181 @@ def admin_download_certificates_zip():
     """
     team_id_raw = request.args.get("team_id", "all")
     cert_type = (request.args.get("type") or "all").strip().lower()
-    winners_only = cert_type == "winners"
-    participation_only = cert_type == "participation"
     include_receipt = _parse_bool_flag(request.args.get("include_receipt"), default=False)
-    date_override = " ".join((request.args.get("receipt_date") or "").strip().split())
+    date_override = request.args.get("receipt_date") or ""
 
-    conn = get_connection(autocommit=True)
-    sig_info = _signature_paths_and_info()
     try:
-        settings = get_settings_dict(conn)
-        ev_title = _get_event_title(settings)
-        ev_slug = _safe_zip_part(ev_title)
-        event_date = settings.get("event_date", "7th January, 2027")
-        receipt_date = date_override or (settings.get("receipt_date") or "07.01.2027").strip() or "07.01.2027"
-        with conn.cursor() as cur:
-            if winners_only:
-                cur.execute(
-                    """
-                    SELECT er.*, e.name AS event_name, e.display_order,
-                           t.lot_number, t.college_name, t.department_name
-                    FROM event_registrations er
-                    JOIN events e ON e.id = er.event_id
-                    JOIN teams t ON t.id = er.team_id
-                    WHERE t.verification_status = 'APPROVED'
-                      AND er.winner_rank IN (1, 2, 3)
-                    ORDER BY e.display_order ASC, er.winner_rank ASC, t.lot_number ASC, er.slot_index ASC
-                    """
-                )
-                winner_rows = cur.fetchall()
-                if not winner_rows:
-                    return "No event winners have been selected yet.", 404
+        zip_file, dl_name, _ = _build_certificates_zip_archive(
+            team_id_raw=team_id_raw,
+            cert_type=cert_type,
+            include_receipt=include_receipt,
+            date_override=date_override,
+        )
+        return send_file(
+            zip_file,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=dl_name,
+        )
+    except _ZipEmptyError as exc:
+        return exc.message, exc.status_code
+    except Exception as exc:
+        app.logger.exception("Failed to generate certificates ZIP archive")
+        return f"Failed to generate certificates ZIP: {exc}", 500
 
-                zip_buf = io.BytesIO()
-                with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-                    for reg in winner_rows:
-                        pdf_buf = generate_certificate_pdf(
-                            participant_name=reg["participant_name"],
-                            college_name=reg["college_name"],
-                            department_name=reg["department_name"],
-                            event_name=reg["event_name"],
-                            winner_rank=reg["winner_rank"],
-                            event_date=event_date,
-                            logo_path=LOGO_PATH,
-                            event_title=ev_title,
-                            hod_sig_path=sig_info["hod_sig_path"],
-                            principal_sig_path=sig_info["principal_sig_path"],
-                        )
-                        ev_folder = f"{int(reg['display_order']):02d}_{_safe_zip_part(reg['event_name'])}"
-                        pdf_name = (
-                            f"{ev_slug}_Place{reg['winner_rank']}_Lot{reg['lot_number']}"
-                            f"_{_safe_zip_part(reg['college_name'])}_{_safe_zip_part(reg['participant_name'])}.pdf"
-                        )
-                        zf.writestr(f"{ev_folder}/{pdf_name}", pdf_buf.read())
 
-                zip_buf.seek(0)
-                return send_file(
-                    zip_buf,
-                    mimetype="application/zip",
-                    as_attachment=True,
-                    download_name=f"{ev_slug}_All_Events_Winners_Certificates.zip",
-                )
+@app.route("/admin/certificates/prepare-zip", methods=["POST"])
+@admin_required
+def admin_prepare_certificates_zip():
+    """Starts background ZIP generation (multi-worker safe via temp job directory) and returns a job_id."""
+    _cleanup_old_zip_jobs()
+    data = request.get_json(silent=True) or {}
+    team_id_raw = str(data.get("team_id") or request.args.get("team_id") or "all").strip()
+    cert_type = str(data.get("type") or request.args.get("type") or "all").strip().lower()
+    include_receipt = _parse_bool_flag(
+        data.get("include_receipt") if "include_receipt" in data else request.args.get("include_receipt"),
+        default=False,
+    )
+    date_override = str(data.get("receipt_date") or request.args.get("receipt_date") or "").strip()
 
-            if team_id_raw != "all" and team_id_raw.isdigit():
-                cur.execute(
-                    "SELECT * FROM teams WHERE id = %s AND verification_status = 'APPROVED'",
-                    (int(team_id_raw),),
-                )
-                teams = cur.fetchall()
-            else:
-                cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC")
-                teams = cur.fetchall()
+    job_id = uuid.uuid4().hex
+    job_dir = os.path.join(_ZIP_JOBS_DIR, job_id)
+    archive_path = os.path.join(job_dir, "archive.zip")
 
-            if not teams:
-                return "No registered teams found.", 404
+    _write_zip_job_status(
+        job_dir,
+        {
+            "status": "running",
+            "completed": 0,
+            "total": 0,
+            "percent": 0,
+            "current_label": "Initializing ZIP builder...",
+            "cert_count": 0,
+            "team_count": 0,
+            "file_size_bytes": 0,
+            "download_name": "",
+            "error": "",
+        },
+    )
 
-            zip_buf = io.BytesIO()
-            cert_count = 0
-            with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-                single_team = len(teams) == 1 and team_id_raw != "all"
-                for team in teams:
-                    cur.execute(
-                        """
-                        SELECT er.*, e.name AS event_name
-                        FROM event_registrations er
-                        JOIN events e ON e.id = er.event_id
-                        WHERE er.team_id = %s
-                        ORDER BY e.display_order ASC, er.slot_index ASC
-                        """,
-                        (team["id"],),
-                    )
-                    regs = cur.fetchall()
-                    lot_no = team["lot_number"]
-                    college_slug = _safe_zip_part(team["college_name"])
+    def _worker():
+        last_write_ts = [0.0]
 
-                    cert_regs = filter_certificate_registrations(regs, participation_only=participation_only) if regs else []
-                    if not cert_regs and not include_receipt:
-                        continue
-                    for reg in cert_regs:
-                        pdf_buf = generate_certificate_pdf(
-                            participant_name=reg["participant_name"],
-                            college_name=team["college_name"],
-                            department_name=team["department_name"],
-                            event_name=reg["event_name"],
-                            winner_rank=reg.get("winner_rank"),
-                            event_date=event_date,
-                            logo_path=LOGO_PATH,
-                            event_title=ev_title,
-                            hod_sig_path=sig_info["hod_sig_path"],
-                            principal_sig_path=sig_info["principal_sig_path"],
-                        )
-                        rank_tag = (
-                            f"Winner_{reg['winner_rank']}"
-                            if reg.get("winner_rank") in (1, 2, 3)
-                            else "Participation"
-                        )
-                        pdf_name = (
-                            f"{ev_slug}_Lot{lot_no}_{_safe_zip_part(reg['event_name'])}"
-                            f"_{_safe_zip_part(reg['participant_name'])}_{rank_tag}.pdf"
-                        )
-                        arcname = (
-                            pdf_name
-                            if single_team
-                            else f"Lot_{lot_no}_{college_slug}/{pdf_name}"
-                        )
-                        zf.writestr(arcname, pdf_buf.read())
-                        cert_count += 1
-
-                    if include_receipt:
-                        receipt_pdf_buf = generate_payment_receipt_pdf(
-                            team=team,
-                            receipt_date=receipt_date,
-                            event_title=ev_title,
-                            logo_path=LOGO_PATH,
-                            hod_sig_path=sig_info["hod_sig_path"],
-                        )
-                        receipt_name = f"Lot_{lot_no}_Payment_Receipt.pdf"
-                        receipt_arcname = (
-                            receipt_name
-                            if single_team
-                            else f"Lot_{lot_no}_{college_slug}/{receipt_name}"
-                        )
-                        zf.writestr(receipt_arcname, receipt_pdf_buf.read())
-                        cert_count += 1
-
-            if cert_count == 0:
-                if participation_only:
-                    return "No participation certificates found (all registered participants are event winners or no registrations exist).", 404
-                return "No certificates found for the selected team(s).", 404
-
-            zip_buf.seek(0)
-            receipt_suffix = "_With_Payment_Receipt" if include_receipt and len(teams) == 1 and team_id_raw != "all" else ("_With_Payment_Receipts" if include_receipt else "")
-            if len(teams) == 1 and team_id_raw != "all":
-                t0 = teams[0]
-                suffix = "Participation_Certificates" if participation_only else "Certificates"
-                dl_name = f"{ev_slug}_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_{suffix}{receipt_suffix}.zip"
-            else:
-                dl_name = (
-                    f"{ev_slug}_All_Teams_Participation_Certificates{receipt_suffix}.zip"
-                    if participation_only and include_receipt
-                    else (
-                        f"{ev_slug}_All_Colleges_Participation_Certificates.zip"
-                        if participation_only
-                        else f"{ev_slug}_All_Colleges_Certificates{receipt_suffix}.zip"
-                    )
-                )
-
-            return send_file(
-                zip_buf,
-                mimetype="application/zip",
-                as_attachment=True,
-                download_name=dl_name,
+        def _on_progress(completed, total, label):
+            now = time.monotonic()
+            if completed < total and completed > 0 and (now - last_write_ts[0]) < 0.25:
+                return
+            last_write_ts[0] = now
+            pct = int(round((completed / total) * 100)) if total > 0 else 0
+            _write_zip_job_status(
+                job_dir,
+                {
+                    "status": "running",
+                    "completed": completed,
+                    "total": total,
+                    "percent": min(99, pct),
+                    "current_label": label,
+                    "cert_count": 0,
+                    "team_count": 0,
+                    "file_size_bytes": 0,
+                    "download_name": "",
+                    "error": "",
+                },
+                ignore_transient=True,
             )
-    finally:
-        conn.close()
+
+        try:
+            _, dl_name, meta = _build_certificates_zip_archive(
+                team_id_raw=team_id_raw,
+                cert_type=cert_type,
+                include_receipt=include_receipt,
+                date_override=date_override,
+                output_path=archive_path,
+                progress_cb=_on_progress,
+            )
+            _write_zip_job_status(
+                job_dir,
+                {
+                    "status": "ready",
+                    "completed": meta["cert_count"],
+                    "total": meta["cert_count"],
+                    "percent": 100,
+                    "current_label": "ZIP archive ready!",
+                    "cert_count": meta["cert_count"],
+                    "team_count": meta["team_count"],
+                    "file_size_bytes": meta["file_size_bytes"],
+                    "download_name": dl_name,
+                    "error": "",
+                },
+            )
+        except _ZipEmptyError as exc:
+            _write_zip_job_status(
+                job_dir,
+                {
+                    "status": "error",
+                    "completed": 0,
+                    "total": 0,
+                    "percent": 0,
+                    "current_label": "",
+                    "cert_count": 0,
+                    "team_count": 0,
+                    "file_size_bytes": 0,
+                    "download_name": "",
+                    "error": exc.message,
+                },
+            )
+        except Exception as exc:
+            app.logger.exception("Async certificates ZIP job %s failed", job_id)
+            _write_zip_job_status(
+                job_dir,
+                {
+                    "status": "error",
+                    "completed": 0,
+                    "total": 0,
+                    "percent": 0,
+                    "current_label": "",
+                    "cert_count": 0,
+                    "team_count": 0,
+                    "file_size_bytes": 0,
+                    "download_name": "",
+                    "error": f"Failed to generate ZIP: {exc}",
+                },
+            )
+
+    t = threading.Thread(target=_worker, name=f"CertZipJob-{job_id[:8]}", daemon=True)
+    t.start()
+    return jsonify({"success": True, "job_id": job_id})
+
+
+@app.route("/admin/certificates/zip-status/<job_id>", methods=["GET"])
+@admin_required
+def admin_certificates_zip_status(job_id):
+    if not _ZIP_JOB_ID_RE.match(job_id or ""):
+        return jsonify({"success": False, "error": "Invalid ZIP job ID."}), 400
+    job_dir = os.path.join(_ZIP_JOBS_DIR, job_id)
+    info = _read_zip_job_status(job_dir)
+    if not info:
+        return jsonify({"success": False, "error": "ZIP generation job not found or expired."}), 404
+    return jsonify({"success": True, **info})
+
+
+@app.route("/admin/certificates/zip-download/<job_id>", methods=["GET"])
+@admin_required
+def admin_certificates_zip_download(job_id):
+    if not _ZIP_JOB_ID_RE.match(job_id or ""):
+        return "Invalid ZIP job ID.", 400
+    job_dir = os.path.join(_ZIP_JOBS_DIR, job_id)
+    info = _read_zip_job_status(job_dir)
+    archive_path = os.path.join(job_dir, "archive.zip")
+    if not info or info.get("status") != "ready" or not os.path.isfile(archive_path):
+        return "Prepared ZIP archive is not ready or has expired.", 404
+    dl_name = info.get("download_name") or "Certificates.zip"
+    return send_file(
+        archive_path,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=dl_name,
+    )
 
 
 @app.route("/admin/payment-receipt/preview")
@@ -5713,33 +6119,63 @@ def admin_download_payment_receipts_zip():
         return "No approved teams found to generate payment receipts.", 404
 
     sig_info = _signature_paths_and_info()
-    zip_buf = io.BytesIO()
-    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for team in teams:
-            pdf_buf = generate_payment_receipt_pdf(
-                team=team,
-                receipt_date=receipt_date,
-                event_title=ev_title,
-                logo_path=LOGO_PATH,
-                hod_sig_path=sig_info["hod_sig_path"],
-            )
-            lot_no = team.get("lot_number")
-            pdf_name = f"Lot_{lot_no}_Payment_Receipt.pdf"
-            zf.writestr(pdf_name, pdf_buf.read())
+    zip_file = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+    used_arcnames = set()
+    summary_rows = []
+    try:
+        with zipfile.ZipFile(zip_file, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
+            for team in teams:
+                pdf_buf = generate_payment_receipt_pdf(
+                    team=team,
+                    receipt_date=receipt_date,
+                    event_title=ev_title,
+                    logo_path=LOGO_PATH,
+                    hod_sig_path=sig_info["hod_sig_path"],
+                )
+                lot_no = team.get("lot_number")
+                lot_label = f"Lot_{lot_no}" if lot_no is not None else f"Team_{team['id']}"
+                pdf_name = _unique_zip_arcname(used_arcnames, f"{lot_label}_Payment_Receipt.pdf")
+                zf.writestr(pdf_name, pdf_buf.getvalue())
+                summary_rows.append(
+                    [
+                        lot_no if lot_no is not None else team["id"],
+                        team.get("college_name") or "",
+                        team.get("department_name") or "",
+                        team.get("unique_participant_count") or 0,
+                        team.get("total_amount") or 0,
+                        receipt_date,
+                        pdf_name,
+                    ]
+                )
 
-    zip_buf.seek(0)
-    if len(teams) == 1 and team_id_raw != "all":
-        t0 = teams[0]
-        dl_name = f"{ev_slug}_Lot{t0['lot_number']}_{_safe_zip_part(t0['college_name'])}_Payment_Receipt.zip"
-    else:
-        dl_name = f"{ev_slug}_All_Teams_Generated_Payment_Receipts.zip"
+            if len(teams) > 1:
+                csv_buf = io.StringIO()
+                writer = csv.writer(csv_buf)
+                writer.writerow(
+                    ["Lot No", "College Name", "Department", "Unique Participants", "Total Fee Paid (Rs.)", "Receipt Date", "Receipt File"]
+                )
+                writer.writerows(summary_rows)
+                summary_name = _unique_zip_arcname(used_arcnames, "00_Payment_Receipts_Summary.csv")
+                zf.writestr(summary_name, ("\ufeff" + csv_buf.getvalue()).encode("utf-8"))
 
-    return send_file(
-        zip_buf,
-        mimetype="application/zip",
-        as_attachment=True,
-        download_name=dl_name,
-    )
+        zip_file.seek(0)
+        if len(teams) == 1 and team_id_raw != "all":
+            t0 = teams[0]
+            lot_dl = f"Lot{t0['lot_number']}" if t0.get("lot_number") is not None else f"Team{t0['id']}"
+            dl_name = f"{ev_slug}_{lot_dl}_{_safe_zip_part(t0['college_name'], max_len=40)}_Payment_Receipt.zip"
+        else:
+            dl_name = f"{ev_slug}_All_Teams_Generated_Payment_Receipts.zip"
+
+        return send_file(
+            zip_file,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=dl_name,
+        )
+    except Exception as exc:
+        zip_file.close()
+        app.logger.exception("Failed to generate payment receipts ZIP")
+        return f"Failed to generate payment receipts ZIP: {exc}", 500
 
 
 @app.route("/admin/api/test-smtp", methods=["POST"])

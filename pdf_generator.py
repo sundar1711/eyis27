@@ -1,12 +1,16 @@
+import base64
 import io
 import os
 import re
+import threading
 from reportlab.lib import colors
+from reportlab.lib import rl_accel as _rl_accel
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, A5, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.graphics.shapes import Drawing, Rect
+from reportlab.pdfbase import pdfdoc as _rl_pdfdoc
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.pdfmetrics import registerFontFamily
 from reportlab.pdfbase.ttfonts import TTFont
@@ -22,6 +26,19 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 from PIL import Image as PILImage
 from PIL import ImageChops, ImageEnhance, ImageFilter, ImageOps
+
+
+def _fast_ascii_base85_encode(data):
+    """C-accelerated Adobe ASCII85 encoder matching ReportLab's asciiBase85Encode."""
+    if isinstance(data, str):
+        data = data.encode("latin1")
+    return base64.a85encode(data, foldspaces=False, adobe=False).decode("ascii") + "~>"
+
+
+# ReportLab 4.x uses a pure-Python asciiBase85Encode loop when _rl_accel C extension is absent.
+if not getattr(_rl_accel, "_c_asciiBase85Encode", False):
+    _rl_pdfdoc.asciiBase85Encode = _fast_ascii_base85_encode
+    _rl_accel.asciiBase85Encode = _fast_ascii_base85_encode
 
 
 def _bw_styles():
@@ -912,6 +929,8 @@ def filter_certificate_registrations(registrations, winners_only=False, particip
 
 
 _CERT_IMAGE_CACHE = {}
+_CERT_IMAGE_CACHE_LOCK = threading.Lock()
+_FONT_INIT_LOCK = threading.Lock()
 _CUSTOM_FONTS_INITIALIZED = False
 _FONT_SET_CACHE = None
 
@@ -921,6 +940,15 @@ def _get_certificate_font_set():
     global _CUSTOM_FONTS_INITIALIZED, _FONT_SET_CACHE
     if _CUSTOM_FONTS_INITIALIZED and _FONT_SET_CACHE is not None:
         return _FONT_SET_CACHE
+
+    with _FONT_INIT_LOCK:
+        if _CUSTOM_FONTS_INITIALIZED and _FONT_SET_CACHE is not None:
+            return _FONT_SET_CACHE
+        return _init_certificate_font_set_unlocked()
+
+
+def _init_certificate_font_set_unlocked():
+    global _CUSTOM_FONTS_INITIALIZED, _FONT_SET_CACHE
 
     fonts_dir = os.path.join(os.path.dirname(__file__), "static", "fonts")
     font_files = {
@@ -984,11 +1012,12 @@ def _get_certificate_font_set():
     return _FONT_SET_CACHE
 
 
-def _get_cached_cert_image(path, max_dim=360, preserve_alpha=False):
+def _get_cached_cert_image(path, max_dim=360, preserve_alpha=False, bg_color=(255, 255, 255), jpeg_quality=88):
     """
-    Downscales certificate/receipt PNGs (cached in-memory).
-    When preserve_alpha=True, keeps RGBA PNG bytes so colored headers render cleanly with mask='auto'.
-    Otherwise flattens onto pure white RGB JPEG bytes for compact SMTP delivery.
+    Downscales certificate/receipt PNGs (cached thread-safely in-memory).
+    When preserve_alpha=True, keeps RGBA PNG bytes.
+    Otherwise composites onto bg_color and saves compact RGB JPEG bytes so ReportLab
+    embeds DCTDecode directly without slow per-PDF RGBA/SMask zlib re-encoding.
     """
     if not path or not os.path.exists(path):
         return None
@@ -996,8 +1025,10 @@ def _get_cached_cert_image(path, max_dim=360, preserve_alpha=False):
         mtime = os.path.getmtime(path)
     except OSError:
         mtime = 0
-    key = (path, max_dim, mtime, bool(preserve_alpha))
-    cached_bytes = _CERT_IMAGE_CACHE.get(key)
+    bg_tuple = tuple(int(c) for c in bg_color[:3]) if bg_color else (255, 255, 255)
+    key = (path, max_dim, mtime, bool(preserve_alpha), None if preserve_alpha else bg_tuple, int(jpeg_quality))
+    with _CERT_IMAGE_CACHE_LOCK:
+        cached_bytes = _CERT_IMAGE_CACHE.get(key)
     if cached_bytes is None:
         with PILImage.open(path) as im:
             im = im.convert("RGBA")
@@ -1009,10 +1040,11 @@ def _get_cached_cert_image(path, max_dim=360, preserve_alpha=False):
             if preserve_alpha:
                 im.save(out, format="PNG", optimize=True)
             else:
-                white_bg = PILImage.new("RGB", im.size, (255, 255, 255))
-                white_bg.paste(im, mask=im.split()[3])
-                white_bg.save(out, format="JPEG", quality=90, optimize=True)
+                bg = PILImage.new("RGB", im.size, bg_tuple)
+                bg.paste(im, mask=im.split()[3])
+                bg.save(out, format="JPEG", quality=int(jpeg_quality), optimize=True)
             cached_bytes = out.getvalue()
+        with _CERT_IMAGE_CACHE_LOCK:
             _CERT_IMAGE_CACHE[key] = cached_bytes
     return ImageReader(io.BytesIO(cached_bytes))
 
@@ -1352,10 +1384,10 @@ def enhance_signature_image(raw_bytes, target_width=1100):
 
 
 def _draw_signature_image(c, sig_path, center_x, bottom_y, max_w=136.0, max_h=40.0):
-    """Draws an uploaded transparent signature PNG centered above a signature label/line."""
+    """Draws an uploaded signature centered above a signature label/line on a pure-white background."""
     if not sig_path or not os.path.exists(sig_path):
         return False
-    reader = _get_cached_cert_image(sig_path, max_dim=900, preserve_alpha=True)
+    reader = _get_cached_cert_image(sig_path, max_dim=400, preserve_alpha=False, bg_color=(255, 255, 255), jpeg_quality=88)
     if reader is None:
         return False
     try:
@@ -1372,7 +1404,6 @@ def _draw_signature_image(c, sig_path, center_x, bottom_y, max_w=136.0, max_h=40
             width=dw,
             height=dh,
             preserveAspectRatio=True,
-            mask="auto",
         )
         return True
     except Exception:
@@ -1439,9 +1470,11 @@ def generate_certificate_pdf(
     c.rect(inner_left, header_bottom - 2.6, inner_w, 2.6, fill=1, stroke=0)
     c.restoreState()
 
-    # Uploaded 80-Years College Logo placed directly at top-left (without circular medallion) + close Estd: 1947
+    # Uploaded 80-Years College Logo placed directly at top-left on #0E3B6E header + close Estd: 1947
     col_cx = inner_left + 58.0
-    college_img_reader = _get_cached_cert_image(college_logo_file, max_dim=360, preserve_alpha=True)
+    college_img_reader = _get_cached_cert_image(
+        college_logo_file, max_dim=260, preserve_alpha=False, bg_color=(14, 59, 110), jpeg_quality=88
+    )
     if college_img_reader is not None:
         try:
             iw, ih = college_img_reader.getSize()
@@ -1456,7 +1489,6 @@ def generate_certificate_pdf(
                 width=dw,
                 height=dh,
                 preserveAspectRatio=True,
-                mask="auto",
             )
             c.setFillColor(colors.HexColor("#FDE68A"))
             c.setFont(f_sans_b, 9.5)
@@ -1470,14 +1502,15 @@ def generate_certificate_pdf(
     dept_r = 41.0
     c.saveState()
     c.setFillColor(colors.white)
-    c.setStrokeColor(colors.HexColor("#D4A017"))
-    c.setLineWidth(2.0)
-    c.circle(dept_cx, dept_cy, dept_r, fill=1, stroke=1)
-    c.restoreState()
-
-    it_img_reader = _get_cached_cert_image(it_logo_file, max_dim=320, preserve_alpha=True)
+    c.circle(dept_cx, dept_cy, dept_r, fill=1, stroke=0)
+    it_img_reader = _get_cached_cert_image(
+        it_logo_file, max_dim=220, preserve_alpha=False, bg_color=(255, 255, 255), jpeg_quality=88
+    )
     if it_img_reader is not None:
         try:
+            clip_p = c.beginPath()
+            clip_p.circle(dept_cx, dept_cy, dept_r - 1.2)
+            c.clipPath(clip_p, stroke=0, fill=0)
             logo_box = 74.0
             c.drawImage(
                 it_img_reader,
@@ -1486,10 +1519,16 @@ def generate_certificate_pdf(
                 width=logo_box,
                 height=logo_box,
                 preserveAspectRatio=True,
-                mask="auto",
             )
         except Exception:
             pass
+    c.restoreState()
+
+    c.saveState()
+    c.setStrokeColor(colors.HexColor("#D4A017"))
+    c.setLineWidth(2.0)
+    c.circle(dept_cx, dept_cy, dept_r, fill=0, stroke=1)
+    c.restoreState()
 
     # Latest Header Details (centered cleanly between top-left & top-right logos; college name kept on a single line)
     styles = getSampleStyleSheet()
@@ -1576,7 +1615,7 @@ def generate_certificate_pdf(
     )
 
     # Low-opacity EYIS ribbon watermark centered behind body text
-    wm_reader = _get_cached_cert_image(wm_file, max_dim=680)
+    wm_reader = _get_cached_cert_image(wm_file, max_dim=440, preserve_alpha=False, bg_color=(255, 255, 255), jpeg_quality=84)
     if wm_reader is not None:
         try:
             wm_w = 300.0
@@ -1606,13 +1645,15 @@ def generate_certificate_pdf(
     word_space_extra = -0.40
 
     college_display = " ".join(str(college_name or "").split())
+    dept_display = " ".join(str(department_name or "").split())
+    event_display = " ".join(str(event_name or "").split())
     host_college_nbsp = "V.H.N\u00a0Senthikumara\u00a0Nadar\u00a0College(Autonomous),"
 
     body_runs = [
         ("This is to certify that Mr./Ms.\u00a0", f_serif_i, navy_col),
         (display_participant_name, f_serif_b, crimson_name_col),
         (" of ", f_serif_i, navy_col),
-        (f"{department_name}, ", f_serif_b, navy_col),
+        (f"{dept_display}, ", f_serif_b, navy_col),
         (college_display, f_serif_b, navy_col),
     ]
     if is_winner:
@@ -1622,14 +1663,14 @@ def generate_certificate_pdf(
                 (" has participated and won ", f_serif_i, navy_col),
                 (f"{prize_word}\u00a0prize", f_serif_b, crimson_name_col),
                 (" in ", f_serif_i, navy_col),
-                (str(event_name), f_serif_b, blue_col),
+                (event_display, f_serif_b, blue_col),
             ]
         )
     else:
         body_runs.extend(
             [
                 (" has participated in ", f_serif_i, navy_col),
-                (str(event_name), f_serif_b, blue_col),
+                (event_display, f_serif_b, blue_col),
             ]
         )
 
@@ -1788,11 +1829,10 @@ def generate_payment_receipt_pdf(
     lot_no = team.get("lot_number")
     team_id = team.get("id")
     receipt_no = f"EYIS27-{lot_no}" if lot_no is not None else f"EYIS27-T{team_id or '00'}"
-    college_name = (team.get("college_name") or "").strip() or "—"
-    department_name = (team.get("department_name") or "").strip() or "—"
-    pax_count = int(team.get("unique_participant_count") or 0)
+    college_name = " ".join(str(team.get("college_name") or "").split()) or "—"
+    department_name = " ".join(str(team.get("department_name") or "").split()) or "—"
     try:
-        amount_val = int(team.get("total_amount") or 0)
+        amount_val = int(round(float(team.get("total_amount") or 0)))
     except (TypeError, ValueError):
         amount_val = 0
     amount_words = _number_to_words_indian(amount_val)
@@ -1839,7 +1879,9 @@ def generate_payment_receipt_pdf(
     college_logo_file = _resolve_college_logo_path(logo_path)
     it_logo_file = os.path.join(img_dir, "it_dept_logo.png")
 
-    college_img_reader = _get_cached_cert_image(college_logo_file, max_dim=320, preserve_alpha=True)
+    college_img_reader = _get_cached_cert_image(
+        college_logo_file, max_dim=220, preserve_alpha=False, bg_color=(242, 247, 253), jpeg_quality=88
+    )
     if college_img_reader is not None:
         try:
             iw, ih = college_img_reader.getSize()
@@ -1855,7 +1897,6 @@ def generate_payment_receipt_pdf(
                 width=dw,
                 height=dh,
                 preserveAspectRatio=True,
-                mask="auto",
             )
             c.setFillColor(colors.HexColor("#0F4C81"))
             c.setFont(f_sans_b, 7.8)
@@ -1863,10 +1904,12 @@ def generate_payment_receipt_pdf(
         except Exception:
             pass
 
-    it_img_reader = _get_cached_cert_image(it_logo_file, max_dim=240, preserve_alpha=True)
+    it_img_reader = _get_cached_cert_image(
+        it_logo_file, max_dim=220, preserve_alpha=False, bg_color=(242, 247, 253), jpeg_quality=88
+    )
     if it_img_reader is not None:
         try:
-            c.drawImage(it_img_reader, inner_r - 74, header_b + 20, width=62, height=62, preserveAspectRatio=True, mask="auto")
+            c.drawImage(it_img_reader, inner_r - 74, header_b + 20, width=62, height=62, preserveAspectRatio=True)
         except Exception:
             pass
 

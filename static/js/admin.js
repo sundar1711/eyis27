@@ -1588,7 +1588,141 @@
     return data.success;
   };
 
-  window.downloadAllWinnersCertsZip = async function () {
+  let _certZipBusy = false;
+
+  function setCertZipButtonsDisabled(disabled, activeBtn, busyLabel) {
+    document.querySelectorAll(".cert-zip-action-btn").forEach((btn) => {
+      if (disabled) {
+        if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent;
+        btn.disabled = true;
+        if (activeBtn && btn === activeBtn && busyLabel) {
+          btn.textContent = busyLabel;
+        }
+      } else {
+        btn.disabled = false;
+        if (btn.dataset.origLabel) {
+          btn.textContent = btn.dataset.origLabel;
+        }
+      }
+    });
+  }
+
+  function updateCertZipProgressUI(visible, pct, title, subtext) {
+    const box = document.getElementById("certZipProgressBox");
+    const txt = document.getElementById("certZipProgressText");
+    const pctEl = document.getElementById("certZipProgressPct");
+    const bar = document.getElementById("certZipProgressBar");
+    const sub = document.getElementById("certZipProgressSubtext");
+    if (!box) return;
+    box.style.display = visible ? "block" : "none";
+    if (!visible) return;
+    const safePct = Math.max(0, Math.min(100, Number(pct) || 0));
+    if (txt && title !== undefined) txt.textContent = title;
+    if (pctEl) pctEl.textContent = `${safePct}%`;
+    if (bar) bar.style.width = `${safePct}%`;
+    if (sub && subtext !== undefined) sub.textContent = subtext;
+  }
+
+  function triggerHiddenFileDownload(url, filename) {
+    const a = document.createElement("a");
+    a.href = url;
+    if (filename) a.download = filename;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 1500);
+  }
+
+  async function startCertificateZipDownload({
+    teamId = "all",
+    type = "all",
+    includeReceipt = false,
+    receiptDate = "",
+    triggerBtn = null,
+    title = "Generating ZIP archive...",
+  }) {
+    if (_certZipBusy) {
+      showAdminToast("A certificate ZIP export is already in progress. Please wait.", true);
+      return;
+    }
+    _certZipBusy = true;
+    setCertZipButtonsDisabled(true, triggerBtn, "Generating ZIP...");
+    updateCertZipProgressUI(true, 0, title, "Saving selections & preparing team data...");
+
+    try {
+      const prepResp = await fetch("/admin/certificates/prepare-zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          team_id: teamId,
+          type: type,
+          include_receipt: !!includeReceipt,
+          receipt_date: receiptDate || "",
+        }),
+      });
+      const prepData = await prepResp.json().catch(() => ({}));
+      if (!prepResp.ok || !prepData.success || !prepData.job_id) {
+        throw new Error(prepData.error || "Could not start ZIP generation.");
+      }
+
+      const jobId = prepData.job_id;
+      while (true) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const stResp = await fetch(`/admin/certificates/zip-status/${encodeURIComponent(jobId)}`, {
+          cache: "no-store",
+        });
+        const stData = await stResp.json().catch(() => ({}));
+        if (!stResp.ok || !stData.success) {
+          throw new Error(stData.error || "Failed to check ZIP generation progress.");
+        }
+
+        if (stData.status === "running") {
+          const total = Number(stData.total) || 0;
+          const completed = Number(stData.completed) || 0;
+          const countLabel = total > 0 ? `${completed} / ${total} PDFs` : "Preparing...";
+          updateCertZipProgressUI(
+            true,
+            stData.percent || 0,
+            `${title} (${countLabel})`,
+            stData.current_label || ""
+          );
+          continue;
+        }
+
+        if (stData.status === "ready") {
+          const mb = ((Number(stData.file_size_bytes) || 0) / (1024 * 1024)).toFixed(2);
+          updateCertZipProgressUI(
+            true,
+            100,
+            `ZIP Ready — ${stData.cert_count} PDFs across ${stData.team_count} team(s) (${mb} MB)`,
+            `Downloading ${stData.download_name || "archive.zip"}...`
+          );
+          triggerHiddenFileDownload(
+            `/admin/certificates/zip-download/${encodeURIComponent(jobId)}`,
+            stData.download_name || ""
+          );
+          showAdminToast(
+            `ZIP ready: ${stData.cert_count} PDFs (${mb} MB) for ${stData.team_count} team(s).`,
+            false
+          );
+          setTimeout(() => {
+            if (!_certZipBusy) updateCertZipProgressUI(false);
+          }, 3500);
+          return;
+        }
+
+        throw new Error(stData.error || "ZIP generation failed.");
+      }
+    } catch (err) {
+      updateCertZipProgressUI(false);
+      showAdminToast((err && err.message) ? err.message : "Failed to generate ZIP archive.", true);
+    } finally {
+      _certZipBusy = false;
+      setCertZipButtonsDisabled(false);
+    }
+  }
+
+  window.downloadAllWinnersCertsZip = async function (btn) {
     const hasWinner = Array.from(document.querySelectorAll(".winner-select")).some((sel) => !!sel.value);
     if (!hasWinner) {
       showAdminToast("Please select at least one event winner (1st, 2nd, or 3rd Place) before downloading winners certificates.", true);
@@ -1596,43 +1730,85 @@
     }
     const ok = await window.saveWinners(true);
     if (!ok) return;
-    window.location.href = "/admin/certificates/download-zip?team_id=all&type=winners";
+    await startCertificateZipDownload({
+      teamId: "all",
+      type: "winners",
+      includeReceipt: false,
+      triggerBtn: btn,
+      title: "Generating All Events Winners Certificates ZIP",
+    });
   };
 
-  window.downloadAllParticipationCertsZip = async function () {
+  window.downloadAllParticipationCertsZip = async function (btn) {
     const ok = await window.saveWinners(true);
     if (!ok) return;
-    window.location.href = "/admin/certificates/download-zip?team_id=all&type=participation";
+    await startCertificateZipDownload({
+      teamId: "all",
+      type: "participation",
+      includeReceipt: false,
+      triggerBtn: btn,
+      title: "Generating All Teams Participation Certificates ZIP",
+    });
   };
 
-  window.downloadAllParticipationWithReceiptsZip = async function () {
+  window.downloadAllParticipationWithReceiptsZip = async function (btn) {
     const ok = await window.saveWinners(true);
     if (!ok) return;
     await window.saveReceiptDate(true);
-    const d = encodeURIComponent(getReceiptDateValue());
-    window.location.href = `/admin/certificates/download-zip?team_id=all&type=participation&include_receipt=1&receipt_date=${d}`;
+    await startCertificateZipDownload({
+      teamId: "all",
+      type: "participation",
+      includeReceipt: true,
+      receiptDate: getReceiptDateValue(),
+      triggerBtn: btn,
+      title: "Generating All Teams Participation + Payment Receipts ZIP",
+    });
   };
 
-  window.downloadAllCertsZip = async function () {
+  window.downloadAllCertsZip = async function (btn) {
     const ok = await window.saveWinners(true);
     if (!ok) return;
-    window.location.href = "/admin/certificates/download-zip?team_id=all";
+    await startCertificateZipDownload({
+      teamId: "all",
+      type: "all",
+      includeReceipt: false,
+      triggerBtn: btn,
+      title: "Generating All Colleges Certificates ZIP",
+    });
   };
 
-  window.downloadSelectedTeamZip = async function () {
+  window.downloadSelectedTeamZip = async function (btn) {
     const sel = document.getElementById("zipTeamSelect");
     if (!sel || !sel.value) return;
     const ok = await window.saveWinners(true);
     if (!ok) return;
-    window.location.href = "/admin/certificates/download-zip?team_id=" + encodeURIComponent(sel.value);
+    const incReceipt = !!document.getElementById("zipIncludeReceiptCheck")?.checked;
+    if (incReceipt) await window.saveReceiptDate(true);
+    await startCertificateZipDownload({
+      teamId: sel.value,
+      type: "all",
+      includeReceipt: incReceipt,
+      receiptDate: incReceipt ? getReceiptDateValue() : "",
+      triggerBtn: btn,
+      title: "Generating Team Certificates ZIP",
+    });
   };
 
-  window.downloadSelectedTeamParticipationZip = async function () {
+  window.downloadSelectedTeamParticipationZip = async function (btn) {
     const sel = document.getElementById("zipTeamSelect");
     if (!sel || !sel.value) return;
     const ok = await window.saveWinners(true);
     if (!ok) return;
-    window.location.href = "/admin/certificates/download-zip?team_id=" + encodeURIComponent(sel.value) + "&type=participation";
+    const incReceipt = !!document.getElementById("zipIncludeReceiptCheck")?.checked;
+    if (incReceipt) await window.saveReceiptDate(true);
+    await startCertificateZipDownload({
+      teamId: sel.value,
+      type: "participation",
+      includeReceipt: incReceipt,
+      receiptDate: incReceipt ? getReceiptDateValue() : "",
+      triggerBtn: btn,
+      title: "Generating Team Participation Certificates ZIP",
+    });
   };
 
   window.downloadWinnersListPdf = async function () {
@@ -1928,18 +2104,56 @@
     window.open(`/admin/payment-receipt/preview?team_id=${encodeURIComponent(sel.value)}&receipt_date=${d}`, "_blank");
   };
 
-  window.downloadAllPaymentReceiptsZip = async function () {
+  async function downloadZipBlobSafe(url, fallbackName, btn) {
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Generating ZIP...";
+    }
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        const errText = await resp.text();
+        throw new Error(errText || `Download failed (HTTP ${resp.status}).`);
+      }
+      const cd = resp.headers.get("Content-Disposition") || "";
+      const match = cd.match(/filename\*?=(?:UTF-8''|")?([^\";]+)/i);
+      const fname = match ? decodeURIComponent(match[1].replace(/\"/g, "").trim()) : fallbackName;
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      triggerHiddenFileDownload(objUrl, fname);
+      setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+      showAdminToast(`Downloaded ${fname}.`, false);
+    } catch (err) {
+      showAdminToast((err && err.message) ? err.message : "Failed to download ZIP.", true);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  }
+
+  window.downloadAllPaymentReceiptsZip = async function (btn) {
     await window.saveReceiptDate(true);
     const d = encodeURIComponent(getReceiptDateValue());
-    window.location.href = `/admin/payment-receipts/download-zip?team_id=all&receipt_date=${d}`;
+    await downloadZipBlobSafe(
+      `/admin/payment-receipts/download-zip?team_id=all&receipt_date=${d}`,
+      "All_Teams_Generated_Payment_Receipts.zip",
+      btn
+    );
   };
 
-  window.downloadSelectedTeamReceiptZip = async function () {
+  window.downloadSelectedTeamReceiptZip = async function (btn) {
     const sel = document.getElementById("receiptZipTeamSelect");
     if (!sel || !sel.value) return;
     await window.saveReceiptDate(true);
     const d = encodeURIComponent(getReceiptDateValue());
-    window.location.href = `/admin/payment-receipts/download-zip?team_id=${encodeURIComponent(sel.value)}&receipt_date=${d}`;
+    await downloadZipBlobSafe(
+      `/admin/payment-receipts/download-zip?team_id=${encodeURIComponent(sel.value)}&receipt_date=${d}`,
+      "Team_Payment_Receipt.zip",
+      btn
+    );
   };
 
   window.syncPublishTeamUploadRows = function () {
