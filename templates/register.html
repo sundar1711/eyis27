@@ -156,17 +156,35 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
             {% if ev.requires_ppt %}
             <div class="form-group ppt-upload-box">
               <label class="form-label text-accent" for="paperPptInput_{{ ev.id }}">
-                Upload Presentation File (.ppt / .pptx) (Optional) <small class="upload-limit-note">(Upload less than 15 MB)</small>
+                Upload Presentation File (.ppt / .pptx only) (Optional) <small class="upload-limit-note">(Upload less than 15 MB)</small>
               </label>
-              <input
-                type="file"
-                id="paperPptInput_{{ ev.id }}"
-                name="paper_ppt"
-                class="form-control paper-ppt-input"
-                data-event-id="{{ ev.id }}"
-                accept=".ppt,.pptx"
-              />
-              <span class="form-hint">Not mandatory during registration. If not uploaded now, you must upload it on or before 6<sup>th</sup> January 2027 via the Team Login page.</span>
+              <div class="ppt-input-row">
+                <input
+                  type="file"
+                  id="paperPptInput_{{ ev.id }}"
+                  name="paper_ppt"
+                  class="form-control paper-ppt-input"
+                  data-event-id="{{ ev.id }}"
+                  accept=".ppt,.pptx"
+                />
+                <button
+                  type="button"
+                  class="ppt-remove-btn"
+                  data-target-input="paperPptInput_{{ ev.id }}"
+                  title="Remove selected presentation file"
+                  aria-label="Remove selected presentation file"
+                  style="display: none;"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="3 6 5 6 21 6"></polyline>
+                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                    <path d="M10 11v6"></path>
+                    <path d="M14 11v6"></path>
+                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                  </svg>
+                </button>
+              </div>
+              <span class="form-hint">Only <code>.ppt</code> or <code>.pptx</code> files are allowed. Not mandatory during registration; if not uploaded now, you must upload it on or before 6<sup>th</sup> January 2027 via the Team Login page.</span>
             </div>
             {% endif %}
           </div>

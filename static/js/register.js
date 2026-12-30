@@ -299,6 +299,12 @@
     });
   });
 
+  function hasAllowedPptExtension(filename) {
+    if (!filename || !filename.includes(".")) return false;
+    const ext = filename.split(".").pop().toLowerCase();
+    return ext === "ppt" || ext === "pptx";
+  }
+
   function validateSelectedFileSize(inputEl, label) {
     if (!inputEl) return;
     inputEl.addEventListener("change", function () {
@@ -311,9 +317,56 @@
     });
   }
 
+  function setupPptFileInput(inputEl) {
+    if (!inputEl) return;
+    const removeBtn = document.querySelector(`.ppt-remove-btn[data-target-input="${inputEl.id}"]`);
+
+    function syncRemoveButton() {
+      if (!removeBtn) return;
+      const hasFile = Boolean(inputEl.files && inputEl.files.length > 0);
+      removeBtn.style.display = hasFile ? "inline-flex" : "none";
+    }
+
+    inputEl.addEventListener("change", function () {
+      const file = this.files && this.files[0];
+      if (!file) {
+        syncRemoveButton();
+        return;
+      }
+      if (!hasAllowedPptExtension(file.name)) {
+        this.value = "";
+        syncRemoveButton();
+        const msg = "Only .ppt and .pptx presentation files are allowed.";
+        showError(msg);
+        alert(msg);
+        return;
+      }
+      if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+        this.value = "";
+        syncRemoveButton();
+        const msg = "Presentation file exceeds the 15 MB upload limit. Please select a smaller file.";
+        showError(msg);
+        alert(msg);
+        return;
+      }
+      clearError();
+      syncRemoveButton();
+    });
+
+    if (removeBtn) {
+      removeBtn.addEventListener("click", function () {
+        inputEl.value = "";
+        clearError();
+        syncRemoveButton();
+      });
+    }
+
+    syncRemoveButton();
+  }
+
   validateSelectedFileSize(document.getElementById("paymentReceiptInput"), "Payment receipt file");
   document.querySelectorAll(".paper-ppt-input").forEach((inp) => {
-    validateSelectedFileSize(inp, "Presentation file");
+    setupPptFileInput(inp);
   });
 
   function collectAndValidate() {
@@ -420,13 +473,12 @@
     let pptFile = null;
     if (pptRequired && pptInputEl && pptInputEl.files && pptInputEl.files.length > 0) {
       pptFile = pptInputEl.files[0];
-      if (pptFile.size > MAX_UPLOAD_SIZE_BYTES) {
-        showError("Presentation file must be less than 15 MB.");
+      if (!hasAllowedPptExtension(pptFile.name)) {
+        showError("Presentation file must be in .ppt or .pptx format only.");
         return null;
       }
-      const pptExt = pptFile.name.split(".").pop().toLowerCase();
-      if (!["ppt", "pptx"].includes(pptExt)) {
-        showError("Presentation file must be in .ppt or .pptx format.");
+      if (pptFile.size > MAX_UPLOAD_SIZE_BYTES) {
+        showError("Presentation file must be less than 15 MB.");
         return null;
       }
     }

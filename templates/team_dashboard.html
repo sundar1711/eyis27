@@ -350,24 +350,41 @@
   <!-- One-Time PPT Upload Section (Only shown for approved teams requiring PPT who did not upload during registration) -->
   <div class="card" id="teamPptUploadCard" style="margin-bottom: 22px; border-color: rgba(59, 130, 246, 0.5);">
     <div style="margin-bottom: 10px;">
-      <h3 class="card-title" style="margin: 0;">Upload Paper Presentation File (.ppt / .pptx) <small class="upload-limit-note">(Upload less than 15 MB)</small></h3>
+      <h3 class="card-title" style="margin: 0;">Upload Paper Presentation File (.ppt / .pptx only) <small class="upload-limit-note">(Upload less than 15 MB)</small></h3>
       <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
-        Required for <strong>{{ ppt_event_names | join(', ') }}</strong>. You must upload your presentation file on or before <strong>6<sup>th</sup> January 2027</strong>.
+        Required for <strong>{{ ppt_event_names | join(', ') }}</strong>. Only <code>.ppt</code> or <code>.pptx</code> files are allowed, and you must upload your presentation file on or before <strong>6<sup>th</sup> January 2027</strong>.
       </p>
     </div>
     <div class="alert alert-warning" style="margin-bottom: 14px; font-size: 0.86rem;">
       <strong>Important:</strong> You can upload your presentation file <strong>only once</strong>. Resubmission is not allowed after upload.
     </div>
     <form id="teamPptUploadForm" enctype="multipart/form-data" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
-      <input
-        type="file"
-        id="teamPptFileInput"
-        name="paper_ppt"
-        class="form-control"
-        accept=".ppt,.pptx"
-        style="flex: 1 1 280px;"
-        required
-      />
+      <div class="ppt-input-row" style="flex: 1 1 280px;">
+        <input
+          type="file"
+          id="teamPptFileInput"
+          name="paper_ppt"
+          class="form-control"
+          accept=".ppt,.pptx"
+          required
+        />
+        <button
+          type="button"
+          id="teamPptRemoveBtn"
+          class="ppt-remove-btn"
+          title="Remove selected presentation file"
+          aria-label="Remove selected presentation file"
+          style="display: none;"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6"></path>
+            <path d="M14 11v6"></path>
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+          </svg>
+        </button>
+      </div>
       <button type="submit" id="teamPptUploadBtn" class="btn btn-primary">
         Upload Presentation File
       </button>
@@ -546,24 +563,63 @@
   (function () {
     const form = document.getElementById("teamPptUploadForm");
     const fileInp = document.getElementById("teamPptFileInput");
+    const removeBtn = document.getElementById("teamPptRemoveBtn");
     const btn = document.getElementById("teamPptUploadBtn");
     const alertBox = document.getElementById("teamPptUploadAlert");
     const MAX_UPLOAD_SIZE_BYTES = 15 * 1024 * 1024;
     if (!form || !fileInp || !btn) return;
 
+    function hasAllowedPptExtension(filename) {
+      if (!filename || !filename.includes(".")) return false;
+      const ext = filename.split(".").pop().toLowerCase();
+      return ext === "ppt" || ext === "pptx";
+    }
+
+    function syncRemoveBtn() {
+      if (!removeBtn) return;
+      const hasFile = Boolean(fileInp.files && fileInp.files.length > 0);
+      removeBtn.style.display = hasFile ? "inline-flex" : "none";
+    }
+
     fileInp.addEventListener("change", function () {
       alertBox.style.display = "none";
       const file = this.files && this.files[0];
-      if (!file) return;
+      if (!file) {
+        syncRemoveBtn();
+        return;
+      }
+      if (!hasAllowedPptExtension(file.name)) {
+        this.value = "";
+        syncRemoveBtn();
+        const msg = "Only .ppt and .pptx presentation files are allowed.";
+        alertBox.className = "alert alert-error";
+        alertBox.textContent = msg;
+        alertBox.style.display = "block";
+        alert(msg);
+        return;
+      }
       if (file.size > MAX_UPLOAD_SIZE_BYTES) {
         this.value = "";
+        syncRemoveBtn();
         const msg = "Presentation file exceeds the 15 MB upload limit. Please select a smaller file.";
         alertBox.className = "alert alert-error";
         alertBox.textContent = msg;
         alertBox.style.display = "block";
         alert(msg);
+        return;
       }
+      syncRemoveBtn();
     });
+
+    if (removeBtn) {
+      removeBtn.addEventListener("click", function () {
+        fileInp.value = "";
+        alertBox.style.display = "none";
+        syncRemoveBtn();
+      });
+    }
+
+    syncRemoveBtn();
 
     form.addEventListener("submit", async function (e) {
       e.preventDefault();
@@ -575,16 +631,17 @@
         return;
       }
       const file = fileInp.files[0];
-      if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+      if (!hasAllowedPptExtension(file.name)) {
+        fileInp.value = "";
+        syncRemoveBtn();
         alertBox.className = "alert alert-error";
-        alertBox.textContent = "Presentation file must be less than 15 MB.";
+        alertBox.textContent = "Only .ppt and .pptx presentation files are allowed.";
         alertBox.style.display = "block";
         return;
       }
-      const ext = (file.name.split(".").pop() || "").toLowerCase();
-      if (!["ppt", "pptx"].includes(ext)) {
+      if (file.size > MAX_UPLOAD_SIZE_BYTES) {
         alertBox.className = "alert alert-error";
-        alertBox.textContent = "Presentation file must be in .ppt or .pptx format.";
+        alertBox.textContent = "Presentation file must be less than 15 MB.";
         alertBox.style.display = "block";
         return;
       }

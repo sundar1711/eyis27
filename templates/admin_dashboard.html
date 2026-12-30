@@ -782,6 +782,22 @@
                   />
                   <button
                     type="button"
+                    class="ppt-remove-btn ppt-remove-btn-sm"
+                    data-target-input="adminPptInput_{{ t.id }}"
+                    title="Remove selected presentation file"
+                    aria-label="Remove selected presentation file"
+                    style="display: none;"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="3 6 5 6 21 6"></polyline>
+                      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                      <path d="M10 11v6"></path>
+                      <path d="M14 11v6"></path>
+                      <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
                     class="btn btn-primary btn-sm"
                     onclick="adminUploadTeamPpt({{ t.id }}, 'adminPptInput_{{ t.id }}', this)"
                   >
@@ -893,6 +909,22 @@
                       accept=".ppt,.pptx"
                       style="max-width: 210px; padding: 4px 6px; font-size: 0.76rem;"
                     />
+                    <button
+                      type="button"
+                      class="ppt-remove-btn ppt-remove-btn-sm"
+                      data-target-input="adminPptReplaceInput_{{ t.id }}"
+                      title="Remove selected presentation file"
+                      aria-label="Remove selected presentation file"
+                      style="display: none;"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                        <path d="M10 11v6"></path>
+                        <path d="M14 11v6"></path>
+                        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                      </svg>
+                    </button>
                     <button
                       type="button"
                       class="btn btn-secondary btn-sm"
