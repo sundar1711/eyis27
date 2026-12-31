@@ -20,6 +20,7 @@ ORDERED_TABLES = [
     "event_feedback",
     "general_feedback",
     "admin_audit_logs",
+    "page_visits",
 ]
 
 STATE_FILENAME = ".backup_state.json"

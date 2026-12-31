@@ -2117,3 +2117,68 @@ table.data-table tr:hover td {
   color: var(--text-accent);
   text-decoration: underline;
 }
+
+/* Admin Page Visitors Icon Badge & Modal */
+.admin-visitors-count-badge {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--cobalt-bright);
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(21, 88, 201, 0.45);
+}
+
+.admin-visitors-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+}
+
+.admin-visitors-summary-tile {
+  padding: 10px 12px;
+}
+
+.admin-visitors-stat-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-accent);
+}
+
+.admin-visitors-stat-value {
+  margin-top: 3px;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+
+.admin-visitor-item {
+  border: 1px solid var(--border-subtle);
+  border-left: 3.5px solid var(--cobalt-bright);
+  border-radius: 10px;
+  padding: 10px 13px;
+  background: var(--surface-muted);
+}
+
+.admin-visitor-item.is-team {
+  border-left-color: #22c55e;
+}
+
+.admin-visitor-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  word-break: break-word;
+}

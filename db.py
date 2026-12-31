@@ -500,6 +500,27 @@ def ensure_database_and_tables():
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """
             )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS `page_visits` (
+                  `id` INT AUTO_INCREMENT PRIMARY KEY,
+                  `visitor_token` VARCHAR(64) NOT NULL DEFAULT '',
+                  `page_path` VARCHAR(255) NOT NULL,
+                  `page_label` VARCHAR(120) NOT NULL,
+                  `ip_address` VARCHAR(64) NOT NULL DEFAULT '',
+                  `device_type` VARCHAR(32) NOT NULL DEFAULT 'Desktop',
+                  `browser_os` VARCHAR(120) NOT NULL DEFAULT '',
+                  `user_agent` VARCHAR(500) NOT NULL DEFAULT '',
+                  `referrer` VARCHAR(300) NOT NULL DEFAULT '',
+                  `team_id` INT NULL,
+                  `visitor_identity` VARCHAR(255) NOT NULL DEFAULT '',
+                  `visited_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  INDEX `idx_visits_visited_at` (`visited_at`),
+                  INDEX `idx_visits_page_path` (`page_path`),
+                  INDEX `idx_visits_visitor_token` (`visitor_token`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                """
+            )
 
             # Seed colleges if empty
             cur.execute("SELECT COUNT(*) AS cnt FROM colleges")

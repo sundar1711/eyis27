@@ -465,8 +465,11 @@
   {% endif %}
   {% endif %}
 
-  <!-- Overall Event Coordinator (Bottom of Dashboard Page) -->
-  <div class="card event-coordinator-bottom-card" style="margin-top: 22px;">
+  <!-- Overall Event Coordinator (Bottom of Dashboard Page — shown for Pending, Rejected & Approved) -->
+  {% if team.verification_status != 'APPROVED' %}
+  <section class="event-coordinator-bottom-wrap" style="margin-top: 22px; margin-bottom: 0;" aria-label="Event Coordinator Details">
+  {% endif %}
+  <div class="card event-coordinator-bottom-card"{% if team.verification_status == 'APPROVED' %} style="margin-top: 22px;"{% endif %}>
     <div class="event-coordinator-bottom-header">
       <h3 class="card-title" style="margin: 0;">Event Coordinator</h3>
       <span class="event-badge">Contact &amp; Enquiries</span>
@@ -488,6 +491,9 @@
       </div>
     </div>
   </div>
+  {% if team.verification_status != 'APPROVED' %}
+  </section>
+  {% endif %}
 </div>
 
 {% if team.verification_status == 'APPROVED' %}

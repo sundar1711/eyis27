@@ -156,6 +156,228 @@ def _ensure_db_once():
             _db_initialized = True
             _start_auto_backup_scheduler()
 
+
+_VISITOR_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+_RECENT_VISIT_CACHE = {}
+_VISIT_CACHE_LOCK = threading.Lock()
+_TRACKED_PAGE_LABELS = {
+    "/": "Home Page",
+    "/rules": "General Rules",
+    "/register": "Team Registration",
+    "/login": "Team Login",
+    "/team": "Team Dashboard",
+    "/feedback": "Event Feedback",
+}
+
+
+def _extract_client_ip():
+    xff = (request.headers.get("X-Forwarded-For") or "").strip()
+    if xff:
+        first_ip = xff.split(",")[0].strip()
+        if first_ip:
+            return first_ip[:64]
+    xri = (request.headers.get("X-Real-IP") or "").strip()
+    if xri:
+        return xri[:64]
+    return (request.remote_addr or "")[:64]
+
+
+def _parse_user_agent(ua_raw):
+    ua = (ua_raw or "").strip()
+    ua_low = ua.lower()
+    if not ua_low:
+        return None, None
+    for skip_kw in ("kube-probe", "healthcheck", "uptimerobot", "pingdom", "statuscake"):
+        if skip_kw in ua_low:
+            return None, None
+
+    is_bot = any(kw in ua_low for kw in ("bot", "crawler", "spider", "slurp", "curl/", "python-requests", "wget/"))
+    if is_bot:
+        device_type = "Bot"
+    elif "ipad" in ua_low or "tablet" in ua_low or ("android" in ua_low and "mobile" not in ua_low):
+        device_type = "Tablet"
+    elif "mobile" in ua_low or "iphone" in ua_low or "ipod" in ua_low or "windows phone" in ua_low:
+        device_type = "Mobile"
+    else:
+        device_type = "Desktop"
+
+    if "iphone" in ua_low or "ipad" in ua_low or "ipod" in ua_low:
+        os_name = "iOS"
+    elif "android" in ua_low:
+        os_name = "Android"
+    elif "windows" in ua_low:
+        os_name = "Windows"
+    elif "mac os x" in ua_low or "macintosh" in ua_low:
+        os_name = "macOS"
+    elif "cros" in ua_low:
+        os_name = "ChromeOS"
+    elif "linux" in ua_low:
+        os_name = "Linux"
+    else:
+        os_name = "Other OS"
+
+    if "edg/" in ua_low or "edga/" in ua_low or "edgios/" in ua_low:
+        browser = "Edge"
+    elif "opr/" in ua_low or "opera" in ua_low:
+        browser = "Opera"
+    elif "samsungbrowser" in ua_low:
+        browser = "Samsung Browser"
+    elif "firefox/" in ua_low or "fxios/" in ua_low:
+        browser = "Firefox"
+    elif "chrome/" in ua_low or "crios/" in ua_low:
+        browser = "Chrome"
+    elif "safari/" in ua_low:
+        browser = "Safari"
+    elif is_bot:
+        browser = "Automated"
+    else:
+        browser = "Browser"
+
+    return device_type, f"{browser} · {os_name}"
+
+
+def _format_team_visitor_identity(team_row):
+    if not team_row:
+        return ""
+    status = (team_row.get("verification_status") or "").upper()
+    if status == "APPROVED" and team_row.get("lot_number") is not None:
+        prefix = f"Lot #{team_row['lot_number']}"
+    elif status == "PENDING":
+        prefix = "Pending Verification"
+    elif status == "REJECTED":
+        prefix = "Rejected"
+    else:
+        prefix = "Team"
+    col = (team_row.get("college_name") or "").strip()
+    dept = (team_row.get("department_name") or "").strip()
+    email = (team_row.get("leader_email") or "").strip()
+    parts = [prefix]
+    if col:
+        parts.append(f"{col} ({dept})" if dept else col)
+    if email:
+        parts.append(email)
+    return " · ".join(parts)[:255]
+
+
+@app.after_request
+def _track_public_page_visit(response):
+    try:
+        if request.method != "GET" or response.status_code != 200:
+            return response
+        if "text/html" not in (response.content_type or "").lower():
+            return response
+        path = request.path or "/"
+        if path not in _TRACKED_PAGE_LABELS:
+            return response
+
+        ua_raw = (request.headers.get("User-Agent") or "")[:500]
+        device_type, browser_os = _parse_user_agent(ua_raw)
+        if device_type is None:
+            return response
+
+        raw_vid = (request.cookies.get("eyis_vid") or "").strip()
+        if _VISITOR_TOKEN_RE.match(raw_vid):
+            visitor_token = raw_vid
+            needs_cookie = False
+        else:
+            visitor_token = uuid.uuid4().hex[:24]
+            needs_cookie = True
+
+        team_obj = getattr(g, "_visitor_team", None)
+        team_id = team_obj.get("id") if isinstance(team_obj, dict) else session.get("team_id")
+        if team_id and not isinstance(team_obj, dict):
+            # Lightweight lookup only if logged-in team visits another tracked page like Home/Rules
+            conn_t = None
+            try:
+                conn_t = get_connection(autocommit=True)
+                with conn_t.cursor() as cur_t:
+                    cur_t.execute(
+                        "SELECT id, lot_number, verification_status, college_name, department_name, leader_email FROM teams WHERE id = %s",
+                        (team_id,),
+                    )
+                    team_obj = cur_t.fetchone()
+            except Exception:
+                team_obj = None
+            finally:
+                if conn_t is not None:
+                    conn_t.close()
+
+        visitor_identity = _format_team_visitor_identity(team_obj) if team_obj else ""
+        if path == "/team" and isinstance(team_obj, dict) and team_obj.get("verification_status") == "PENDING":
+            page_label = "Pending Verification Desk"
+        elif path == "/rules" and request.args.get("from") == "pending":
+            page_label = "General Rules (Pending)"
+        else:
+            page_label = _TRACKED_PAGE_LABELS[path]
+
+        cooldown_sec = 180 if path == "/team" else 45
+        now_ts = time.time()
+        cache_key = (visitor_token, path, int(team_id) if team_id else 0)
+        with _VISIT_CACHE_LOCK:
+            last_ts = _RECENT_VISIT_CACHE.get(cache_key)
+            if last_ts is not None and (now_ts - last_ts) < cooldown_sec:
+                if needs_cookie:
+                    response.set_cookie(
+                        "eyis_vid",
+                        visitor_token,
+                        max_age=60 * 60 * 24 * 30,
+                        httponly=True,
+                        samesite="Lax",
+                    )
+                return response
+            if len(_RECENT_VISIT_CACHE) > 2500:
+                cutoff = now_ts - 300
+                stale = [k for k, v in _RECENT_VISIT_CACHE.items() if v < cutoff]
+                for k in stale:
+                    _RECENT_VISIT_CACHE.pop(k, None)
+            _RECENT_VISIT_CACHE[cache_key] = now_ts
+
+        if needs_cookie:
+            response.set_cookie(
+                "eyis_vid",
+                visitor_token,
+                max_age=60 * 60 * 24 * 30,
+                httponly=True,
+                samesite="Lax",
+            )
+
+        ip_address = _extract_client_ip()
+        referrer = (request.referrer or "")[:300]
+        utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+        conn_v = None
+        try:
+            conn_v = get_connection(autocommit=True)
+            with conn_v.cursor() as cur_v:
+                cur_v.execute(
+                    """
+                    INSERT INTO page_visits (
+                      visitor_token, page_path, page_label, ip_address,
+                      device_type, browser_os, user_agent, referrer,
+                      team_id, visitor_identity, visited_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        visitor_token,
+                        path[:255],
+                        page_label[:120],
+                        ip_address,
+                        device_type[:32],
+                        (browser_os or "")[:120],
+                        ua_raw,
+                        referrer,
+                        int(team_id) if team_id else None,
+                        visitor_identity,
+                        utc_now,
+                    ),
+                )
+        finally:
+            if conn_v is not None:
+                conn_v.close()
+    except Exception as exc:
+        app.logger.debug("Page visit tracking skipped: %s", exc)
+    return response
+
 NAME_REGEX = re.compile(r"^[A-Za-z ]+$")
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 ORDINAL_DATE_RE = re.compile(r"\b(\d+)(st|nd|rd|th)\b", re.IGNORECASE)
@@ -1569,6 +1791,7 @@ def team_dashboard():
     finally:
         conn.close()
 
+    g._visitor_team = team
     registered_events = _group_registrations_by_event(regs)
     registered_event_ids = {ev["event_id"] for ev in registered_events}
     requires_ppt_team = any(bool(r.get("requires_ppt")) for r in regs)
@@ -1834,6 +2057,7 @@ def public_feedback_page():
     finally:
         conn.close()
 
+    g._visitor_team = team
     registered_events = _group_registrations_by_event(regs) if team else []
     registered_event_ids = {ev["event_id"] for ev in registered_events}
 
@@ -2227,6 +2451,10 @@ def admin_dashboard():
             cur.execute("SELECT COALESCE(MAX(id), 0) AS max_id FROM admin_audit_logs")
             max_audit_row = cur.fetchone()
             latest_audit_log_id = int(max_audit_row["max_id"]) if max_audit_row else 0
+            cur.execute("SELECT COUNT(*) AS total_cnt, COUNT(DISTINCT visitor_token) AS uniq_cnt FROM page_visits")
+            visit_stat_row = cur.fetchone() or {}
+            visitor_total_count = int(visit_stat_row.get("total_cnt") or 0)
+            visitor_unique_count = int(visit_stat_row.get("uniq_cnt") or 0)
     finally:
         conn.close()
 
@@ -2413,6 +2641,8 @@ def admin_dashboard():
         backup_state=load_backup_state(Config.BACKUP_FOLDER),
         auto_backup_enabled=_is_auto_backup_enabled(settings),
         latest_audit_log_id=latest_audit_log_id,
+        visitor_total_count=visitor_total_count,
+        visitor_unique_count=visitor_unique_count,
         admin_names=list(Config.ADMIN_NAMES),
     )
 
@@ -2582,6 +2812,161 @@ def admin_clear_audit_logs():
             max_row = cur.fetchone()
             latest_id = int(max_row["max_id"]) if max_row else 0
         return jsonify({"success": True, "deleted_count": deleted_count, "latest_id": latest_id})
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+def _format_page_visit_row(row):
+    raw_dt = row.get("visited_at")
+    if isinstance(raw_dt, datetime):
+        utc_dt = raw_dt.replace(tzinfo=timezone.utc) if raw_dt.tzinfo is None else raw_dt.astimezone(timezone.utc)
+        ist_dt = utc_dt.astimezone(IST_TZ)
+        visited_at_ist = ist_dt.strftime("%d %b %Y, %I:%M:%S %p IST")
+        visited_at_iso = utc_dt.isoformat()
+    else:
+        visited_at_ist = str(raw_dt or "")
+        visited_at_iso = ""
+    token = (row.get("visitor_token") or "").strip()
+    return {
+        "id": int(row["id"]),
+        "visitor_token": token,
+        "visitor_short": token[:8].upper() if token else "GUEST",
+        "page_path": row.get("page_path") or "/",
+        "page_label": row.get("page_label") or "Page",
+        "ip_address": row.get("ip_address") or "Unknown",
+        "device_type": row.get("device_type") or "Desktop",
+        "browser_os": row.get("browser_os") or "",
+        "user_agent": row.get("user_agent") or "",
+        "referrer": row.get("referrer") or "",
+        "team_id": row.get("team_id"),
+        "visitor_identity": row.get("visitor_identity") or "",
+        "visited_at_ist": visited_at_ist,
+        "visited_at_iso": visited_at_iso,
+    }
+
+
+@app.route("/admin/api/visitors", methods=["GET"])
+@admin_required
+def admin_get_visitors():
+    """Returns page visitor logs and summary counts for the Admin Visitors modal."""
+    page_filter = (request.args.get("page") or "all").strip()
+    query_text = (request.args.get("q") or "").strip()
+    raw_limit = (request.args.get("limit") or "150").strip()
+    limit = min(300, max(10, int(raw_limit))) if raw_limit.isdigit() else 150
+
+    clauses = []
+    params = []
+    if page_filter and page_filter.lower() != "all":
+        clauses.append("page_path = %s")
+        params.append(page_filter)
+    if query_text:
+        like_q = f"%{query_text}%"
+        clauses.append(
+            "(visitor_identity LIKE %s OR ip_address LIKE %s OR page_label LIKE %s OR browser_os LIKE %s OR device_type LIKE %s OR visitor_token LIKE %s)"
+        )
+        params.extend([like_q, like_q, like_q, like_q, like_q, like_q])
+
+    where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    ist_today_start_utc = (
+        datetime.now(IST_TZ)
+        .replace(hour=0, minute=0, second=0, microsecond=0)
+        .astimezone(timezone.utc)
+        .replace(tzinfo=None)
+    )
+
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                  COUNT(*) AS total_visits,
+                  COUNT(DISTINCT visitor_token) AS unique_visitors,
+                  COUNT(DISTINCT CASE WHEN team_id IS NOT NULL THEN team_id END) AS identified_teams
+                FROM page_visits
+                """
+            )
+            summary_row = cur.fetchone() or {}
+
+            cur.execute(
+                "SELECT COUNT(*) AS today_cnt FROM page_visits WHERE visited_at >= %s",
+                (ist_today_start_utc,),
+            )
+            today_row = cur.fetchone() or {}
+
+            cur.execute(
+                """
+                SELECT page_path, page_label, COUNT(*) AS visit_count, COUNT(DISTINCT visitor_token) AS unique_count
+                FROM page_visits
+                GROUP BY page_path, page_label
+                ORDER BY visit_count DESC
+                """
+            )
+            breakdown_rows = cur.fetchall()
+
+            cur.execute(
+                f"""
+                SELECT id, visitor_token, page_path, page_label, ip_address,
+                       device_type, browser_os, user_agent, referrer,
+                       team_id, visitor_identity, visited_at
+                FROM page_visits
+                {where_sql}
+                ORDER BY id DESC
+                LIMIT %s
+                """,
+                tuple(params + [limit]),
+            )
+            visit_rows = cur.fetchall()
+
+        return jsonify(
+            {
+                "success": True,
+                "summary": {
+                    "total_visits": int(summary_row.get("total_visits") or 0),
+                    "unique_visitors": int(summary_row.get("unique_visitors") or 0),
+                    "today_visits": int(today_row.get("today_cnt") or 0),
+                    "identified_teams": int(summary_row.get("identified_teams") or 0),
+                },
+                "page_breakdown": [
+                    {
+                        "page_path": r["page_path"],
+                        "page_label": r["page_label"],
+                        "visit_count": int(r["visit_count"] or 0),
+                        "unique_count": int(r["unique_count"] or 0),
+                    }
+                    for r in breakdown_rows
+                ],
+                "visits": [_format_page_visit_row(r) for r in visit_rows],
+            }
+        )
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/visitors", methods=["DELETE"])
+@admin_required
+def admin_clear_visitors():
+    """Clears all recorded page visitor logs with double verification."""
+    err_resp = _verify_double_delete_request("DELETE", "visitor logs")
+    if err_resp:
+        return err_resp
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM page_visits")
+            deleted_count = cur.rowcount
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="VISITOR_LOGS_CLEARED",
+                title="Cleared Page Visitor Logs",
+                details=f"Removed {deleted_count} recorded page visit log(s).",
+            )
+        return jsonify({"success": True, "deleted_count": deleted_count})
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 500
     finally:
