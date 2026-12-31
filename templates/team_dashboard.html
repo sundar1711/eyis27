@@ -439,7 +439,7 @@
 
   {% if not hide_coordinator_in_team_login %}
   <!-- Event Coordinators (Bottom of Page, left blank when not yet set by Admin) -->
-  <div class="card">
+  <div class="card" style="margin-bottom: 22px;">
     <h3 class="card-title">Event Coordinators</h3>
     <div class="table-responsive">
       <table class="data-table">
@@ -464,6 +464,30 @@
   </div>
   {% endif %}
   {% endif %}
+
+  <!-- Overall Event Coordinator (Bottom of Dashboard Page) -->
+  <div class="card event-coordinator-bottom-card" style="margin-top: 22px;">
+    <div class="event-coordinator-bottom-header">
+      <h3 class="card-title" style="margin: 0;">Event Coordinator</h3>
+      <span class="event-badge">Contact &amp; Enquiries</span>
+    </div>
+    <div class="event-coordinator-bottom-grid">
+      <div class="sub-panel-box event-coordinator-info-tile">
+        <div class="event-coordinator-info-label">Coordinator Name</div>
+        <div class="event-coordinator-info-value">{{ event_coordinator_name or 'To be announced' }}</div>
+      </div>
+      <div class="sub-panel-box event-coordinator-info-tile">
+        <div class="event-coordinator-info-label">Phone Number</div>
+        <div class="event-coordinator-info-value">
+          {% if event_coordinator_phone %}
+            <a href="tel:{{ event_coordinator_phone | replace(' ', '') }}" class="event-coordinator-phone-link">{{ event_coordinator_phone }}</a>
+          {% else %}
+            To be announced
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 
 {% if team.verification_status == 'APPROVED' %}

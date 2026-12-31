@@ -824,6 +824,33 @@
 </div>
 {% endif %}
 
+{% if event_coordinator_name or event_coordinator_phone %}
+<section class="event-coordinator-bottom-wrap" aria-label="Event Coordinator Details" style="position: relative; z-index: 2;">
+  <div class="card event-coordinator-bottom-card">
+    <div class="event-coordinator-bottom-header">
+      <h3 class="card-title" style="margin: 0; font-size: 1.08rem;">Event Coordinator</h3>
+      <span class="event-badge">Contact &amp; Enquiries</span>
+    </div>
+    <div class="event-coordinator-bottom-grid">
+      <div class="sub-panel-box event-coordinator-info-tile">
+        <div class="event-coordinator-info-label">Coordinator Name</div>
+        <div class="event-coordinator-info-value">{{ event_coordinator_name or 'To be announced' }}</div>
+      </div>
+      <div class="sub-panel-box event-coordinator-info-tile">
+        <div class="event-coordinator-info-label">Phone Number</div>
+        <div class="event-coordinator-info-value">
+          {% if event_coordinator_phone %}
+            <a href="tel:{{ event_coordinator_phone | replace(' ', '') }}" class="event-coordinator-phone-link">{{ event_coordinator_phone }}</a>
+          {% else %}
+            To be announced
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
 {% if show_results and winners_music_active %}
 <audio
   id="winnersBgAudio"

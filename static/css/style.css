@@ -2062,3 +2062,58 @@ table.data-table tr:hover td {
   line-height: 1.4;
   word-break: break-word;
 }
+
+/* Overall Event Coordinator Bottom Card (Home Page & Team Dashboard) */
+.event-coordinator-bottom-wrap {
+  margin: 12px auto 28px;
+  max-width: 760px;
+}
+
+.event-coordinator-bottom-card {
+  padding: 18px 22px;
+}
+
+.event-coordinator-bottom-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.event-coordinator-bottom-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.event-coordinator-info-tile {
+  padding: 12px 14px;
+}
+
+.event-coordinator-info-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-accent);
+}
+
+.event-coordinator-info-value {
+  margin-top: 4px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-strong);
+  word-break: break-word;
+}
+
+.event-coordinator-phone-link {
+  color: var(--text-strong);
+  text-decoration: none;
+}
+
+.event-coordinator-phone-link:hover {
+  color: var(--text-accent);
+  text-decoration: underline;
+}

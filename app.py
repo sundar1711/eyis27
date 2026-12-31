@@ -705,6 +705,8 @@ def _inject_global_site_state():
         "team_login_disabled": _is_team_login_disabled(settings),
         "hide_coordinator_in_reports": _is_coordinator_hidden_in_reports(settings),
         "hide_coordinator_in_team_login": _is_coordinator_hidden_in_team_login(settings),
+        "event_coordinator_name": (settings.get("event_coordinator_name") or "").strip(),
+        "event_coordinator_phone": (settings.get("event_coordinator_phone") or "").strip(),
     }
 
 
@@ -3783,6 +3785,8 @@ def admin_update_settings():
         "receipt_date",
         "valedictory_timing",
         "valedictory_venue",
+        "event_coordinator_name",
+        "event_coordinator_phone",
         "whatsapp_group_link",
         "mail_transport",
         "mail_api_key",
@@ -3823,6 +3827,16 @@ def admin_update_settings():
         if len(r_date) > 40:
             return jsonify({"success": False, "error": "Receipt date must be 40 characters or fewer."}), 400
         data["receipt_date"] = r_date
+    if "event_coordinator_name" in data:
+        coord_name = " ".join(str(data.get("event_coordinator_name") or "").strip().split())
+        if len(coord_name) > 150:
+            return jsonify({"success": False, "error": "Event Coordinator Name must be 150 characters or fewer."}), 400
+        data["event_coordinator_name"] = coord_name
+    if "event_coordinator_phone" in data:
+        coord_phone = " ".join(str(data.get("event_coordinator_phone") or "").strip().split())
+        if len(coord_phone) > 40:
+            return jsonify({"success": False, "error": "Event Coordinator Phone Number must be 40 characters or fewer."}), 400
+        data["event_coordinator_phone"] = coord_phone
     for key, label in (
         ("admin_notification_email", "Admin Notification Email 1"),
         ("admin_notification_email_2", "Admin Notification Email 2"),
@@ -3849,6 +3863,8 @@ def admin_update_settings():
         "receipt_date": "Receipt Date",
         "valedictory_timing": "Valedictory Timing",
         "valedictory_venue": "Valedictory Venue",
+        "event_coordinator_name": "Event Coordinator Name",
+        "event_coordinator_phone": "Event Coordinator Phone Number",
         "whatsapp_group_link": "WhatsApp Group Link",
         "mail_transport": "Mail Transport",
         "mail_api_key": "Mail API Key",

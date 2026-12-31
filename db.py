@@ -195,6 +195,8 @@ DEFAULT_SETTINGS = {
     ),
     "valedictory_timing": "",
     "valedictory_venue": "",
+    "event_coordinator_name": "",
+    "event_coordinator_phone": "",
     "whatsapp_group_link": "",
     "payment_upi_id": "",
     "payment_payee_name": "VHNSN College (IT Dept)",

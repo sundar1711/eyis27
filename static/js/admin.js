@@ -1051,6 +1051,8 @@
     const homeDisplayDateEl = document.getElementById("settingHomeDisplayDate");
     const homeDisplayTimeEl = document.getElementById("settingHomeDisplayTime");
     const homeInviteMsgEl = document.getElementById("settingHomeInvitationMessage");
+    const eventCoordNameEl = document.getElementById("settingEventCoordinatorName");
+    const eventCoordPhoneEl = document.getElementById("settingEventCoordinatorPhone");
     const payload = {
       event_date: document.getElementById("settingEventDate").value,
       valedictory_timing: valTimEl ? valTimEl.value.trim() : "",
@@ -1061,6 +1063,8 @@
       home_display_date: homeDisplayDateEl ? homeDisplayDateEl.value.trim() : "",
       home_display_time: homeDisplayTimeEl ? homeDisplayTimeEl.value.trim() : "",
       home_invitation_message: homeInviteMsgEl ? homeInviteMsgEl.value.trim() : "",
+      event_coordinator_name: eventCoordNameEl ? eventCoordNameEl.value.trim() : "",
+      event_coordinator_phone: eventCoordPhoneEl ? eventCoordPhoneEl.value.trim() : "",
       overall_rules: document.getElementById("settingOverallRules").value,
       payment_instructions: document.getElementById("settingPaymentInstructions").value,
       payment_upi_id: upiIdEl ? upiIdEl.value.trim() : "",
@@ -4073,6 +4077,12 @@
     settingValedictoryTiming: () => saveGlobalSettings(),
     settingValedictoryVenue: () => saveGlobalSettings(),
     settingWhatsappGroupLink: () => saveGlobalSettings(),
+    settingHomeGreetingTitle: () => saveGlobalSettings(),
+    settingHomeVenue: () => saveGlobalSettings(),
+    settingHomeDisplayDate: () => saveGlobalSettings(),
+    settingHomeDisplayTime: () => saveGlobalSettings(),
+    settingEventCoordinatorName: () => saveGlobalSettings(),
+    settingEventCoordinatorPhone: () => saveGlobalSettings(),
     settingPaymentUpiId: () => saveGlobalSettings(),
     settingPaymentPayeeName: () => saveGlobalSettings(),
     qrCropX: () => clickBtnById("saveQrBtn"),
