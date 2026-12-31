@@ -18,6 +18,7 @@
       {% endif %}
     </div>
     <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+      {% if can_view_visitors %}
       <button
         type="button"
         id="adminVisitorsOpenBtn"
@@ -37,6 +38,7 @@
           style="{% if not visitor_unique_count %}display: none;{% endif %}"
         >{{ visitor_unique_count if visitor_unique_count <= 999 else '999+' }}</span>
       </button>
+      {% endif %}
       <button
         type="button"
         id="adminHistoryOpenBtn"
@@ -3258,6 +3260,7 @@ function doPost(e) {
   </div>
 </div>
 
+{% if can_view_visitors %}
 <!-- Page Visitors & Traffic Modal (Separate Icon Section) -->
 <div class="modal-backdrop" id="adminVisitorsModal">
   <div class="modal-dialog" style="max-width: 820px;">
@@ -3331,6 +3334,7 @@ function doPost(e) {
     </div>
   </div>
 </div>
+{% endif %}
 
 <!-- Generic Removal / Deletion Step 1 Modal (Double Verification 1/2) -->
 <div class="modal-backdrop" id="doubleDeleteStep1Modal" style="z-index: 1050;">
@@ -3385,5 +3389,7 @@ function doPost(e) {
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
 <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin_notifications.js') }}"></script>
+{% if can_view_visitors %}
 <script src="{{ url_for('static', filename='js/admin_visitors.js') }}"></script>
+{% endif %}
 {% endblock %}

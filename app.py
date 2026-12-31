@@ -692,6 +692,14 @@ def _is_admin_authenticated():
     )
 
 
+def _can_view_visitors():
+    """Only the Sundar admin is permitted to view and manage site visitor logs."""
+    return (
+        _is_admin_authenticated()
+        and (session.get("admin_name") or "").strip().lower() == "sundar"
+    )
+
+
 def admin_required(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
@@ -2369,6 +2377,7 @@ def admin_logout():
 @admin_required
 def admin_dashboard():
     _get_admin_actor()
+    can_view_visitors = _can_view_visitors()
     latest_audit_log_id = 0
     conn = get_connection(autocommit=True)
     try:
@@ -2451,10 +2460,13 @@ def admin_dashboard():
             cur.execute("SELECT COALESCE(MAX(id), 0) AS max_id FROM admin_audit_logs")
             max_audit_row = cur.fetchone()
             latest_audit_log_id = int(max_audit_row["max_id"]) if max_audit_row else 0
-            cur.execute("SELECT COUNT(*) AS total_cnt, COUNT(DISTINCT visitor_token) AS uniq_cnt FROM page_visits")
-            visit_stat_row = cur.fetchone() or {}
-            visitor_total_count = int(visit_stat_row.get("total_cnt") or 0)
-            visitor_unique_count = int(visit_stat_row.get("uniq_cnt") or 0)
+            visitor_total_count = 0
+            visitor_unique_count = 0
+            if can_view_visitors:
+                cur.execute("SELECT COUNT(*) AS total_cnt, COUNT(DISTINCT visitor_token) AS uniq_cnt FROM page_visits")
+                visit_stat_row = cur.fetchone() or {}
+                visitor_total_count = int(visit_stat_row.get("total_cnt") or 0)
+                visitor_unique_count = int(visit_stat_row.get("uniq_cnt") or 0)
     finally:
         conn.close()
 
@@ -2641,6 +2653,7 @@ def admin_dashboard():
         backup_state=load_backup_state(Config.BACKUP_FOLDER),
         auto_backup_enabled=_is_auto_backup_enabled(settings),
         latest_audit_log_id=latest_audit_log_id,
+        can_view_visitors=can_view_visitors,
         visitor_total_count=visitor_total_count,
         visitor_unique_count=visitor_unique_count,
         admin_names=list(Config.ADMIN_NAMES),
@@ -2851,6 +2864,8 @@ def _format_page_visit_row(row):
 @admin_required
 def admin_get_visitors():
     """Returns page visitor logs and summary counts for the Admin Visitors modal."""
+    if not _can_view_visitors():
+        return jsonify({"success": False, "error": "Only Sundar admin can view page visitor logs."}), 403
     page_filter = (request.args.get("page") or "all").strip()
     query_text = (request.args.get("q") or "").strip()
     raw_limit = (request.args.get("limit") or "150").strip()
@@ -2951,6 +2966,8 @@ def admin_get_visitors():
 @admin_required
 def admin_clear_visitors():
     """Clears all recorded page visitor logs with double verification."""
+    if not _can_view_visitors():
+        return jsonify({"success": False, "error": "Only Sundar admin can manage page visitor logs."}), 403
     err_resp = _verify_double_delete_request("DELETE", "visitor logs")
     if err_resp:
         return err_resp
