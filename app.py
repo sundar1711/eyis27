@@ -2378,15 +2378,64 @@ def api_team_submit_feedback():
 # ---------------- Admin Authentication & Panel ---------------- #
 
 
-@app.route("/admin/setup-sundar-device", methods=["GET"])
+@app.route("/admin/setup-sundar-device", methods=["GET", "POST"])
 def admin_setup_owner_device():
     """Authorizes (or clears) the current browser/device with a persistent signed cookie as the owner admin."""
-    provided_token = (request.args.get("token") or request.args.get("key") or "").strip()
+    provided_token = (
+        request.values.get("token") or request.values.get("key") or ""
+    ).strip().strip("\"'")
+    action = (request.values.get("action") or "set").strip().lower()
     expected_token = _get_owner_device_token()
-    if not provided_token or not hmac.compare_digest(provided_token, expected_token):
-        return "Invalid or missing device authorization token.", 403
 
-    action = (request.args.get("action") or "set").strip().lower()
+    if request.method == "GET" and not provided_token:
+        return (
+            """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Owner Device Setup — Admin</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #070b14; color: #f4f7ff; margin: 0; padding: 32px 16px; }
+    .box { max-width: 440px; margin: 40px auto; background: #0f172a; border: 1px solid rgba(59,130,246,0.35); border-radius: 14px; padding: 24px; }
+    h2 { margin: 0 0 8px; font-size: 1.25rem; }
+    p { margin: 0 0 16px; color: #a8b7d4; font-size: 0.9rem; line-height: 1.5; }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+    input[type=password], input[type=text] { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(59,130,246,0.4); background: #060912; color: #fff; font-size: 0.95rem; }
+    .row { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+    button { padding: 10px 16px; border-radius: 8px; border: none; font-weight: 700; cursor: pointer; font-size: 0.9rem; }
+    .primary { background: #2563eb; color: #fff; flex: 1; }
+    .secondary { background: #1e293b; color: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>Authorize Owner Device ("""
+            + str(html_escape(Config.OWNER_ADMIN_NAME))
+            + """)</h2>
+    <p>Enter your <code>OWNER_DEVICE_TOKEN</code> to mark this browser as <strong>"""
+            + str(html_escape(Config.OWNER_ADMIN_NAME))
+            + """</strong> admin.</p>
+    <form method="POST">
+      <label for="token">Device Authorization Token</label>
+      <input type="password" id="token" name="token" placeholder="Paste OWNER_DEVICE_TOKEN" required autofocus />
+      <div class="row">
+        <button type="submit" name="action" value="set" class="primary">Set This Device</button>
+        <button type="submit" name="action" value="clear" class="secondary">Clear Device</button>
+      </div>
+    </form>
+  </div>
+</body>
+</html>"""
+        )
+
+    if not provided_token or not hmac.compare_digest(provided_token, expected_token):
+        return (
+            "Invalid or missing device authorization token. "
+            "If you just added OWNER_DEVICE_TOKEN on Railway, make sure the service finished redeploying and the token matches without extra spaces.",
+            403,
+        )
+
     if action == "clear":
         if _is_admin_authenticated():
             sid = (session.get("admin_session_id") or "").strip() or uuid.uuid4().hex
