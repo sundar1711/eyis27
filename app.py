@@ -55,6 +55,7 @@ from pdf_generator import (
     generate_detailed_feedback_pdf,
     generate_payment_receipt_pdf,
     generate_staff_event_report_pdf,
+    generate_team_leader_summary_pdf,
     generate_team_participations_pdf,
     generate_team_verification_pdf,
     generate_winners_list_pdf,
@@ -6615,6 +6616,66 @@ def admin_export_participations_pdf():
         mimetype="application/pdf",
         as_attachment=True,
         download_name=f"{ev_slug}_Team_Wise_Participations_List.pdf",
+    )
+
+
+@app.route("/admin/reports/team-leader-summary-pdf")
+@admin_required
+def admin_export_team_leader_summary_pdf():
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM teams WHERE verification_status = 'APPROVED' ORDER BY lot_number ASC")
+            teams = cur.fetchall()
+            cur.execute(
+                """
+                SELECT er.team_id, er.winner_rank
+                FROM event_registrations er
+                JOIN teams t ON t.id = er.team_id
+                WHERE t.verification_status = 'APPROVED'
+                """
+            )
+            regs = cur.fetchall()
+    finally:
+        conn.close()
+
+    regs_by_team = {}
+    for r in regs:
+        regs_by_team.setdefault(r["team_id"], []).append(r)
+
+    teams_summary = []
+    for team in teams:
+        team_regs = regs_by_team.get(team["id"], [])
+        non_merit_count = len(filter_certificate_registrations(team_regs, participation_only=True))
+        raw_dt = team.get("created_at")
+        utc_dt = _to_utc_dt(raw_dt)
+        if utc_dt is not None:
+            pay_date_str = utc_dt.astimezone(IST_TZ).strftime("%d-%m-%Y")
+        else:
+            pay_date_str = str(raw_dt or "—")
+
+        teams_summary.append(
+            {
+                "lot_number": team.get("lot_number"),
+                "leader_email": team.get("leader_email"),
+                "college_name": team.get("college_name"),
+                "department_name": team.get("department_name"),
+                "total_participants": int(team.get("unique_participant_count") or 0),
+                "non_merit_participations": non_merit_count,
+                "total_amount": int(team.get("total_amount") or 0),
+                "payment_date_display": pay_date_str,
+            }
+        )
+
+    ev_slug = _safe_zip_part(ev_title)
+    pdf_buf = generate_team_leader_summary_pdf(teams_summary, event_title=ev_title)
+    return send_file(
+        pdf_buf,
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name=f"{ev_slug}_Team_Leader_Payment_Summary.pdf",
     )
 
 

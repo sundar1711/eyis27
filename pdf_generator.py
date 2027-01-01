@@ -952,6 +952,152 @@ def generate_detailed_feedback_pdf(
     return buffer
 
 
+def generate_team_leader_summary_pdf(teams_summary, event_title="EYIS-2k'27"):
+    """
+    Generates a Landscape A4 Black & White PDF containing Team Leader Email, Lot No.,
+    College, Department, Total Participants, Non-Merit Participations count,
+    Payment Amount, and Date of Payment for all approved teams.
+    """
+    ev_title = (event_title or "EYIS-2k'27").strip()
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=landscape(A4),
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=32,
+        bottomMargin=32,
+        title=f"{ev_title} Team Leader & Payment Details",
+    )
+    st = _bw_styles()
+    story = []
+
+    story.append(Paragraph("VIRUDHUNAGAR HINDU NADARS' SENTHIKUMARA NADAR COLLEGE", st["college"]))
+    story.append(Paragraph("Department Of Information Technology", st["dept"]))
+    story.append(
+        Paragraph(
+            f"{_esc(ev_title)} — STATE LEVEL INTER-COLLEGIATE MEET | TEAM LEADER, PARTICIPATION &amp; PAYMENT DETAILS",
+            st["sub"],
+        )
+    )
+    story.append(Spacer(1, 10))
+
+    rows = teams_summary or []
+    total_teams = len(rows)
+    total_pax = sum(int(t.get("total_participants") or 0) for t in rows)
+    total_non_merit = sum(int(t.get("non_merit_participations") or 0) for t in rows)
+    total_paid = sum(int(t.get("total_amount") or 0) for t in rows)
+
+    summary_table = Table(
+        [
+            [
+                Paragraph(f"<b>Total Approved Teams:</b> {total_teams}", st["meta"]),
+                Paragraph(f"<b>Total Participants:</b> {total_pax}", st["meta"]),
+                Paragraph(f"<b>Non-Merit Participations:</b> {total_non_merit}", st["meta"]),
+                Paragraph(f"<b>Total Amount:</b> Rs. {total_paid}/-", st["meta"]),
+            ]
+        ],
+        colWidths=[192.45, 192.45, 192.45, 192.45],
+    )
+    summary_table.setStyle(
+        TableStyle(
+            [
+                ("BOX", (0, 0), (-1, -1), 1.2, colors.black),
+                ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ]
+        )
+    )
+    story.append(summary_table)
+    story.append(Spacer(1, 10))
+
+    table_data = [
+        [
+            Paragraph("<b>Lot No.</b>", st["cell_bold_center"]),
+            Paragraph("<b>Team Leader Email</b>", st["cell_bold_center"]),
+            Paragraph("<b>College Name</b>", st["cell_bold_center"]),
+            Paragraph("<b>Department</b>", st["cell_bold_center"]),
+            Paragraph("<b>Total<br/>Participants</b>", st["cell_bold_center"]),
+            Paragraph("<b>Participations<br/>(Non-Merit)</b>", st["cell_bold_center"]),
+            Paragraph("<b>Payment<br/>Amount</b>", st["cell_bold_center"]),
+            Paragraph("<b>Date of<br/>Payment</b>", st["cell_bold_center"]),
+        ]
+    ]
+
+    if not rows:
+        table_data.append(
+            [
+                Paragraph("—", st["cell_center"]),
+                Paragraph("No approved teams registered yet.", st["cell"]),
+                Paragraph("", st["cell"]),
+                Paragraph("", st["cell"]),
+                Paragraph("", st["cell_center"]),
+                Paragraph("", st["cell_center"]),
+                Paragraph("", st["cell_center"]),
+                Paragraph("", st["cell_center"]),
+            ]
+        )
+    else:
+        for t in rows:
+            lot_display = str(t.get("lot_number")) if t.get("lot_number") is not None else "—"
+            pax_count = int(t.get("total_participants") or 0)
+            non_merit_count = int(t.get("non_merit_participations") or 0)
+            amt_val = int(t.get("total_amount") or 0)
+            pay_date = (t.get("payment_date_display") or "").strip() or "—"
+            table_data.append(
+                [
+                    Paragraph(lot_display, st["cell_bold_center"]),
+                    Paragraph(_esc(t.get("leader_email")), st["cell"]),
+                    Paragraph(_esc(t.get("college_name")), st["cell"]),
+                    Paragraph(_esc(t.get("department_name")), st["cell"]),
+                    Paragraph(str(pax_count), st["cell_center"]),
+                    Paragraph(str(non_merit_count), st["cell_center"]),
+                    Paragraph(f"Rs. {amt_val}/-", st["cell_center"]),
+                    Paragraph(_esc(pay_date), st["cell_center"]),
+                ]
+            )
+        table_data.append(
+            [
+                Paragraph("<b>Total</b>", st["cell_bold_center"]),
+                Paragraph(f"<b>{total_teams} Team(s)</b>", st["cell"]),
+                Paragraph("", st["cell"]),
+                Paragraph("", st["cell"]),
+                Paragraph(f"<b>{total_pax}</b>", st["cell_bold_center"]),
+                Paragraph(f"<b>{total_non_merit}</b>", st["cell_bold_center"]),
+                Paragraph(f"<b>Rs. {total_paid}/-</b>", st["cell_bold_center"]),
+                Paragraph("—", st["cell_center"]),
+            ]
+        )
+
+    # Landscape A4 available width: 841.89 - 72 = 769.89 pt
+    col_widths = [48, 156, 170, 114, 68, 80, 66, 67.8]
+    t_table = Table(table_data, colWidths=col_widths, repeatRows=1)
+    t_styles = [
+        ("BOX", (0, 0), (-1, -1), 1.25, colors.black),
+        ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+        ("LINEBELOW", (0, 0), (-1, 0), 1.25, colors.black),
+        ("BACKGROUND", (0, 0), (-1, -1), colors.white),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+    ]
+    if rows:
+        t_styles.append(("LINEABOVE", (0, -1), (-1, -1), 1.25, colors.black))
+    t_table.setStyle(TableStyle(t_styles))
+    story.append(t_table)
+
+    doc.build(story)
+    buffer.seek(0)
+    return buffer
+
+
 def filter_certificate_registrations(registrations, winners_only=False, participation_only=False):
     """
     Returns registration rows for certificate generation:

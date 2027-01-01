@@ -484,6 +484,9 @@
           <a href="{{ url_for('admin_export_team_verification_pdf', team_id='all') }}" class="btn btn-primary btn-sm">
             Export All Verification PDF
           </a>
+          <a href="{{ url_for('admin_export_team_leader_summary_pdf') }}" class="btn btn-secondary btn-sm">
+            Team Leader &amp; Payment PDF
+          </a>
           {% endif %}
           {% if teams or pending_teams or rejected_teams %}
           <button type="button" class="btn btn-danger btn-sm" onclick="openDeleteAllTeamsModal()">
@@ -1467,6 +1470,9 @@
           </a>
           <a href="{{ url_for('admin_export_participations_pdf') }}" class="btn btn-secondary">
             Participations List (Team-Wise PDF)
+          </a>
+          <a href="{{ url_for('admin_export_team_leader_summary_pdf') }}" class="btn btn-secondary">
+            Team Leader &amp; Payment Details (PDF)
           </a>
           <a href="{{ url_for('admin_export_event_pdf', event_id='all') }}" class="btn btn-primary">
             Download All Events B&amp;W PDF
