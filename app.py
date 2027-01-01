@@ -70,6 +70,26 @@ from backup_manager import (
 
 app = Flask(__name__)
 app.config.from_object(Config)
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 604800  # Cache static assets for 7 days
+
+_STATIC_MTIME_CACHE = {}
+_QR_BYTES_CACHE = {"mtime": None, "data": None}
+_DEMO_SS_CACHE = {"key": None, "data": None}
+
+
+@app.template_global("static_v")
+def static_v(filename):
+    """Returns a cache-busted static URL using file mtime so browsers cache images/assets cleanly."""
+    clean_name = str(filename or "").lstrip("/")
+    cached = _STATIC_MTIME_CACHE.get(clean_name)
+    if cached is None:
+        full_path = os.path.join(app.root_path, "static", clean_name.replace("/", os.sep))
+        try:
+            cached = int(os.path.getmtime(full_path))
+        except OSError:
+            cached = 0
+        _STATIC_MTIME_CACHE[clean_name] = cached
+    return url_for("static", filename=clean_name, v=cached) if cached else url_for("static", filename=clean_name)
 
 os.makedirs(Config.RECEIPT_UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(Config.PPT_UPLOAD_FOLDER, exist_ok=True)
@@ -604,12 +624,16 @@ def _format_ist_now():
 
 
 def _get_admin_actor():
-    admin_name = (session.get("admin_name") or "Admin").strip() or "Admin"
     admin_session_id = (session.get("admin_session_id") or "").strip()
-    if not admin_session_id and _is_admin_authenticated():
-        admin_session_id = uuid.uuid4().hex
-        session["admin_session_id"] = admin_session_id
-    return admin_name, admin_session_id
+    admin_id = (session.get("admin_id") or "").strip()
+    if _is_admin_authenticated():
+        if not admin_session_id:
+            admin_session_id = uuid.uuid4().hex
+            session["admin_session_id"] = admin_session_id
+        if not admin_id:
+            admin_id = f"ADM-{admin_session_id[:6].upper()}"
+            session["admin_id"] = admin_id
+    return admin_id or "Admin", admin_session_id
 
 
 def _log_admin_audit_tx(
@@ -661,6 +685,18 @@ def _record_admin_audit(category, action, title, details="", target_label=""):
             conn.close()
 
 
+def _normalize_admin_actor_id(admin_name, admin_session_id=""):
+    raw_name = (admin_name or "").strip()
+    raw_sid = (admin_session_id or "").strip()
+    if raw_name.upper().startswith("ADM-"):
+        return raw_name.upper()
+    if raw_sid:
+        return f"ADM-{raw_sid[:6].upper()}"
+    if raw_name.lower() in ("sundar", "vishnu", ""):
+        return "Admin"
+    return raw_name
+
+
 def _format_audit_log_row(row):
     raw_dt = row.get("created_at")
     if isinstance(raw_dt, datetime):
@@ -671,9 +707,11 @@ def _format_audit_log_row(row):
     else:
         created_at_ist = str(raw_dt or "")
         created_at_iso = ""
+    display_id = _normalize_admin_actor_id(row.get("admin_name"), row.get("admin_session_id"))
     return {
         "id": int(row["id"]),
-        "admin_name": row.get("admin_name") or "Admin",
+        "admin_id": display_id,
+        "admin_name": display_id,
         "category": row.get("category") or "general",
         "action": row.get("action") or "",
         "title": row.get("title") or "",
@@ -688,16 +726,14 @@ def _is_admin_authenticated():
     return bool(
         session.get("is_admin")
         and session.get("admin_secret_ok")
-        and session.get("admin_name") in Config.ADMIN_NAMES
+        and session.get("admin_id")
+        and session.get("admin_session_id")
     )
 
 
 def _can_view_visitors():
-    """Only the Sundar admin is permitted to view and manage site visitor logs."""
-    return (
-        _is_admin_authenticated()
-        and (session.get("admin_name") or "").strip().lower() == "sundar"
-    )
+    """Any authenticated admin can view and manage site visitor logs."""
+    return _is_admin_authenticated()
 
 
 def admin_required(fn):
@@ -1132,10 +1168,21 @@ def _signature_paths_and_info():
 def serve_payment_qr():
     if not os.path.exists(Config.PAYMENT_QR_PATH):
         return "Payment QR code not configured.", 404
-    with open(Config.PAYMENT_QR_PATH, "rb") as qf:
-        data = qf.read()
+    try:
+        mtime = int(os.path.getmtime(Config.PAYMENT_QR_PATH))
+    except OSError:
+        mtime = None
+    data = _QR_BYTES_CACHE["data"] if (mtime is not None and _QR_BYTES_CACHE["mtime"] == mtime) else None
+    if data is None:
+        with open(Config.PAYMENT_QR_PATH, "rb") as qf:
+            data = qf.read()
+        _QR_BYTES_CACHE["mtime"] = mtime
+        _QR_BYTES_CACHE["data"] = data
     resp = send_file(io.BytesIO(data), mimetype="image/png", as_attachment=False)
-    resp.headers["Cache-Control"] = "no-store, max-age=0"
+    if request.args.get("v"):
+        resp.headers["Cache-Control"] = "public, max-age=86400"
+    else:
+        resp.headers["Cache-Control"] = "no-store, max-age=0"
     return resp
 
 
@@ -1185,15 +1232,28 @@ def serve_demo_payment_screenshot():
     upi_id, payee_name, _ = _resolve_payment_upi(settings)
     if not upi_id:
         upi_id = "vhnsnit.eyis27@okaxis"
-    qr_path = Config.PAYMENT_QR_PATH if os.path.exists(Config.PAYMENT_QR_PATH) else None
-    buf = generate_demo_payment_screenshot(
-        upi_id=upi_id,
-        amount=Config.FEE_PER_PARTICIPANT,
-        qr_path=qr_path,
-        payee_name=payee_name,
-    )
-    resp = send_file(buf, mimetype="image/png", as_attachment=False)
-    resp.headers["Cache-Control"] = "no-store, max-age=0"
+    has_qr = os.path.exists(Config.PAYMENT_QR_PATH)
+    qr_path = Config.PAYMENT_QR_PATH if has_qr else None
+    qr_mtime = int(os.path.getmtime(qr_path)) if has_qr else 0
+    cache_key = (upi_id, payee_name, Config.FEE_PER_PARTICIPANT, qr_mtime)
+
+    data = _DEMO_SS_CACHE["data"] if _DEMO_SS_CACHE["key"] == cache_key else None
+    if data is None:
+        buf = generate_demo_payment_screenshot(
+            upi_id=upi_id,
+            amount=Config.FEE_PER_PARTICIPANT,
+            qr_path=qr_path,
+            payee_name=payee_name,
+        )
+        data = buf.getvalue()
+        _DEMO_SS_CACHE["key"] = cache_key
+        _DEMO_SS_CACHE["data"] = data
+
+    resp = send_file(io.BytesIO(data), mimetype="image/png", as_attachment=False)
+    if request.args.get("v") is not None:
+        resp.headers["Cache-Control"] = "public, max-age=3600"
+    else:
+        resp.headers["Cache-Control"] = "no-store, max-age=0"
     return resp
 
 
@@ -2304,39 +2364,27 @@ def admin_login():
             return redirect(url_for("admin_login", next=next_url))
         return redirect(url_for("admin_login"))
 
-    admin_names = list(Config.ADMIN_NAMES)
-
     if request.method == "POST":
         step = (request.form.get("step") or "credentials").strip()
         if step == "secret":
             if not session.get("admin_pending_secret"):
                 flash("Please sign in with username and password first.", "error")
                 return redirect(url_for("admin_login", next=next_url) if next_url else url_for("admin_login"))
-            selected_admin_name = (request.form.get("admin_name") or "").strip()
             secret_code = (request.form.get("secret_code") or "").strip()
-            if selected_admin_name not in admin_names:
-                flash("Please select which admin is logging in.", "error")
-                return render_template(
-                    "admin_login.html",
-                    verify_secret=True,
-                    next_url=next_url,
-                    admin_names=admin_names,
-                    selected_admin_name=selected_admin_name,
-                )
             if hmac.compare_digest(secret_code, Config.ADMIN_SECRET_CODE):
                 session.pop("admin_pending_secret", None)
+                session.pop("admin_name", None)
+                sid = uuid.uuid4().hex
                 session["is_admin"] = True
                 session["admin_secret_ok"] = True
-                session["admin_name"] = selected_admin_name
-                session["admin_session_id"] = uuid.uuid4().hex
+                session["admin_session_id"] = sid
+                session["admin_id"] = f"ADM-{sid[:6].upper()}"
                 return redirect(next_url or url_for("admin_dashboard"))
             flash("Invalid admin secret code.", "error")
             return render_template(
                 "admin_login.html",
                 verify_secret=True,
                 next_url=next_url,
-                admin_names=admin_names,
-                selected_admin_name=selected_admin_name,
             )
 
         username = (request.form.get("username") or "").strip()
@@ -2349,8 +2397,6 @@ def admin_login():
                 "admin_login.html",
                 verify_secret=True,
                 next_url=next_url,
-                admin_names=admin_names,
-                selected_admin_name="",
             )
         flash("Invalid admin username or password.", "error")
 
@@ -2358,8 +2404,6 @@ def admin_login():
         "admin_login.html",
         verify_secret=bool(session.get("admin_pending_secret")),
         next_url=next_url,
-        admin_names=admin_names,
-        selected_admin_name="",
     )
 
 
@@ -2369,6 +2413,7 @@ def admin_logout():
     session.pop("admin_secret_ok", None)
     session.pop("admin_pending_secret", None)
     session.pop("admin_name", None)
+    session.pop("admin_id", None)
     session.pop("admin_session_id", None)
     return redirect(url_for("admin_login"))
 
@@ -2460,6 +2505,15 @@ def admin_dashboard():
             cur.execute("SELECT COALESCE(MAX(id), 0) AS max_id FROM admin_audit_logs")
             max_audit_row = cur.fetchone()
             latest_audit_log_id = int(max_audit_row["max_id"]) if max_audit_row else 0
+            cur.execute("SELECT DISTINCT admin_name, admin_session_id FROM admin_audit_logs")
+            seen_ids_set = {
+                _normalize_admin_actor_id(r.get("admin_name"), r.get("admin_session_id"))
+                for r in cur.fetchall()
+            }
+            current_admin_id = _get_admin_actor()[0]
+            if current_admin_id:
+                seen_ids_set.add(current_admin_id)
+            seen_admin_ids = sorted(x for x in seen_ids_set if x)
             visitor_total_count = 0
             visitor_unique_count = 0
             if can_view_visitors:
@@ -2600,7 +2654,7 @@ def admin_dashboard():
     )
     return render_template(
         "admin_dashboard.html",
-        admin_name=session.get("admin_name", "Admin"),
+        admin_id=session.get("admin_id", "Admin"),
         colleges=colleges,
         departments=departments,
         events=events,
@@ -2656,15 +2710,15 @@ def admin_dashboard():
         can_view_visitors=can_view_visitors,
         visitor_total_count=visitor_total_count,
         visitor_unique_count=visitor_unique_count,
-        admin_names=list(Config.ADMIN_NAMES),
+        admin_ids=seen_admin_ids,
     )
 
 
 @app.route("/admin/api/notifications", methods=["GET"])
 @admin_required
 def admin_poll_notifications():
-    """Returns new changes made by other admins since `since_id` without affecting the rest of the page."""
-    current_admin_name, current_session_id = _get_admin_actor()
+    """Returns new changes made by other admin login IDs since `since_id` without affecting the rest of the page."""
+    current_admin_id, current_session_id = _get_admin_actor()
     raw_since = (request.args.get("since_id") or "").strip()
     since_id = None
     if raw_since.isdigit():
@@ -2711,10 +2765,11 @@ def admin_poll_notifications():
 
         notifications = []
         for row in rows:
-            actor_name = (row.get("admin_name") or "").strip()
             actor_sid = (row.get("admin_session_id") or "").strip()
-            is_other_admin = (actor_name != current_admin_name) or (
-                bool(actor_sid) and bool(current_session_id) and actor_sid != current_session_id
+            actor_id = _normalize_admin_actor_id(row.get("admin_name"), actor_sid)
+            is_other_admin = (
+                (bool(actor_sid) and bool(current_session_id) and actor_sid != current_session_id)
+                or (actor_id != current_admin_id)
             )
             if is_other_admin:
                 notifications.append(_format_audit_log_row(row))
@@ -2740,7 +2795,7 @@ def admin_get_audit_logs():
     category = (request.args.get("category") or "all").strip().lower()
     if category not in ("all", "team", "important"):
         category = "all"
-    admin_filter = (request.args.get("admin_name") or "all").strip()
+    admin_filter = (request.args.get("admin_id") or request.args.get("admin_name") or "all").strip()
     raw_limit = (request.args.get("limit") or "120").strip()
     limit = min(200, max(10, int(raw_limit))) if raw_limit.isdigit() else 120
 
@@ -2750,8 +2805,13 @@ def admin_get_audit_logs():
         clauses.append("category = %s")
         params.append(category)
     if admin_filter and admin_filter.lower() != "all":
-        clauses.append("admin_name = %s")
-        params.append(admin_filter)
+        if admin_filter.upper().startswith("ADM-") and len(admin_filter) >= 10:
+            sid_prefix = admin_filter[4:10].lower()
+            clauses.append("(admin_name = %s OR LOWER(LEFT(admin_session_id, 6)) = %s)")
+            params.extend([admin_filter, sid_prefix])
+        else:
+            clauses.append("admin_name = %s")
+            params.append(admin_filter)
 
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     conn = get_connection(autocommit=True)
@@ -2759,7 +2819,7 @@ def admin_get_audit_logs():
         with conn.cursor() as cur:
             cur.execute(
                 f"""
-                SELECT id, admin_name, category, action, title, details, target_label, created_at
+                SELECT id, admin_name, admin_session_id, category, action, title, details, target_label, created_at
                 FROM admin_audit_logs
                 {where_sql}
                 ORDER BY id DESC
@@ -2771,13 +2831,21 @@ def admin_get_audit_logs():
             cur.execute("SELECT COALESCE(MAX(id), 0) AS max_id FROM admin_audit_logs")
             max_row = cur.fetchone()
             latest_id = int(max_row["max_id"]) if max_row else 0
-            cur.execute("SELECT DISTINCT admin_name FROM admin_audit_logs ORDER BY admin_name ASC")
-            seen_admins = [r["admin_name"] for r in cur.fetchall() if r.get("admin_name")]
+            cur.execute("SELECT DISTINCT admin_name, admin_session_id FROM admin_audit_logs")
+            seen_ids_set = {
+                _normalize_admin_actor_id(r.get("admin_name"), r.get("admin_session_id"))
+                for r in cur.fetchall()
+            }
+            current_admin_id = _get_admin_actor()[0]
+            if current_admin_id:
+                seen_ids_set.add(current_admin_id)
+            seen_admins = sorted(x for x in seen_ids_set if x)
 
         return jsonify(
             {
                 "success": True,
                 "latest_id": latest_id,
+                "admin_ids": seen_admins,
                 "admin_names": seen_admins,
                 "logs": [_format_audit_log_row(r) for r in rows],
             }
@@ -2865,7 +2933,7 @@ def _format_page_visit_row(row):
 def admin_get_visitors():
     """Returns page visitor logs and summary counts for the Admin Visitors modal."""
     if not _can_view_visitors():
-        return jsonify({"success": False, "error": "Only Sundar admin can view page visitor logs."}), 403
+        return jsonify({"success": False, "error": "Admin authentication required to view page visitor logs."}), 403
     page_filter = (request.args.get("page") or "all").strip()
     query_text = (request.args.get("q") or "").strip()
     raw_limit = (request.args.get("limit") or "150").strip()
@@ -2967,7 +3035,7 @@ def admin_get_visitors():
 def admin_clear_visitors():
     """Clears all recorded page visitor logs with double verification."""
     if not _can_view_visitors():
-        return jsonify({"success": False, "error": "Only Sundar admin can manage page visitor logs."}), 403
+        return jsonify({"success": False, "error": "Admin authentication required to manage page visitor logs."}), 403
     err_resp = _verify_double_delete_request("DELETE", "visitor logs")
     if err_resp:
         return err_resp
@@ -3125,7 +3193,7 @@ def admin_verify_team(team_id):
         ist_now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
         approved_at_str = ist_now.strftime("%d %b %Y, %I:%M %p IST")
         admin_panel_url = f"{_get_public_base_url()}/admin?tab=teams"
-        approved_by = (session.get("admin_name") or "Admin").strip()
+        approved_by = _get_admin_actor()[0]
         _send_admin_approval_email_async(
             settings_snapshot=settings_snapshot,
             approved_teams_data=[
@@ -3260,7 +3328,7 @@ def admin_verify_teams_bulk():
                 for item in approved_list
                 if not item["already_approved"]
             ]
-            approved_by = (session.get("admin_name") or "Admin").strip()
+            approved_by = _get_admin_actor()[0]
             _send_admin_approval_email_async(
                 settings_snapshot=settings_snapshot,
                 approved_teams_data=approved_teams_data,
@@ -3325,7 +3393,7 @@ def admin_reject_team(team_id):
             )
         conn.commit()
 
-        action_by = (session.get("admin_name") or "Admin").strip()
+        action_by = _get_admin_actor()[0]
         _send_admin_team_action_email_async(
             settings_snapshot=settings_snapshot,
             subject_title=f"Team Rejected: {row['college_name']} ({row['department_name']})",
@@ -3395,7 +3463,7 @@ def admin_delete_team(team_id):
                 except OSError:
                     pass
 
-        action_by = (session.get("admin_name") or "Admin").strip()
+        action_by = _get_admin_actor()[0]
         _send_admin_team_action_email_async(
             settings_snapshot=settings_snapshot,
             subject_title=f"Team Deleted ({lot_label}): {row['college_name']} ({row['department_name']})",
@@ -3471,7 +3539,7 @@ def admin_delete_all_teams():
                     except OSError:
                         pass
 
-        action_by = (session.get("admin_name") or "Admin").strip()
+        action_by = _get_admin_actor()[0]
         _send_admin_team_action_email_async(
             settings_snapshot=settings_snapshot,
             subject_title=f"All Teams Deleted ({deleted_count} Teams)",
@@ -4953,7 +5021,7 @@ def admin_update_participant_name(reg_id):
 
         if old_name != new_name:
             lot_label = f"Lot #{row['lot_number']}" if row.get("lot_number") is not None else row["verification_status"]
-            action_by = (session.get("admin_name") or "Admin").strip()
+            action_by = _get_admin_actor()[0]
             target_tab = "teams" if row["verification_status"] == "APPROVED" else "verification"
             _send_admin_team_action_email_async(
                 settings_snapshot=settings_snapshot,
@@ -5110,7 +5178,7 @@ def admin_update_team_college_dept(team_id):
 
         if changed:
             lot_label = f"Lot #{team['lot_number']}" if team.get("lot_number") is not None else team["verification_status"]
-            action_by = (session.get("admin_name") or "Admin").strip()
+            action_by = _get_admin_actor()[0]
             target_tab = "teams" if team["verification_status"] == "APPROVED" else "verification"
             _send_admin_team_action_email_async(
                 settings_snapshot=settings_snapshot,
@@ -5249,7 +5317,7 @@ def admin_upload_team_ppt(team_id):
         conn.commit()
 
         action_label = "Replaced" if had_old_ppt else "Uploaded"
-        action_by = (session.get("admin_name") or "Admin").strip()
+        action_by = _get_admin_actor()[0]
         target_tab = "teams" if team.get("verification_status") == "APPROVED" else "verification"
         _send_admin_team_action_email_async(
             settings_snapshot=settings_snapshot,

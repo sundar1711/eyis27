@@ -7,7 +7,7 @@
   <div class="team-topbar-inner">
     <div class="team-identity">
       <span class="lot-pill">Admin Panel</span>
-      <span class="event-badge badge-success" style="font-weight: 700;">Admin: {{ admin_name }}</span>
+      <span class="event-badge badge-success" style="font-weight: 700;">Admin ID: {{ admin_id }}</span>
       <span style="font-size: 0.92rem;" class="text-primary">{{ event_title }} — Department of Information Technology</span>
       {% if eyis_ended %}
         <span class="event-badge badge-warning">Competition Ended</span>
@@ -3196,7 +3196,7 @@ function doPost(e) {
 <div
   id="adminNotificationModule"
   data-latest-log-id="{{ latest_audit_log_id|default(0) }}"
-  data-admin-name="{{ admin_name }}"
+  data-admin-name="{{ admin_id }}"
 >
   <div
     id="adminNotifBannerContainer"
@@ -3230,9 +3230,9 @@ function doPost(e) {
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <select id="adminHistoryAdminFilter" class="form-control" style="width: auto; min-width: 140px; padding: 5px 10px; font-size: 0.8rem;">
-            <option value="all">All Admins</option>
-            {% for adm in admin_names %}
-              <option value="{{ adm }}">{{ adm }}</option>
+            <option value="all">All Admin IDs</option>
+            {% for adm_id in admin_ids %}
+              <option value="{{ adm_id }}">{{ adm_id }}</option>
             {% endfor %}
           </select>
           <button type="button" class="btn btn-secondary btn-sm" id="adminHistoryRefreshBtn" style="padding: 5px 10px; font-size: 0.78rem;">
@@ -3387,9 +3387,9 @@ function doPost(e) {
 
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
-<script src="{{ url_for('static', filename='js/admin.js') }}"></script>
-<script src="{{ url_for('static', filename='js/admin_notifications.js') }}"></script>
+<script src="{{ static_v('js/admin.js') }}"></script>
+<script src="{{ static_v('js/admin_notifications.js') }}"></script>
 {% if can_view_visitors %}
-<script src="{{ url_for('static', filename='js/admin_visitors.js') }}"></script>
+<script src="{{ static_v('js/admin_visitors.js') }}"></script>
 {% endif %}
 {% endblock %}

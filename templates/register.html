@@ -37,20 +37,92 @@
       <div class="form-grid">
         <div class="form-group">
           <label class="form-label" for="collegeSelect">College Name *</label>
-          <select id="collegeSelect" name="college_id" class="form-control" required>
-            <option value="">-- Select College --</option>
-            {% for col in colleges %}
-              <option value="{{ col.id }}">{{ col.name }}</option>
-            {% endfor %}
-            <option value="other">Other (Non-Listed College)</option>
-          </select>
+          <div class="select-edit-row" id="collegeSelectRow">
+            <select id="collegeSelect" name="college_id" class="form-control" required>
+              <option value="">-- Select College --</option>
+              {% for col in colleges %}
+                <option value="{{ col.id }}">{{ col.name }}</option>
+              {% endfor %}
+              <option value="other">Other (Non-Listed College)</option>
+            </select>
+            <button
+              type="button"
+              id="editCollegeBtn"
+              class="inline-edit-icon-btn"
+              title="Edit selected college name"
+              aria-label="Edit selected college name"
+              style="display: none;"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+              </svg>
+            </button>
+          </div>
+          <div class="select-edit-row" id="inlineCollegeEditRow" style="display: none;">
+            <input
+              type="text"
+              id="inlineCollegeEditInput"
+              class="form-control"
+              placeholder="Edit college name (with City)"
+              maxlength="255"
+            />
+            <button
+              type="button"
+              id="cancelEditCollegeBtn"
+              class="inline-edit-icon-btn inline-edit-cancel-btn"
+              title="Back to college list"
+              aria-label="Back to college list"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div class="form-group" id="deptSelectGroup">
           <label class="form-label" for="departmentSelect">Department *</label>
-          <select id="departmentSelect" name="department_id" class="form-control" required disabled>
-            <option value="">-- Select College First --</option>
-          </select>
+          <div class="select-edit-row" id="deptSelectRow">
+            <select id="departmentSelect" name="department_id" class="form-control" required disabled>
+              <option value="">-- Select College First --</option>
+            </select>
+            <button
+              type="button"
+              id="editDeptBtn"
+              class="inline-edit-icon-btn"
+              title="Edit selected department name"
+              aria-label="Edit selected department name"
+              style="display: none;"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+              </svg>
+            </button>
+          </div>
+          <div class="select-edit-row" id="inlineDeptEditRow" style="display: none;">
+            <input
+              type="text"
+              id="inlineDeptEditInput"
+              class="form-control"
+              placeholder="Edit department name"
+              maxlength="255"
+            />
+            <button
+              type="button"
+              id="cancelEditDeptBtn"
+              class="inline-edit-icon-btn inline-edit-cancel-btn"
+              title="Back to department list"
+              aria-label="Back to department list"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
           <span class="form-hint">Already approved College &amp; Department teams will not be displayed in the list.</span>
         </div>
       </div>
@@ -204,6 +276,9 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
             <img
               src="{{ url_for('serve_payment_qr', v=qr_version) }}"
               alt="Payment QR Code"
+              width="176"
+              height="176"
+              decoding="async"
               style="width: 176px; height: 176px; display: block; object-fit: contain;"
             />
           </div>
@@ -244,6 +319,9 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
             <img
               src="{{ url_for('serve_demo_payment_screenshot', v=qr_version) }}"
               alt="Demo Payment Screenshot Reference"
+              width="168"
+              height="317"
+              decoding="async"
               style="width: 168px; height: auto; display: block; border-radius: 8px;"
             />
           </button>
@@ -354,6 +432,8 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
       <img
         src="{{ url_for('serve_demo_payment_screenshot', v=qr_version) }}"
         alt="Demo Payment Screenshot Full Preview"
+        loading="lazy"
+        decoding="async"
         style="max-width: 100%; max-height: 68vh; display: block; border-radius: 8px;"
       />
     </div>
@@ -375,6 +455,6 @@ Venue: {{ ev.venue or 'TBA' }} | Timing: {{ ev.timing or 'TBA' }}{% endif %}</di
     mc: {{ payment_upi_mc | tojson }}
   };
 </script>
-<script src="{{ url_for('static', filename='js/register.js') }}"></script>
+<script src="{{ static_v('js/register.js') }}"></script>
 {% endif %}
 {% endblock %}

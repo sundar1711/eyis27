@@ -95,7 +95,7 @@
         : "cat-important";
 
     const catLabel = item.category === "team" ? "Team Change" : "Admin Update";
-    const actor = escapeHtml(item.admin_name || "Another Admin");
+    const actor = escapeHtml(item.admin_id || item.admin_name || "Admin ID");
     const title = escapeHtml(item.title || "Updated");
     const details = escapeHtml(item.details || "");
 
@@ -183,8 +183,8 @@
           '" style="font-size: 0.7rem; padding: 2px 8px;">' +
           catText +
           "</span>" +
-          '      <span class="event-badge" style="font-size: 0.72rem; padding: 2px 8px; font-weight: 700;">Changed by: ' +
-          escapeHtml(log.admin_name || "Admin") +
+          '      <span class="event-badge" style="font-size: 0.72rem; padding: 2px 8px; font-weight: 700;">Admin ID: ' +
+          escapeHtml(log.admin_id || log.admin_name || "Admin") +
           "</span>" +
           targetBadge +
           "    </div>" +
@@ -235,7 +235,7 @@
       const adminFilterVal = historyAdminFilter ? historyAdminFilter.value : "all";
       const params = new URLSearchParams({
         category: activeCategory,
-        admin_name: adminFilterVal,
+        admin_id: adminFilterVal,
         limit: "120",
       });
       const resp = await fetch("/admin/api/audit-logs?" + params.toString(), {
@@ -249,7 +249,7 @@
       if (typeof data.latest_id === "number" && data.latest_id > lastSeenId) {
         lastSeenId = data.latest_id;
       }
-      syncAdminFilterOptions(data.admin_names);
+      syncAdminFilterOptions(data.admin_ids || data.admin_names);
       renderHistoryLogs(data.logs || []);
       if (historyStatusText) {
         const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });

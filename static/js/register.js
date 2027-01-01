@@ -7,6 +7,16 @@
   const form = document.getElementById("registrationForm");
   const collegeSelect = document.getElementById("collegeSelect");
   const deptSelect = document.getElementById("departmentSelect");
+  const collegeSelectRow = document.getElementById("collegeSelectRow");
+  const editCollegeBtn = document.getElementById("editCollegeBtn");
+  const inlineCollegeEditRow = document.getElementById("inlineCollegeEditRow");
+  const inlineCollegeEditInput = document.getElementById("inlineCollegeEditInput");
+  const cancelEditCollegeBtn = document.getElementById("cancelEditCollegeBtn");
+  const deptSelectRow = document.getElementById("deptSelectRow");
+  const editDeptBtn = document.getElementById("editDeptBtn");
+  const inlineDeptEditRow = document.getElementById("inlineDeptEditRow");
+  const inlineDeptEditInput = document.getElementById("inlineDeptEditInput");
+  const cancelEditDeptBtn = document.getElementById("cancelEditDeptBtn");
   const deptSelectGroup = document.getElementById("deptSelectGroup");
   const otherCollegeFields = document.getElementById("otherCollegeFields");
   const otherCollegeNameGroup = document.getElementById("otherCollegeNameGroup");
@@ -30,6 +40,35 @@
   const confirmSummaryBody = document.getElementById("confirmSummaryBody");
 
   let emailAlreadyRegistered = false;
+  let isEditingCollege = false;
+  let isEditingDept = false;
+
+  function syncCollegeEditButton() {
+    if (!editCollegeBtn) return;
+    const val = collegeSelect.value;
+    editCollegeBtn.style.display = !isEditingCollege && val && val !== "other" ? "inline-flex" : "none";
+  }
+
+  function syncDeptEditButton() {
+    if (!editDeptBtn) return;
+    const cVal = collegeSelect.value;
+    const dVal = deptSelect.value;
+    editDeptBtn.style.display = !isEditingDept && cVal !== "other" && dVal && dVal !== "other" ? "inline-flex" : "none";
+  }
+
+  function resetInlineCollegeEdit() {
+    isEditingCollege = false;
+    if (inlineCollegeEditRow) inlineCollegeEditRow.style.display = "none";
+    if (collegeSelectRow) collegeSelectRow.style.display = "flex";
+    syncCollegeEditButton();
+  }
+
+  function resetInlineDeptEdit() {
+    isEditingDept = false;
+    if (inlineDeptEditRow) inlineDeptEditRow.style.display = "none";
+    if (deptSelectRow) deptSelectRow.style.display = "flex";
+    syncDeptEditButton();
+  }
 
   function showError(msg) {
     errorBanner.textContent = msg;
@@ -69,6 +108,8 @@
   // Load departments dynamically on college change (or show manual inputs for "other")
   collegeSelect.addEventListener("change", async function () {
     const collegeId = this.value;
+    resetInlineCollegeEdit();
+    resetInlineDeptEdit();
     if (collegeId === "other") {
       deptSelectGroup.style.display = "none";
       deptSelect.disabled = true;
@@ -76,6 +117,8 @@
       otherCollegeFields.style.display = "grid";
       if (otherCollegeNameGroup) otherCollegeNameGroup.style.display = "";
       if (otherDepartmentNameGroup) otherDepartmentNameGroup.style.display = "";
+      syncCollegeEditButton();
+      syncDeptEditButton();
       return;
     }
 
@@ -85,6 +128,8 @@
     deptSelectGroup.style.display = "";
     deptSelect.innerHTML = '<option value="">Loading departments...</option>';
     deptSelect.disabled = true;
+    syncCollegeEditButton();
+    syncDeptEditButton();
     if (!collegeId) {
       deptSelect.innerHTML = '<option value="">-- Select College First --</option>';
       return;
@@ -111,10 +156,12 @@
     } catch (e) {
       deptSelect.innerHTML = '<option value="">Failed to load departments</option>';
     }
+    syncDeptEditButton();
   });
 
   deptSelect.addEventListener("change", function () {
     if (collegeSelect.value === "other") return;
+    resetInlineDeptEdit();
     if (this.value === "other") {
       otherCollegeFields.style.display = "grid";
       if (otherCollegeNameGroup) otherCollegeNameGroup.style.display = "none";
@@ -123,7 +170,46 @@
     } else {
       otherCollegeFields.style.display = "none";
     }
+    syncDeptEditButton();
   });
+
+  if (editCollegeBtn && inlineCollegeEditRow && inlineCollegeEditInput) {
+    editCollegeBtn.addEventListener("click", function () {
+      if (!collegeSelect.value || collegeSelect.value === "other") return;
+      const selectedText = collegeSelect.options[collegeSelect.selectedIndex]
+        ? collegeSelect.options[collegeSelect.selectedIndex].text
+        : "";
+      inlineCollegeEditInput.value = selectedText;
+      isEditingCollege = true;
+      if (collegeSelectRow) collegeSelectRow.style.display = "none";
+      inlineCollegeEditRow.style.display = "flex";
+      inlineCollegeEditInput.focus();
+      inlineCollegeEditInput.select();
+    });
+  }
+
+  if (cancelEditCollegeBtn) {
+    cancelEditCollegeBtn.addEventListener("click", resetInlineCollegeEdit);
+  }
+
+  if (editDeptBtn && inlineDeptEditRow && inlineDeptEditInput) {
+    editDeptBtn.addEventListener("click", function () {
+      if (!deptSelect.value || deptSelect.value === "other") return;
+      const selectedText = deptSelect.options[deptSelect.selectedIndex]
+        ? deptSelect.options[deptSelect.selectedIndex].text
+        : "";
+      inlineDeptEditInput.value = selectedText;
+      isEditingDept = true;
+      if (deptSelectRow) deptSelectRow.style.display = "none";
+      inlineDeptEditRow.style.display = "flex";
+      inlineDeptEditInput.focus();
+      inlineDeptEditInput.select();
+    });
+  }
+
+  if (cancelEditDeptBtn) {
+    cancelEditDeptBtn.addEventListener("click", resetInlineDeptEdit);
+  }
 
   // Check duplicate email
   leaderEmailInput.addEventListener("blur", async function () {
@@ -376,13 +462,29 @@
       return null;
     }
 
-    const isOtherCollege = collegeSelect.value === "other";
-    const isOtherDept = !isOtherCollege && deptSelect.value === "other";
+    const selectedCollegeText =
+      collegeSelect.selectedIndex >= 0 ? collegeSelect.options[collegeSelect.selectedIndex].text : "";
+    const selectedDeptText =
+      deptSelect.selectedIndex >= 0 ? deptSelect.options[deptSelect.selectedIndex].text : "";
+
+    const editedCollegeVal =
+      isEditingCollege && inlineCollegeEditInput ? normalizeName(inlineCollegeEditInput.value) : "";
+    const editedDeptVal =
+      isEditingDept && inlineDeptEditInput ? normalizeName(inlineDeptEditInput.value) : "";
+
+    const hasEditedCollege =
+      isEditingCollege && editedCollegeVal !== normalizeName(selectedCollegeText);
+    const hasEditedDept =
+      isEditingDept && editedDeptVal !== normalizeName(selectedDeptText);
+
+    const isOtherCollege = collegeSelect.value === "other" || hasEditedCollege;
+    const isOtherDept = !isOtherCollege && (deptSelect.value === "other" || hasEditedDept);
+    let collegeId = collegeSelect.value;
     let collegeName = "";
     let deptId = "";
     let deptName = "";
 
-    if (isOtherCollege) {
+    if (collegeSelect.value === "other") {
       collegeName = normalizeName(otherCollegeNameInput.value);
       deptName = normalizeName(otherDepartmentNameInput.value);
       if (!collegeName || collegeName.length < 3) {
@@ -395,23 +497,67 @@
         otherDepartmentNameInput.focus();
         return null;
       }
-    } else if (isOtherDept) {
-      collegeName = collegeSelect.options[collegeSelect.selectedIndex].text;
+    } else if (hasEditedCollege) {
+      collegeId = "other";
+      collegeName = editedCollegeVal;
+      if (!collegeName || collegeName.length < 3) {
+        showError("Please enter your full College Name (at least 3 characters).");
+        inlineCollegeEditInput.focus();
+        return null;
+      }
+      if (isEditingDept) {
+        deptName = editedDeptVal;
+        if (!deptName || deptName.length < 2) {
+          showError("Please enter your Department Name (at least 2 characters).");
+          inlineDeptEditInput.focus();
+          return null;
+        }
+      } else if (deptSelect.value === "other") {
+        deptName = normalizeName(otherDepartmentNameInput.value);
+        if (!deptName || deptName.length < 2) {
+          showError("Please enter your Department Name (at least 2 characters).");
+          otherDepartmentNameInput.focus();
+          return null;
+        }
+      } else if (!deptSelect.value) {
+        showError("Please select your Department.");
+        return null;
+      } else {
+        deptName = selectedDeptText;
+      }
       deptId = "other";
-      deptName = normalizeName(otherDepartmentNameInput.value);
+    } else if (isOtherDept) {
+      if (isEditingCollege && (!editedCollegeVal || editedCollegeVal.length < 3)) {
+        showError("Please enter your full College Name (at least 3 characters).");
+        inlineCollegeEditInput.focus();
+        return null;
+      }
+      collegeName = selectedCollegeText;
+      deptId = "other";
+      deptName = hasEditedDept ? editedDeptVal : normalizeName(otherDepartmentNameInput.value);
       if (!deptName || deptName.length < 2) {
         showError("Please enter your Department Name (at least 2 characters).");
-        otherDepartmentNameInput.focus();
+        (hasEditedDept ? inlineDeptEditInput : otherDepartmentNameInput).focus();
         return null;
       }
     } else {
+      if (isEditingCollege && (!editedCollegeVal || editedCollegeVal.length < 3)) {
+        showError("Please enter your full College Name (at least 3 characters).");
+        inlineCollegeEditInput.focus();
+        return null;
+      }
+      if (isEditingDept && (!editedDeptVal || editedDeptVal.length < 2)) {
+        showError("Please enter your Department Name (at least 2 characters).");
+        inlineDeptEditInput.focus();
+        return null;
+      }
       if (!deptSelect.value) {
         showError("Please select your Department.");
         return null;
       }
-      collegeName = collegeSelect.options[collegeSelect.selectedIndex].text;
+      collegeName = selectedCollegeText;
       deptId = deptSelect.value;
-      deptName = deptSelect.options[deptSelect.selectedIndex].text;
+      deptName = selectedDeptText;
     }
 
     const email = leaderEmailInput.value.trim().toLowerCase();
@@ -504,7 +650,7 @@
     return {
       isOtherCollege,
       isOtherDept,
-      collegeId: collegeSelect.value,
+      collegeId,
       collegeName,
       deptId,
       deptName,

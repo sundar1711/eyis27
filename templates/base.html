@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}{{ event_title }} — Department Of Information Technology | Virudhunagar Hindu Nadars' Senthikumara Nadar College{% endblock %}</title>
-  <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/eyis_favicon.png') }}" />
-  <link rel="shortcut icon" type="image/png" href="{{ url_for('static', filename='images/eyis_favicon.png') }}" />
-  <link rel="apple-touch-icon" href="{{ url_for('static', filename='images/eyis_favicon.png') }}" />
+  <link rel="icon" type="image/png" href="{{ static_v('images/eyis_favicon.png') }}" />
+  <link rel="shortcut icon" type="image/png" href="{{ static_v('images/eyis_favicon.png') }}" />
+  <link rel="apple-touch-icon" href="{{ static_v('images/eyis_favicon.png') }}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <link rel="stylesheet" href="{{ static_v('css/style.css') }}" />
   <script>
     (function () {
       try {
@@ -59,13 +59,18 @@
     <div class="header-grid">
       <div class="logo-box logo-box-col">
         <a href="{{ url_for('index') }}" title="{{ event_title }} Home" class="logo-link">
-          <img
-            src="{{ url_for('static', filename='images/college_logo.png') }}"
-            alt="Virudhunagar Hindu Nadars' Senthikumara Nadar College Logo"
-            class="logo-img"
-            width="96"
-            height="96"
-          />
+          <picture class="logo-picture">
+            <source srcset="{{ static_v('images/college_logo.webp') }}" type="image/webp" />
+            <img
+              src="{{ static_v('images/college_logo.png') }}"
+              alt="Virudhunagar Hindu Nadars' Senthikumara Nadar College Logo"
+              class="logo-img"
+              width="96"
+              height="96"
+              decoding="async"
+              fetchpriority="high"
+            />
+          </picture>
         </a>
         <div class="logo-estd">Estd: 1947</div>
       </div>
@@ -77,13 +82,18 @@
         <p class="dept-subtitle">Department of Information Technology</p>
       </div>
       <div class="logo-box">
-        <img
-          src="{{ url_for('static', filename='images/logo_80.png') }}"
-          alt="Virudhunagar Hindu Nadars' Senthikumara Nadar College 80 Years Logo"
-          class="logo-img-80"
-          width="102"
-          height="102"
-        />
+        <picture class="logo-picture">
+          <source srcset="{{ static_v('images/logo_80.webp') }}" type="image/webp" />
+          <img
+            src="{{ static_v('images/logo_80.png') }}"
+            alt="Virudhunagar Hindu Nadars' Senthikumara Nadar College 80 Years Logo"
+            class="logo-img-80"
+            width="102"
+            height="102"
+            decoding="async"
+            fetchpriority="high"
+          />
+        </picture>
       </div>
     </div>
   </header>
@@ -94,11 +104,17 @@
     <div class="eyis-brand-bar-inner">
       <a href="{{ url_for('index') }}" class="eyis-brand-pill" title="{{ event_title }} Home">
         <span class="eyis-inline-logo-wrap eyis-inline-eyis-wrap">
-          <img
-            src="{{ url_for('static', filename='images/eyis_logo.png') }}"
-            alt="{{ event_title }} Logo"
-            class="eyis-inline-logo"
-          />
+          <picture class="logo-picture">
+            <source srcset="{{ static_v('images/eyis_logo.webp') }}" type="image/webp" />
+            <img
+              src="{{ static_v('images/eyis_logo.png') }}"
+              alt="{{ event_title }} Logo"
+              class="eyis-inline-logo"
+              width="112"
+              height="61"
+              decoding="async"
+            />
+          </picture>
         </span>
       </a>
     </div>

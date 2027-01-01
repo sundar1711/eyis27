@@ -7,10 +7,17 @@
   <div class="hero-stage">
     <div class="hero-logo-slot hero-logo-left">
       <div class="hero-emblem-card hero-emblem-it">
-        <img
-          src="{{ url_for('static', filename='images/it_dept_logo.png') }}"
-          alt="Department of Information Technology Logo"
-        />
+        <picture class="logo-picture">
+          <source srcset="{{ static_v('images/it_dept_logo.webp') }}" type="image/webp" />
+          <img
+            src="{{ static_v('images/it_dept_logo.png') }}"
+            alt="Department of Information Technology Logo"
+            width="136"
+            height="124"
+            decoding="async"
+            fetchpriority="high"
+          />
+        </picture>
       </div>
       <span class="hero-emblem-caption">Department of IT</span>
     </div>
@@ -77,10 +84,17 @@
 
     <div class="hero-logo-slot hero-logo-right">
       <div class="hero-emblem-card hero-emblem-eyis">
-        <img
-          src="{{ url_for('static', filename='images/eyis_logo.png') }}"
-          alt="{{ event_title }} Logo"
-        />
+        <picture class="logo-picture">
+          <source srcset="{{ static_v('images/eyis_logo.webp') }}" type="image/webp" />
+          <img
+            src="{{ static_v('images/eyis_logo.png') }}"
+            alt="{{ event_title }} Logo"
+            width="224"
+            height="123"
+            decoding="async"
+            fetchpriority="high"
+          />
+        </picture>
       </div>
       <span class="hero-emblem-caption">{{ event_title }}</span>
     </div>

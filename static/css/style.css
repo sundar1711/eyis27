@@ -451,6 +451,10 @@ main {
   text-transform: uppercase;
 }
 
+.logo-picture {
+  display: contents;
+}
+
 .logo-img {
   display: block;
   height: 76px;
@@ -935,6 +939,51 @@ main {
   width: 32px;
   height: 32px;
   border-radius: 8px;
+}
+
+.select-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.select-edit-row .form-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.inline-edit-icon-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--badge-bg);
+  color: var(--text-accent);
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+.inline-edit-icon-btn:hover {
+  background: rgba(59, 130, 246, 0.28);
+  border-color: var(--cobalt-bright);
+  transform: translateY(-1px);
+}
+
+.inline-edit-icon-btn.inline-edit-cancel-btn {
+  border-color: var(--btn-danger-border);
+  background: var(--btn-danger-bg);
+  color: var(--btn-danger-text);
+}
+
+.inline-edit-icon-btn.inline-edit-cancel-btn:hover {
+  background: rgba(220, 38, 38, 0.25);
+  border-color: rgba(239, 68, 68, 0.75);
 }
 
 .pw-toggle-btn {
@@ -1625,7 +1674,11 @@ table.data-table tr:hover td {
     gap: 8px;
   }
 
-  .logo-img {
+  .logo-picture {
+  display: contents;
+}
+
+.logo-img {
     height: 48px;
     max-width: 54px;
   }
