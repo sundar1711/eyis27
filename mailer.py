@@ -928,9 +928,10 @@ def build_admin_approval_notification_email(
         subject = f"Approved {len(teams)} Teams (Lots {lot_labels} by {admin_label}) — {ev_title}"
         header_title = f"{len(teams)} Teams Approved"
 
+    approved_by_label = "Approved By (Admin ID)" if admin_label.upper().startswith("ADM-") else "Approved By"
     text_blocks = [
         f"{header_title} — {ev_title}",
-        f"Approved By (Admin ID): {admin_label}",
+        f"{approved_by_label}: {admin_label}",
         f"Approved Date & Time: {approved_at_str}",
         "",
     ]
@@ -1001,7 +1002,7 @@ def build_admin_approval_notification_email(
     <tr>
       <td style="padding:18px 20px;">
         <div style="font-size:13px;color:#334155;margin-bottom:4px;">
-          <strong>Approved By (Admin ID):</strong> {safe_admin}
+          <strong>{html.escape(approved_by_label)}:</strong> {safe_admin}
         </div>
         <div style="font-size:13px;color:#334155;margin-bottom:6px;">
           <strong>Approved Date &amp; Time:</strong> {safe_dt}

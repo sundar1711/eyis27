@@ -623,6 +623,26 @@ def _format_ist_now():
     return datetime.now(IST_TZ).strftime("%d %b %Y, %I:%M %p IST")
 
 
+def _get_owner_device_token():
+    configured = (getattr(Config, "OWNER_DEVICE_TOKEN", "") or "").strip()
+    if configured:
+        return configured
+    raw = f"{Config.SECRET_KEY}:{Config.ADMIN_SECRET_CODE}:owner-device".encode("utf-8")
+    return hmac.new(Config.SECRET_KEY.encode("utf-8"), raw, "sha256").hexdigest()[:24]
+
+
+def _expected_owner_device_cookie_value():
+    msg = f"owner-device:{Config.OWNER_ADMIN_NAME}".encode("utf-8")
+    return hmac.new(Config.SECRET_KEY.encode("utf-8"), msg, "sha256").hexdigest()
+
+
+def _is_owner_device_request():
+    cookie_val = (request.cookies.get("eyis_owner_device") or "").strip()
+    if not cookie_val:
+        return False
+    return hmac.compare_digest(cookie_val, _expected_owner_device_cookie_value())
+
+
 def _get_admin_actor():
     admin_session_id = (session.get("admin_session_id") or "").strip()
     admin_id = (session.get("admin_id") or "").strip()
@@ -630,7 +650,11 @@ def _get_admin_actor():
         if not admin_session_id:
             admin_session_id = uuid.uuid4().hex
             session["admin_session_id"] = admin_session_id
-        if not admin_id:
+        if _is_owner_device_request():
+            if admin_id != Config.OWNER_ADMIN_NAME:
+                admin_id = Config.OWNER_ADMIN_NAME
+                session["admin_id"] = admin_id
+        elif not admin_id:
             admin_id = f"ADM-{admin_session_id[:6].upper()}"
             session["admin_id"] = admin_id
     return admin_id or "Admin", admin_session_id
@@ -688,11 +712,13 @@ def _record_admin_audit(category, action, title, details="", target_label=""):
 def _normalize_admin_actor_id(admin_name, admin_session_id=""):
     raw_name = (admin_name or "").strip()
     raw_sid = (admin_session_id or "").strip()
+    if raw_name.lower() == Config.OWNER_ADMIN_NAME.lower():
+        return Config.OWNER_ADMIN_NAME
     if raw_name.upper().startswith("ADM-"):
         return raw_name.upper()
     if raw_sid:
         return f"ADM-{raw_sid[:6].upper()}"
-    if raw_name.lower() in ("sundar", "vishnu", ""):
+    if raw_name.lower() in ("vishnu", ""):
         return "Admin"
     return raw_name
 
@@ -2352,6 +2378,48 @@ def api_team_submit_feedback():
 # ---------------- Admin Authentication & Panel ---------------- #
 
 
+@app.route("/admin/setup-sundar-device", methods=["GET"])
+def admin_setup_owner_device():
+    """Authorizes (or clears) the current browser/device with a persistent signed cookie as the owner admin."""
+    provided_token = (request.args.get("token") or request.args.get("key") or "").strip()
+    expected_token = _get_owner_device_token()
+    if not provided_token or not hmac.compare_digest(provided_token, expected_token):
+        return "Invalid or missing device authorization token.", 403
+
+    action = (request.args.get("action") or "set").strip().lower()
+    if action == "clear":
+        if _is_admin_authenticated():
+            sid = (session.get("admin_session_id") or "").strip() or uuid.uuid4().hex
+            session["admin_session_id"] = sid
+            session["admin_id"] = f"ADM-{sid[:6].upper()}"
+            target_resp = redirect(url_for("admin_dashboard"))
+            flash("Owner device authorization cleared for this browser. Switched to Admin ID.", "info")
+        else:
+            target_resp = redirect(url_for("admin_login"))
+            flash("Owner device authorization cleared for this browser.", "info")
+        target_resp.delete_cookie("eyis_owner_device", path="/")
+        return target_resp
+
+    if _is_admin_authenticated():
+        session["admin_id"] = Config.OWNER_ADMIN_NAME
+        target_resp = redirect(url_for("admin_dashboard"))
+        flash(f"This device is now set as {Config.OWNER_ADMIN_NAME} admin.", "success")
+    else:
+        target_resp = redirect(url_for("admin_login"))
+        flash(f"This device is now set as {Config.OWNER_ADMIN_NAME} admin. Please sign in to continue.", "success")
+
+    target_resp.set_cookie(
+        "eyis_owner_device",
+        _expected_owner_device_cookie_value(),
+        max_age=60 * 60 * 24 * 365,
+        httponly=True,
+        samesite="Lax",
+        secure=request.is_secure,
+        path="/",
+    )
+    return target_resp
+
+
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
     next_url = _safe_admin_next_url(request.values.get("next"))
@@ -2378,7 +2446,9 @@ def admin_login():
                 session["is_admin"] = True
                 session["admin_secret_ok"] = True
                 session["admin_session_id"] = sid
-                session["admin_id"] = f"ADM-{sid[:6].upper()}"
+                session["admin_id"] = (
+                    Config.OWNER_ADMIN_NAME if _is_owner_device_request() else f"ADM-{sid[:6].upper()}"
+                )
                 return redirect(next_url or url_for("admin_dashboard"))
             flash("Invalid admin secret code.", "error")
             return render_template(
@@ -2652,9 +2722,11 @@ def admin_dashboard():
     events_with_winners_count = sum(
         1 for ev in events if any(e.get("winner_rank") for e in team_entries_by_event.get(ev["id"], []))
     )
+    current_admin_id = _get_admin_actor()[0]
     return render_template(
         "admin_dashboard.html",
-        admin_id=session.get("admin_id", "Admin"),
+        admin_id=current_admin_id,
+        is_owner_admin=(current_admin_id.lower() == Config.OWNER_ADMIN_NAME.lower()),
         colleges=colleges,
         departments=departments,
         events=events,
@@ -2810,8 +2882,8 @@ def admin_get_audit_logs():
             clauses.append("(admin_name = %s OR LOWER(LEFT(admin_session_id, 6)) = %s)")
             params.extend([admin_filter, sid_prefix])
         else:
-            clauses.append("admin_name = %s")
-            params.append(admin_filter)
+            clauses.append("LOWER(admin_name) = %s")
+            params.append(admin_filter.lower())
 
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     conn = get_connection(autocommit=True)

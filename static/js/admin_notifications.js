@@ -172,6 +172,11 @@
             "</span>"
           : "";
 
+        const actorDisplay = String(log.admin_id || log.admin_name || "Admin");
+        const actorBadgeLabel = actorDisplay.toUpperCase().startsWith("ADM-")
+          ? "Admin ID: " + escapeHtml(actorDisplay)
+          : "Changed by: " + escapeHtml(actorDisplay);
+
         return (
           '<div class="admin-history-item ' +
           itemCatClass +
@@ -183,8 +188,8 @@
           '" style="font-size: 0.7rem; padding: 2px 8px;">' +
           catText +
           "</span>" +
-          '      <span class="event-badge" style="font-size: 0.72rem; padding: 2px 8px; font-weight: 700;">Admin ID: ' +
-          escapeHtml(log.admin_id || log.admin_name || "Admin") +
+          '      <span class="event-badge" style="font-size: 0.72rem; padding: 2px 8px; font-weight: 700;">' +
+          actorBadgeLabel +
           "</span>" +
           targetBadge +
           "    </div>" +
