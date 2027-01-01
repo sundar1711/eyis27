@@ -48,8 +48,8 @@ def _bw_styles():
             "BWCollege",
             parent=styles["Normal"],
             fontName="Helvetica-Bold",
-            fontSize=12,
-            leading=15,
+            fontSize=13.5,
+            leading=17,
             alignment=TA_CENTER,
             textColor=colors.black,
         ),
@@ -57,17 +57,17 @@ def _bw_styles():
             "BWDept",
             parent=styles["Normal"],
             fontName="Helvetica-Bold",
-            fontSize=10,
-            leading=13,
+            fontSize=11.5,
+            leading=14.5,
             alignment=TA_CENTER,
             textColor=colors.black,
         ),
         "sub": ParagraphStyle(
             "BWSub",
             parent=styles["Normal"],
-            fontName="Helvetica",
-            fontSize=9,
-            leading=12,
+            fontName="Helvetica-Bold",
+            fontSize=10,
+            leading=13,
             alignment=TA_CENTER,
             textColor=colors.black,
         ),
@@ -75,8 +75,8 @@ def _bw_styles():
             "BWCell",
             parent=styles["Normal"],
             fontName="Helvetica",
-            fontSize=9,
-            leading=11.5,
+            fontSize=10,
+            leading=13,
             alignment=TA_LEFT,
             textColor=colors.black,
         ),
@@ -84,8 +84,8 @@ def _bw_styles():
             "BWCellCenter",
             parent=styles["Normal"],
             fontName="Helvetica",
-            fontSize=9,
-            leading=11.5,
+            fontSize=10,
+            leading=13,
             alignment=TA_CENTER,
             textColor=colors.black,
         ),
@@ -93,8 +93,8 @@ def _bw_styles():
             "BWCellBoldCenter",
             parent=styles["Normal"],
             fontName="Helvetica-Bold",
-            fontSize=9.5,
-            leading=12,
+            fontSize=10.5,
+            leading=13.5,
             alignment=TA_CENTER,
             textColor=colors.black,
         ),
@@ -102,8 +102,8 @@ def _bw_styles():
             "BWMeta",
             parent=styles["Normal"],
             fontName="Helvetica",
-            fontSize=9,
-            leading=12,
+            fontSize=10,
+            leading=13,
             alignment=TA_LEFT,
             textColor=colors.black,
         ),
@@ -111,8 +111,8 @@ def _bw_styles():
             "BWFooter",
             parent=styles["Normal"],
             fontName="Helvetica-Bold",
-            fontSize=9,
-            leading=12,
+            fontSize=10,
+            leading=13,
             alignment=TA_LEFT,
             textColor=colors.black,
         ),
@@ -225,8 +225,8 @@ def generate_staff_event_report_pdf(
             TableStyle(
                 meta_style_cmds
                 + [
-                    ("BOX", (0, 0), (-1, -1), 0.9, colors.black),
-                    ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.black),
+                    ("BOX", (0, 0), (-1, -1), 1.2, colors.black),
+                    ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
                     ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("TOPPADDING", (0, 0), (-1, -1), 6),
@@ -275,8 +275,16 @@ def generate_staff_event_report_pdf(
                 )
 
         # Total available width: 523.2 pt
-        col_widths = [34, 48, 128, 135, 90, 88.2]
-        row_heights = [24] + [30 for _ in range(len(table_data) - 1)]
+        col_widths = [38, 50, 125, 134, 88, 88.2]
+        row_heights = []
+        for r_i, row_cells in enumerate(table_data):
+            min_h = 26 if r_i == 0 else 32
+            needed_h = min_h
+            for c_i, cell in enumerate(row_cells):
+                if hasattr(cell, "wrap"):
+                    _, ch = cell.wrap(col_widths[c_i] - 10, 1000)
+                    needed_h = max(needed_h, ch + 10)
+            row_heights.append(needed_h)
 
         part_table = Table(
             table_data,
@@ -287,10 +295,10 @@ def generate_staff_event_report_pdf(
         part_table.setStyle(
             TableStyle(
                 [
-                    ("BOX", (0, 0), (-1, -1), 1.0, colors.black),
-                    ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
-                    ("BACKGROUND", (0, 1), (-1, -1), colors.white),
+                    ("BOX", (0, 0), (-1, -1), 1.25, colors.black),
+                    ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+                    ("LINEBELOW", (0, 0), (-1, 0), 1.25, colors.black),
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("TOPPADDING", (0, 0), (-1, -1), 4),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
@@ -344,7 +352,7 @@ def _hollow_checkbox(size=13):
             size,
             fillColor=colors.white,
             strokeColor=colors.black,
-            strokeWidth=1.1,
+            strokeWidth=1.25,
         )
     )
     return d
@@ -397,8 +405,9 @@ def generate_team_verification_pdf(teams_data, event_title="EYIS-2k'27"):
         info_table.setStyle(
             TableStyle(
                 [
-                    ("BOX", (0, 0), (-1, -1), 1.0, colors.black),
-                    ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.black),
+                    ("BOX", (0, 0), (-1, -1), 1.2, colors.black),
+                    ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("TOPPADDING", (0, 0), (-1, -1), 6),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
@@ -441,13 +450,14 @@ def generate_team_verification_pdf(teams_data, event_title="EYIS-2k'27"):
                     ]
                 )
 
-        ev_table = Table(rows, colWidths=[38, 150, 265.2, 70], repeatRows=1)
+        ev_table = Table(rows, colWidths=[40, 148, 265.2, 70], repeatRows=1)
         ev_table.setStyle(
             TableStyle(
                 [
-                    ("BOX", (0, 0), (-1, -1), 1.0, colors.black),
-                    ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
+                    ("BOX", (0, 0), (-1, -1), 1.25, colors.black),
+                    ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+                    ("LINEBELOW", (0, 0), (-1, 0), 1.25, colors.black),
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                     ("ALIGN", (3, 1), (3, -1), "CENTER"),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("TOPPADDING", (0, 0), (-1, -1), 6),
@@ -476,7 +486,8 @@ def generate_team_verification_pdf(teams_data, event_title="EYIS-2k'27"):
         verify_box.setStyle(
             TableStyle(
                 [
-                    ("BOX", (0, 0), (-1, -1), 0.8, colors.black),
+                    ("BOX", (0, 0), (-1, -1), 1.1, colors.black),
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                     ("ALIGN", (0, 0), (0, 0), "CENTER"),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("TOPPADDING", (0, 0), (-1, -1), 8),
@@ -574,13 +585,14 @@ def generate_winners_list_pdf(events_with_winners, event_title="EYIS-2k'27"):
                 )
 
         # Total available width: 523.2 pt
-        t = Table(table_data, colWidths=[62, 52, 148, 155, 106.2], repeatRows=1)
+        t = Table(table_data, colWidths=[64, 54, 146, 153, 106.2], repeatRows=1)
         t.setStyle(
             TableStyle(
                 [
-                    ("BOX", (0, 0), (-1, -1), 1.0, colors.black),
-                    ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
+                    ("BOX", (0, 0), (-1, -1), 1.25, colors.black),
+                    ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+                    ("LINEBELOW", (0, 0), (-1, 0), 1.25, colors.black),
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("TOPPADDING", (0, 0), (-1, -1), 5),
                     ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
@@ -644,9 +656,9 @@ def generate_team_participations_pdf(teams_with_participations, event_title="EYI
             header_table.setStyle(
                 TableStyle(
                     [
-                        ("BOX", (0, 0), (-1, -1), 0.9, colors.black),
-                        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.black),
-                        ("BACKGROUND", (0, 0), (-1, -1), colors.Color(0.95, 0.95, 0.95)),
+                        ("BOX", (0, 0), (-1, -1), 1.2, colors.black),
+                        ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                         ("TOPPADDING", (0, 0), (-1, -1), 4),
                         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
@@ -686,13 +698,14 @@ def generate_team_participations_pdf(teams_with_participations, event_title="EYI
                         ]
                     )
 
-            t = Table(table_data, colWidths=[42, 200, 181.2, 100], repeatRows=1)
+            t = Table(table_data, colWidths=[44, 198, 181.2, 100], repeatRows=1)
             t.setStyle(
                 TableStyle(
                     [
-                        ("BOX", (0, 0), (-1, -1), 0.9, colors.black),
-                        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.black),
-                        ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
+                        ("BOX", (0, 0), (-1, -1), 1.2, colors.black),
+                        ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+                        ("LINEBELOW", (0, 0), (-1, 0), 1.2, colors.black),
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                         ("TOPPADDING", (0, 0), (-1, -1), 4),
                         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
@@ -757,9 +770,9 @@ def generate_detailed_feedback_pdf(
     summary_table.setStyle(
         TableStyle(
             [
-                ("BOX", (0, 0), (-1, -1), 0.9, colors.black),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.black),
-                ("BACKGROUND", (0, 0), (-1, -1), colors.Color(0.95, 0.95, 0.95)),
+                ("BOX", (0, 0), (-1, -1), 1.2, colors.black),
+                ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
@@ -807,13 +820,14 @@ def generate_detailed_feedback_pdf(
                 ]
             )
 
-    gen_table = Table(gen_data, colWidths=[46, 145, 115, 48, 169.2], repeatRows=1)
+    gen_table = Table(gen_data, colWidths=[50, 142, 113, 50, 168.2], repeatRows=1)
     gen_table.setStyle(
         TableStyle(
             [
-                ("BOX", (0, 0), (-1, -1), 1.0, colors.black),
-                ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
-                ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
+                ("BOX", (0, 0), (-1, -1), 1.25, colors.black),
+                ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+                ("LINEBELOW", (0, 0), (-1, 0), 1.25, colors.black),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
@@ -865,13 +879,14 @@ def generate_detailed_feedback_pdf(
                 ]
             )
 
-    fb_table = Table(table_data, colWidths=[44, 128, 104, 78, 44, 125.2], repeatRows=1)
+    fb_table = Table(table_data, colWidths=[50, 124, 100, 76, 50, 123.2], repeatRows=1)
     fb_table.setStyle(
         TableStyle(
             [
-                ("BOX", (0, 0), (-1, -1), 1.0, colors.black),
-                ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
-                ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
+                ("BOX", (0, 0), (-1, -1), 1.25, colors.black),
+                ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+                ("LINEBELOW", (0, 0), (-1, 0), 1.25, colors.black),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
@@ -914,13 +929,14 @@ def generate_detailed_feedback_pdf(
                 ]
             )
 
-    miss_table = Table(miss_data, colWidths=[48, 175, 145, 155.2], repeatRows=1)
+    miss_table = Table(miss_data, colWidths=[50, 174, 144, 155.2], repeatRows=1)
     miss_table.setStyle(
         TableStyle(
             [
-                ("BOX", (0, 0), (-1, -1), 1.0, colors.black),
-                ("INNERGRID", (0, 0), (-1, -1), 0.6, colors.black),
-                ("BACKGROUND", (0, 0), (-1, 0), colors.Color(0.92, 0.92, 0.92)),
+                ("BOX", (0, 0), (-1, -1), 1.25, colors.black),
+                ("INNERGRID", (0, 0), (-1, -1), 0.8, colors.black),
+                ("LINEBELOW", (0, 0), (-1, 0), 1.25, colors.black),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.white),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5),

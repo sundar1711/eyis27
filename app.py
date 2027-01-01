@@ -6407,6 +6407,77 @@ def admin_download_all_ppts():
 # ---------------- Admin PDF Reports ---------------- #
 
 
+@app.route("/admin/reports/event-preview")
+@admin_required
+def admin_preview_event_report():
+    conn = get_connection(autocommit=True)
+    try:
+        settings = get_settings_dict(conn)
+        ev_title = _get_event_title(settings)
+        hide_coord_reports = _is_coordinator_hidden_in_reports(settings)
+        events = _fetch_all_events(conn)
+    finally:
+        conn.close()
+
+    first_ev = events[0] if events else None
+    sample_event = {
+        "name": (first_ev.get("name") if first_ev else None) or "Software Contest",
+        "venue": (first_ev.get("venue") if first_ev else None) or "IT Lab - I",
+        "timing": (first_ev.get("timing") if first_ev else None) or "10:30 AM - 12:00 PM",
+        "has_prelims": bool(first_ev.get("has_prelims")) if first_ev else False,
+        "prelims_timing": (first_ev.get("prelims_timing") if first_ev else None) or "",
+        "prelims_venue": (first_ev.get("prelims_venue") if first_ev else None) or "",
+        "coordinator_name": (first_ev.get("coordinator_name") if first_ev else None) or "Sample Staff Coordinator",
+        "coordinator_phone": (first_ev.get("coordinator_phone") if first_ev else None) or "9876543210",
+    }
+    sample_rows = [
+        {
+            "lot_number": 11,
+            "participant_name": "Arun Kumar S",
+            "college_name": "Sample Arts & Science College",
+            "department_name": "B.Sc. Information Technology",
+        },
+        {
+            "lot_number": 11,
+            "participant_name": "Karthik Raja M",
+            "college_name": "Sample Arts & Science College",
+            "department_name": "B.Sc. Information Technology",
+        },
+        {
+            "lot_number": 14,
+            "participant_name": "Priya Dharshini R",
+            "college_name": "National Engineering College",
+            "department_name": "B.E. Computer Science",
+        },
+        {
+            "lot_number": 18,
+            "participant_name": "Divya Bharathi K",
+            "college_name": "Madurai Kamaraj University College",
+            "department_name": "B.C.A.",
+        },
+        {
+            "lot_number": 21,
+            "participant_name": "Vigneshwaran P",
+            "college_name": "Sri Ramasamy Naidu Memorial College",
+            "department_name": "B.Sc. Computer Science",
+        },
+    ]
+
+    ev_slug = _safe_zip_part(ev_title)
+    pdf_buf = generate_staff_event_report_pdf(
+        [{"event": sample_event, "rows": sample_rows}],
+        event_title=ev_title,
+        subtitle_tag="SAMPLE PREVIEW",
+        hide_coordinator=hide_coord_reports,
+    )
+    return send_file(
+        pdf_buf,
+        mimetype="application/pdf",
+        as_attachment=False,
+        download_name=f"{ev_slug}_Sample_Event_Report.pdf",
+    )
+
+
 @app.route("/admin/reports/event-pdf")
 @admin_required
 def admin_export_event_pdf():
