@@ -154,3 +154,26 @@ CREATE TABLE IF NOT EXISTS `page_visits` (
   INDEX `idx_visits_page_path` (`page_path`),
   INDEX `idx_visits_visitor_token` (`visitor_token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `admin_sessions` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `session_id` VARCHAR(64) NOT NULL UNIQUE,
+  `admin_id` VARCHAR(100) NOT NULL,
+  `is_owner` TINYINT(1) NOT NULL DEFAULT 0,
+  `status` VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+  `is_restricted` TINYINT(1) NOT NULL DEFAULT 0,
+  `restricted_reason` VARCHAR(255) NULL,
+  `restricted_by` VARCHAR(100) NULL,
+  `restricted_at` TIMESTAMP NULL,
+  `ip_address` VARCHAR(64) NOT NULL DEFAULT '',
+  `device_type` VARCHAR(32) NOT NULL DEFAULT 'Desktop',
+  `browser_os` VARCHAR(120) NOT NULL DEFAULT '',
+  `user_agent` VARCHAR(500) NOT NULL DEFAULT '',
+  `logged_in_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `last_seen_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `logged_out_at` TIMESTAMP NULL,
+  INDEX `idx_admin_sessions_status` (`status`),
+  INDEX `idx_admin_sessions_last_seen` (`last_seen_at`),
+  INDEX `idx_admin_sessions_logged_in` (`logged_in_at`),
+  INDEX `idx_admin_sessions_admin_id` (`admin_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

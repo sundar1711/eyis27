@@ -288,9 +288,30 @@
         credentials: "same-origin",
         cache: "no-store",
       });
+      if (resp.status === 401 || resp.status === 403) {
+        const errData = await resp.json().catch(function () { return null; });
+        if ((errData && errData.restricted) || resp.status === 401) {
+          window.location.href = "/admin/login?restricted=1";
+        }
+        return;
+      }
       if (!resp.ok) return;
       const data = await resp.json();
       if (!data || !data.success) return;
+
+      if (typeof data.online_admins_count === "number") {
+        const sessionsBadge = document.getElementById("adminSessionsCountBadge");
+        if (sessionsBadge) {
+          const onlineCnt = data.online_admins_count;
+          if (onlineCnt <= 0) {
+            sessionsBadge.style.display = "none";
+            sessionsBadge.textContent = "0";
+          } else {
+            sessionsBadge.style.display = "inline-block";
+            sessionsBadge.textContent = onlineCnt > 99 ? "99+" : String(onlineCnt);
+          }
+        }
+      }
 
       if (typeof data.latest_id === "number" && data.latest_id > lastSeenId) {
         lastSeenId = data.latest_id;

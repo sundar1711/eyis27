@@ -757,25 +757,234 @@ def _is_admin_authenticated():
     )
 
 
+def _is_owner_admin():
+    if not _is_admin_authenticated():
+        return False
+    actor_name, _ = _get_admin_actor()
+    return _is_owner_device_request() or (actor_name or "").strip().lower() == Config.OWNER_ADMIN_NAME.lower()
+
+
+def _is_other_admin_logins_restricted(settings=None):
+    return str((settings or {}).get("restrict_other_admin_logins", "false")).strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+def _clear_admin_session_cookies():
+    session.pop("is_admin", None)
+    session.pop("admin_secret_ok", None)
+    session.pop("admin_pending_secret", None)
+    session.pop("admin_name", None)
+    session.pop("admin_id", None)
+    session.pop("admin_session_id", None)
+
+
+def _get_admin_client_metadata():
+    ua_raw = (request.headers.get("User-Agent") or "")[:500]
+    device_type, browser_os = _parse_user_agent(ua_raw)
+    return {
+        "ip_address": _extract_client_ip(),
+        "device_type": (device_type or "Desktop")[:32],
+        "browser_os": (browser_os or "Browser")[:120],
+        "user_agent": ua_raw,
+    }
+
+
+def _register_admin_session(session_id, admin_id, is_owner):
+    sid = (session_id or "").strip()[:64]
+    if not sid:
+        return
+    meta = _get_admin_client_metadata()
+    utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+    conn = None
+    try:
+        conn = get_connection(autocommit=True)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO admin_sessions (
+                  session_id, admin_id, is_owner, status, is_restricted,
+                  ip_address, device_type, browser_os, user_agent,
+                  logged_in_at, last_seen_at
+                ) VALUES (%s, %s, %s, 'ACTIVE', 0, %s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                  admin_id = VALUES(admin_id),
+                  is_owner = VALUES(is_owner),
+                  ip_address = VALUES(ip_address),
+                  device_type = VALUES(device_type),
+                  browser_os = VALUES(browser_os),
+                  user_agent = VALUES(user_agent),
+                  last_seen_at = VALUES(last_seen_at)
+                """,
+                (
+                    sid,
+                    (admin_id or "Admin").strip()[:100],
+                    1 if is_owner else 0,
+                    meta["ip_address"],
+                    meta["device_type"],
+                    meta["browser_os"],
+                    meta["user_agent"],
+                    utc_now,
+                    utc_now,
+                ),
+            )
+    except Exception as exc:
+        app.logger.warning("Could not register admin session: %s", exc)
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _sync_and_verify_admin_session():
+    """Verifies current admin session is not restricted/logged out and refreshes last_seen_at."""
+    sid = (session.get("admin_session_id") or "").strip()[:64]
+    actor_name, _ = _get_admin_actor()
+    is_owner = _is_owner_device_request() or (actor_name or "").strip().lower() == Config.OWNER_ADMIN_NAME.lower()
+    if not sid:
+        return False, "Admin session expired. Please sign in again."
+
+    utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+    conn = None
+    try:
+        conn = get_connection(autocommit=True)
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT setting_value FROM settings WHERE setting_key = 'restrict_other_admin_logins' LIMIT 1"
+            )
+            lock_row = cur.fetchone()
+            lock_enabled = (
+                str(lock_row.get("setting_value") if lock_row else "false").strip().lower()
+                in ("1", "true", "yes", "on")
+            )
+
+            cur.execute(
+                """
+                SELECT id, admin_id, is_owner, status, is_restricted, restricted_reason, last_seen_at
+                FROM admin_sessions
+                WHERE session_id = %s
+                LIMIT 1
+                """,
+                (sid,),
+            )
+            row = cur.fetchone()
+
+            if not row:
+                if not is_owner and lock_enabled:
+                    return False, "Admin access is currently restricted by the Owner Admin."
+                meta = _get_admin_client_metadata()
+                cur.execute(
+                    """
+                    INSERT INTO admin_sessions (
+                      session_id, admin_id, is_owner, status, is_restricted,
+                      ip_address, device_type, browser_os, user_agent,
+                      logged_in_at, last_seen_at
+                    ) VALUES (%s, %s, %s, 'ACTIVE', 0, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        sid,
+                        (actor_name or "Admin").strip()[:100],
+                        1 if is_owner else 0,
+                        meta["ip_address"],
+                        meta["device_type"],
+                        meta["browser_os"],
+                        meta["user_agent"],
+                        utc_now,
+                        utc_now,
+                    ),
+                )
+                return True, None
+
+            raw_status = (row.get("status") or "ACTIVE").strip().upper()
+            if int(row.get("is_restricted") or 0) == 1 or raw_status == "RESTRICTED":
+                reason = (row.get("restricted_reason") or "").strip() or (
+                    "Your admin session has been restricted by the Owner Admin."
+                )
+                return False, reason
+
+            if raw_status == "LOGGED_OUT":
+                return False, "Your admin session has ended. Please sign in again."
+
+            if not is_owner and lock_enabled:
+                return False, "Other admin access is currently restricted by the Owner Admin."
+
+            last_seen = row.get("last_seen_at")
+            needs_heartbeat = True
+            if isinstance(last_seen, datetime):
+                last_utc = (
+                    last_seen.replace(tzinfo=timezone.utc)
+                    if last_seen.tzinfo is None
+                    else last_seen.astimezone(timezone.utc)
+                )
+                now_aware = utc_now.replace(tzinfo=timezone.utc)
+                if (now_aware - last_utc).total_seconds() < 8 and row.get("admin_id") == actor_name and bool(row.get("is_owner")) == bool(is_owner):
+                    needs_heartbeat = False
+
+            if needs_heartbeat:
+                meta = _get_admin_client_metadata()
+                cur.execute(
+                    """
+                    UPDATE admin_sessions
+                    SET last_seen_at = %s,
+                        admin_id = %s,
+                        is_owner = %s,
+                        ip_address = %s,
+                        device_type = %s,
+                        browser_os = %s
+                    WHERE id = %s
+                    """,
+                    (
+                        utc_now,
+                        (actor_name or "Admin").strip()[:100],
+                        1 if is_owner else 0,
+                        meta["ip_address"],
+                        meta["device_type"],
+                        meta["browser_os"],
+                        row["id"],
+                    ),
+                )
+        return True, None
+    except Exception as exc:
+        app.logger.warning("Admin session verification skipped: %s", exc)
+        return True, None
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def _can_view_visitors():
     """Any authenticated admin can view and manage site visitor logs."""
     return _is_admin_authenticated()
+
+
+def _is_admin_json_request():
+    return (
+        request.path.startswith("/admin/api")
+        or request.path.startswith("/admin/certificates/prepare-zip")
+        or request.path.startswith("/admin/certificates/zip-status/")
+    )
 
 
 def admin_required(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
         if not _is_admin_authenticated():
-            if (
-                request.path.startswith("/admin/api")
-                or request.path.startswith("/admin/certificates/prepare-zip")
-                or request.path.startswith("/admin/certificates/zip-status/")
-            ):
+            if _is_admin_json_request():
                 return jsonify({"success": False, "error": "Admin authentication required."}), 401
             next_target = _safe_admin_next_url(request.full_path.rstrip("?"))
             if next_target and next_target != "/admin":
                 return redirect(url_for("admin_login", next=next_target))
             return redirect(url_for("admin_login"))
+
+        allowed, deny_reason = _sync_and_verify_admin_session()
+        if not allowed:
+            _clear_admin_session_cookies()
+            if _is_admin_json_request():
+                return jsonify({"success": False, "restricted": True, "error": deny_reason}), 403
+            flash(deny_reason or "Your admin session has been restricted.", "error")
+            return redirect(url_for("admin_login", restricted=1))
         return fn(*args, **kwargs)
 
     return wrapper
@@ -2439,8 +2648,10 @@ def admin_setup_owner_device():
     if action == "clear":
         if _is_admin_authenticated():
             sid = (session.get("admin_session_id") or "").strip() or uuid.uuid4().hex
+            new_admin_id = f"ADM-{sid[:6].upper()}"
             session["admin_session_id"] = sid
-            session["admin_id"] = f"ADM-{sid[:6].upper()}"
+            session["admin_id"] = new_admin_id
+            _register_admin_session(sid, new_admin_id, False)
             target_resp = redirect(url_for("admin_dashboard"))
             flash("Owner device authorization cleared for this browser. Switched to Admin ID.", "info")
         else:
@@ -2450,7 +2661,10 @@ def admin_setup_owner_device():
         return target_resp
 
     if _is_admin_authenticated():
+        sid = (session.get("admin_session_id") or "").strip() or uuid.uuid4().hex
+        session["admin_session_id"] = sid
         session["admin_id"] = Config.OWNER_ADMIN_NAME
+        _register_admin_session(sid, Config.OWNER_ADMIN_NAME, True)
         target_resp = redirect(url_for("admin_dashboard"))
         flash(f"This device is now set as {Config.OWNER_ADMIN_NAME} admin.", "success")
     else:
@@ -2473,7 +2687,10 @@ def admin_setup_owner_device():
 def admin_login():
     next_url = _safe_admin_next_url(request.values.get("next"))
     if _is_admin_authenticated():
-        return redirect(next_url or url_for("admin_dashboard"))
+        allowed, _ = _sync_and_verify_admin_session()
+        if allowed:
+            return redirect(next_url or url_for("admin_dashboard"))
+        _clear_admin_session_cookies()
 
     if request.args.get("reset") == "1":
         session.pop("admin_pending_secret", None)
@@ -2482,6 +2699,27 @@ def admin_login():
         return redirect(url_for("admin_login"))
 
     if request.method == "POST":
+        is_owner_dev = _is_owner_device_request()
+        if not is_owner_dev:
+            conn_chk = None
+            try:
+                conn_chk = get_connection(autocommit=True)
+                settings_chk = get_settings_dict(conn_chk)
+                if _is_other_admin_logins_restricted(settings_chk):
+                    session.pop("admin_pending_secret", None)
+                    flash(
+                        f"Other admin logins are currently restricted by {Config.OWNER_ADMIN_NAME} admin.",
+                        "error",
+                    )
+                    return render_template(
+                        "admin_login.html",
+                        verify_secret=False,
+                        next_url=next_url,
+                    )
+            finally:
+                if conn_chk is not None:
+                    conn_chk.close()
+
         step = (request.form.get("step") or "credentials").strip()
         if step == "secret":
             if not session.get("admin_pending_secret"):
@@ -2492,12 +2730,14 @@ def admin_login():
                 session.pop("admin_pending_secret", None)
                 session.pop("admin_name", None)
                 sid = uuid.uuid4().hex
+                admin_id = (
+                    Config.OWNER_ADMIN_NAME if is_owner_dev else f"ADM-{sid[:6].upper()}"
+                )
                 session["is_admin"] = True
                 session["admin_secret_ok"] = True
                 session["admin_session_id"] = sid
-                session["admin_id"] = (
-                    Config.OWNER_ADMIN_NAME if _is_owner_device_request() else f"ADM-{sid[:6].upper()}"
-                )
+                session["admin_id"] = admin_id
+                _register_admin_session(sid, admin_id, is_owner_dev)
                 return redirect(next_url or url_for("admin_dashboard"))
             flash("Invalid admin secret code.", "error")
             return render_template(
@@ -2519,6 +2759,13 @@ def admin_login():
             )
         flash("Invalid admin username or password.", "error")
 
+    if request.method == "GET" and request.args.get("restricted") == "1":
+        if not session.get("_flashes"):
+            flash(
+                f"Your admin session was restricted by {Config.OWNER_ADMIN_NAME} admin.",
+                "error",
+            )
+
     return render_template(
         "admin_login.html",
         verify_secret=bool(session.get("admin_pending_secret")),
@@ -2528,12 +2775,29 @@ def admin_login():
 
 @app.route("/admin/logout")
 def admin_logout():
-    session.pop("is_admin", None)
-    session.pop("admin_secret_ok", None)
-    session.pop("admin_pending_secret", None)
-    session.pop("admin_name", None)
-    session.pop("admin_id", None)
-    session.pop("admin_session_id", None)
+    sid = (session.get("admin_session_id") or "").strip()
+    if sid:
+        utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+        conn = None
+        try:
+            conn = get_connection(autocommit=True)
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE admin_sessions
+                    SET status = CASE WHEN is_restricted = 1 THEN 'RESTRICTED' ELSE 'LOGGED_OUT' END,
+                        logged_out_at = COALESCE(logged_out_at, %s),
+                        last_seen_at = %s
+                    WHERE session_id = %s
+                    """,
+                    (utc_now, utc_now, sid),
+                )
+        except Exception as exc:
+            app.logger.warning("Could not update admin logout session: %s", exc)
+        finally:
+            if conn is not None:
+                conn.close()
+    _clear_admin_session_cookies()
     return redirect(url_for("admin_login"))
 
 
@@ -2640,6 +2904,22 @@ def admin_dashboard():
                 visit_stat_row = cur.fetchone() or {}
                 visitor_total_count = int(visit_stat_row.get("total_cnt") or 0)
                 visitor_unique_count = int(visit_stat_row.get("uniq_cnt") or 0)
+
+            admin_sessions_online_count = 0
+            if _is_owner_admin():
+                online_cutoff_utc = (datetime.now(timezone.utc) - timedelta(seconds=60)).replace(tzinfo=None)
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS online_cnt
+                    FROM admin_sessions
+                    WHERE status = 'ACTIVE'
+                      AND is_restricted = 0
+                      AND last_seen_at >= %s
+                    """,
+                    (online_cutoff_utc,),
+                )
+                online_row = cur.fetchone() or {}
+                admin_sessions_online_count = int(online_row.get("online_cnt") or 0)
     finally:
         conn.close()
 
@@ -2772,10 +3052,11 @@ def admin_dashboard():
         1 for ev in events if any(e.get("winner_rank") for e in team_entries_by_event.get(ev["id"], []))
     )
     current_admin_id = _get_admin_actor()[0]
+    is_owner_admin = _is_owner_admin()
     return render_template(
         "admin_dashboard.html",
         admin_id=current_admin_id,
-        is_owner_admin=(current_admin_id.lower() == Config.OWNER_ADMIN_NAME.lower()),
+        is_owner_admin=is_owner_admin,
         colleges=colleges,
         departments=departments,
         events=events,
@@ -2831,6 +3112,9 @@ def admin_dashboard():
         can_view_visitors=can_view_visitors,
         visitor_total_count=visitor_total_count,
         visitor_unique_count=visitor_unique_count,
+        admin_sessions_online_count=admin_sessions_online_count,
+        restrict_other_admin_logins=_is_other_admin_logins_restricted(settings),
+        owner_admin_name=Config.OWNER_ADMIN_NAME,
         admin_ids=seen_admin_ids,
     )
 
@@ -2840,6 +3124,7 @@ def admin_dashboard():
 def admin_poll_notifications():
     """Returns new changes made by other admin login IDs since `since_id` without affecting the rest of the page."""
     current_admin_id, current_session_id = _get_admin_actor()
+    is_owner = _is_owner_admin()
     raw_since = (request.args.get("since_id") or "").strip()
     since_id = None
     if raw_since.isdigit():
@@ -2852,25 +3137,43 @@ def admin_poll_notifications():
             max_row = cur.fetchone()
             latest_id = int(max_row["max_id"]) if max_row else 0
 
-            if since_id is None:
-                return jsonify(
-                    {
-                        "success": True,
-                        "latest_id": latest_id,
-                        "new_total_count": 0,
-                        "notifications": [],
-                    }
+            online_admins_count = None
+            if is_owner:
+                online_cutoff_utc = (datetime.now(timezone.utc) - timedelta(seconds=60)).replace(tzinfo=None)
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS online_cnt
+                    FROM admin_sessions
+                    WHERE status = 'ACTIVE'
+                      AND is_restricted = 0
+                      AND last_seen_at >= %s
+                    """,
+                    (online_cutoff_utc,),
                 )
+                online_row = cur.fetchone() or {}
+                online_admins_count = int(online_row.get("online_cnt") or 0)
+
+            if since_id is None:
+                payload = {
+                    "success": True,
+                    "latest_id": latest_id,
+                    "new_total_count": 0,
+                    "notifications": [],
+                }
+                if online_admins_count is not None:
+                    payload["online_admins_count"] = online_admins_count
+                return jsonify(payload)
 
             if latest_id <= since_id:
-                return jsonify(
-                    {
-                        "success": True,
-                        "latest_id": latest_id,
-                        "new_total_count": 0,
-                        "notifications": [],
-                    }
-                )
+                payload = {
+                    "success": True,
+                    "latest_id": latest_id,
+                    "new_total_count": 0,
+                    "notifications": [],
+                }
+                if online_admins_count is not None:
+                    payload["online_admins_count"] = online_admins_count
+                return jsonify(payload)
 
             cur.execute(
                 """
@@ -2895,18 +3198,20 @@ def admin_poll_notifications():
             if is_other_admin:
                 notifications.append(_format_audit_log_row(row))
 
-        return jsonify(
-            {
-                "success": True,
-                "latest_id": int(rows[-1]["id"]) if rows else latest_id,
-                "new_total_count": len(rows),
-                "notifications": notifications,
-            }
-        )
+        payload = {
+            "success": True,
+            "latest_id": int(rows[-1]["id"]) if rows else latest_id,
+            "new_total_count": len(rows),
+            "notifications": notifications,
+        }
+        if online_admins_count is not None:
+            payload["online_admins_count"] = online_admins_count
+        return jsonify(payload)
     except Exception as exc:
         return jsonify({"success": False, "error": str(exc)}), 500
     finally:
         conn.close()
+
 
 
 @app.route("/admin/api/audit-logs", methods=["GET"])
@@ -2977,6 +3282,7 @@ def admin_get_audit_logs():
         conn.close()
 
 
+
 def _verify_double_delete_request(expected_phrase="DELETE", action_label="this item"):
     """Validates Step 1 acknowledgement and Step 2 confirmation phrase for destructive deletions."""
     data = request.get_json(silent=True) or {}
@@ -3018,6 +3324,7 @@ def admin_clear_audit_logs():
         return jsonify({"success": False, "error": str(exc)}), 500
     finally:
         conn.close()
+
 
 
 def _format_page_visit_row(row):
@@ -3151,6 +3458,7 @@ def admin_get_visitors():
         conn.close()
 
 
+
 @app.route("/admin/api/visitors", methods=["DELETE"])
 @admin_required
 def admin_clear_visitors():
@@ -3174,6 +3482,464 @@ def admin_clear_visitors():
             )
         return jsonify({"success": True, "deleted_count": deleted_count})
     except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+def _to_utc_dt(raw_dt):
+    if not isinstance(raw_dt, datetime):
+        return None
+    return raw_dt.replace(tzinfo=timezone.utc) if raw_dt.tzinfo is None else raw_dt.astimezone(timezone.utc)
+
+
+def _format_ist_ts(raw_dt):
+    utc_dt = _to_utc_dt(raw_dt)
+    if utc_dt is None:
+        return "", ""
+    ist_dt = utc_dt.astimezone(IST_TZ)
+    return ist_dt.strftime("%d %b %Y, %I:%M:%S %p IST"), utc_dt.isoformat()
+
+
+def _format_duration_text(total_seconds):
+    sec = max(0, int(total_seconds or 0))
+    if sec < 60:
+        return f"{sec}s"
+    mins, rem_sec = divmod(sec, 60)
+    if mins < 60:
+        return f"{mins}m {rem_sec}s"
+    hrs, rem_min = divmod(mins, 60)
+    if hrs < 24:
+        return f"{hrs}h {rem_min}m"
+    days, rem_hr = divmod(hrs, 24)
+    return f"{days}d {rem_hr}h"
+
+
+def _format_admin_session_row(row, current_session_id, now_utc):
+    logged_in_utc = _to_utc_dt(row.get("logged_in_at"))
+    last_seen_utc = _to_utc_dt(row.get("last_seen_at")) or logged_in_utc
+    logged_out_utc = _to_utc_dt(row.get("logged_out_at"))
+    restricted_utc = _to_utc_dt(row.get("restricted_at"))
+
+    raw_status = (row.get("status") or "ACTIVE").strip().upper()
+    is_restricted = bool(int(row.get("is_restricted") or 0) == 1 or raw_status == "RESTRICTED")
+    is_owner = bool(int(row.get("is_owner") or 0) == 1)
+    is_current = bool(current_session_id and (row.get("session_id") or "").strip() == current_session_id)
+
+    if is_restricted:
+        display_status = "RESTRICTED"
+    elif raw_status == "LOGGED_OUT":
+        display_status = "LOGGED_OUT"
+    elif last_seen_utc and (now_utc - last_seen_utc).total_seconds() <= 60:
+        display_status = "ONLINE"
+    else:
+        display_status = "IDLE"
+
+    if display_status == "LOGGED_OUT" and logged_out_utc:
+        end_utc = logged_out_utc
+    elif display_status == "RESTRICTED" and restricted_utc:
+        end_utc = restricted_utc
+    elif display_status == "IDLE" and last_seen_utc:
+        end_utc = last_seen_utc
+    else:
+        end_utc = now_utc
+
+    duration_seconds = (
+        max(0, int((end_utc - logged_in_utc).total_seconds()))
+        if (logged_in_utc and end_utc)
+        else 0
+    )
+
+    logged_in_ist, logged_in_iso = _format_ist_ts(logged_in_utc)
+    last_seen_ist, last_seen_iso = _format_ist_ts(last_seen_utc)
+    logged_out_ist, logged_out_iso = _format_ist_ts(logged_out_utc)
+    restricted_ist, restricted_iso = _format_ist_ts(restricted_utc)
+
+    return {
+        "id": int(row["id"]),
+        "session_short": ((row.get("session_id") or "")[:8]).upper(),
+        "admin_id": row.get("admin_id") or "Admin",
+        "is_owner": is_owner,
+        "is_current": is_current,
+        "status": raw_status,
+        "display_status": display_status,
+        "is_restricted": is_restricted,
+        "restricted_reason": row.get("restricted_reason") or "",
+        "restricted_by": row.get("restricted_by") or "",
+        "ip_address": row.get("ip_address") or "Unknown",
+        "device_type": row.get("device_type") or "Desktop",
+        "browser_os": row.get("browser_os") or "Browser",
+        "logged_in_at_ist": logged_in_ist,
+        "logged_in_at_iso": logged_in_iso,
+        "last_seen_at_ist": last_seen_ist,
+        "last_seen_at_iso": last_seen_iso,
+        "logged_out_at_ist": logged_out_ist,
+        "logged_out_at_iso": logged_out_iso,
+        "restricted_at_ist": restricted_ist,
+        "restricted_at_iso": restricted_iso,
+        "duration_seconds": duration_seconds,
+        "duration_text": _format_duration_text(duration_seconds),
+    }
+
+
+def _fetch_admin_sessions_payload(cur, current_session_id, status_filter="all", query_text="", limit=150):
+    now_utc = datetime.now(timezone.utc)
+    cur.execute(
+        """
+        SELECT id, session_id, admin_id, is_owner, status, is_restricted,
+               restricted_reason, restricted_by, restricted_at,
+               ip_address, device_type, browser_os,
+               logged_in_at, last_seen_at, logged_out_at
+        FROM admin_sessions
+        ORDER BY
+          CASE
+            WHEN is_restricted = 0 AND status = 'ACTIVE' THEN 0
+            WHEN is_restricted = 1 OR status = 'RESTRICTED' THEN 1
+            ELSE 2
+          END ASC,
+          last_seen_at DESC,
+          id DESC
+        LIMIT 300
+        """
+    )
+    all_rows = cur.fetchall()
+    formatted_all = [_format_admin_session_row(r, current_session_id, now_utc) for r in all_rows]
+
+    online_now = sum(1 for s in formatted_all if s["display_status"] == "ONLINE")
+    active_sessions = sum(1 for s in formatted_all if s["display_status"] in ("ONLINE", "IDLE"))
+    other_online = sum(
+        1 for s in formatted_all
+        if s["display_status"] == "ONLINE" and not s["is_current"] and not s["is_owner"]
+    )
+    restricted_count = sum(1 for s in formatted_all if s["display_status"] == "RESTRICTED")
+    logged_out_count = sum(1 for s in formatted_all if s["display_status"] == "LOGGED_OUT")
+
+    q_low = (query_text or "").strip().lower()
+    st_filter = (status_filter or "all").strip().lower()
+    filtered = []
+    for item in formatted_all:
+        if st_filter == "online" and item["display_status"] != "ONLINE":
+            continue
+        if st_filter == "active" and item["display_status"] not in ("ONLINE", "IDLE"):
+            continue
+        if st_filter == "restricted" and item["display_status"] != "RESTRICTED":
+            continue
+        if st_filter == "logged_out" and item["display_status"] != "LOGGED_OUT":
+            continue
+        if q_low:
+            haystack = " ".join(
+                [
+                    item["admin_id"],
+                    item["session_short"],
+                    item["ip_address"],
+                    item["device_type"],
+                    item["browser_os"],
+                    item["display_status"],
+                    item["restricted_reason"],
+                ]
+            ).lower()
+            if q_low not in haystack:
+                continue
+        filtered.append(item)
+        if len(filtered) >= limit:
+            break
+
+    cur.execute(
+        "SELECT setting_value FROM settings WHERE setting_key = 'restrict_other_admin_logins' LIMIT 1"
+    )
+    lock_row = cur.fetchone()
+    restrict_other_logins = (
+        str(lock_row.get("setting_value") if lock_row else "false").strip().lower()
+        in ("1", "true", "yes", "on")
+    )
+
+    return {
+        "summary": {
+            "online_now": online_now,
+            "active_sessions": active_sessions,
+            "other_online": other_online,
+            "restricted_count": restricted_count,
+            "logged_out_count": logged_out_count,
+            "total_sessions": len(formatted_all),
+        },
+        "restrict_other_admin_logins": restrict_other_logins,
+        "sessions": filtered,
+    }
+
+
+@app.route("/admin/api/admin-sessions", methods=["GET"])
+@admin_required
+def admin_get_sessions():
+    """Returns logged-in admin sessions, live status, login/active timestamps, and restriction controls for Owner Admin."""
+    if not _is_owner_admin():
+        return jsonify({"success": False, "error": f"Only {Config.OWNER_ADMIN_NAME} admin can view admin login status."}), 403
+
+    _, current_session_id = _get_admin_actor()
+    status_filter = (request.args.get("status") or "all").strip().lower()
+    query_text = (request.args.get("q") or "").strip()
+    raw_limit = (request.args.get("limit") or "150").strip()
+    limit = min(300, max(10, int(raw_limit))) if raw_limit.isdigit() else 150
+
+    conn = get_connection(autocommit=True)
+    try:
+        with conn.cursor() as cur:
+            payload = _fetch_admin_sessions_payload(
+                cur,
+                current_session_id=current_session_id,
+                status_filter=status_filter,
+                query_text=query_text,
+                limit=limit,
+            )
+        return jsonify({"success": True, **payload})
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/admin-sessions/<int:session_row_id>/restrict", methods=["POST"])
+@admin_required
+def admin_toggle_session_restrict(session_row_id):
+    """Restricts or unrestricts a specific admin session (Owner Admin only)."""
+    if not _is_owner_admin():
+        return jsonify({"success": False, "error": f"Only {Config.OWNER_ADMIN_NAME} admin can restrict admin sessions."}), 403
+
+    owner_name, current_session_id = _get_admin_actor()
+    data = request.get_json(silent=True) or {}
+    action = (data.get("action") or "restrict").strip().lower()
+    if action not in ("restrict", "unrestrict"):
+        return jsonify({"success": False, "error": "Invalid action."}), 400
+    reason = (data.get("reason") or "").strip()[:255]
+    utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM admin_sessions WHERE id = %s FOR UPDATE", (session_row_id,))
+            target = cur.fetchone()
+            if not target:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Admin session record not found."}), 404
+
+            if (target.get("session_id") or "").strip() == current_session_id:
+                conn.rollback()
+                return jsonify({"success": False, "error": "You cannot restrict your own current active session."}), 400
+
+            if int(target.get("is_owner") or 0) == 1:
+                conn.rollback()
+                return jsonify({"success": False, "error": f"{Config.OWNER_ADMIN_NAME} owner sessions cannot be restricted."}), 400
+
+            target_label = target.get("admin_id") or f"Session #{session_row_id}"
+            if action == "restrict":
+                final_reason = reason or f"Restricted by {owner_name} admin."
+                cur.execute(
+                    """
+                    UPDATE admin_sessions
+                    SET is_restricted = 1,
+                        status = 'RESTRICTED',
+                        restricted_reason = %s,
+                        restricted_by = %s,
+                        restricted_at = %s
+                    WHERE id = %s
+                    """,
+                    (final_reason, owner_name[:100], utc_now, session_row_id),
+                )
+                _log_admin_audit_tx(
+                    cur,
+                    category="important",
+                    action="ADMIN_SESSION_RESTRICTED",
+                    title=f"Restricted Admin {target_label}",
+                    details=f"Session {target.get('ip_address') or ''} ({target.get('browser_os') or ''}) restricted. {final_reason}".strip(),
+                    target_label=target_label,
+                )
+            else:
+                next_status = "LOGGED_OUT" if target.get("logged_out_at") is not None else "ACTIVE"
+                cur.execute(
+                    """
+                    UPDATE admin_sessions
+                    SET is_restricted = 0,
+                        status = %s,
+                        restricted_reason = NULL,
+                        restricted_by = NULL,
+                        restricted_at = NULL
+                    WHERE id = %s
+                    """,
+                    (next_status, session_row_id),
+                )
+                _log_admin_audit_tx(
+                    cur,
+                    category="important",
+                    action="ADMIN_SESSION_UNRESTRICTED",
+                    title=f"Unrestricted Admin {target_label}",
+                    details=f"Removed restriction for {target_label}.",
+                    target_label=target_label,
+                )
+
+            payload = _fetch_admin_sessions_payload(cur, current_session_id=current_session_id)
+        conn.commit()
+        return jsonify({"success": True, "action": action, **payload})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/admin-sessions/restrict-all-others", methods=["POST"])
+@admin_required
+def admin_restrict_all_other_sessions():
+    """Immediately restricts all currently active non-owner admin sessions."""
+    if not _is_owner_admin():
+        return jsonify({"success": False, "error": f"Only {Config.OWNER_ADMIN_NAME} admin can restrict admin sessions."}), 403
+
+    owner_name, current_session_id = _get_admin_actor()
+    utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+    reason = f"Restricted by {owner_name} admin."
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE admin_sessions
+                SET is_restricted = 1,
+                    status = 'RESTRICTED',
+                    restricted_reason = %s,
+                    restricted_by = %s,
+                    restricted_at = %s
+                WHERE is_owner = 0
+                  AND session_id != %s
+                  AND is_restricted = 0
+                  AND status = 'ACTIVE'
+                """,
+                (reason, owner_name[:100], utc_now, current_session_id),
+            )
+            affected_count = cur.rowcount
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="ADMIN_ALL_OTHERS_RESTRICTED",
+                title="Restricted All Other Active Admin Sessions",
+                details=f"Restricted {affected_count} active non-owner admin session(s).",
+            )
+            payload = _fetch_admin_sessions_payload(cur, current_session_id=current_session_id)
+        conn.commit()
+        return jsonify({"success": True, "affected_count": affected_count, **payload})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/admin-sessions/toggle-lock", methods=["POST"])
+@admin_required
+def admin_toggle_other_logins_lock():
+    """Toggles whether non-owner admins are blocked from logging in or accessing the panel."""
+    if not _is_owner_admin():
+        return jsonify({"success": False, "error": f"Only {Config.OWNER_ADMIN_NAME} admin can change admin access lock."}), 403
+
+    owner_name, current_session_id = _get_admin_actor()
+    utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT setting_value FROM settings WHERE setting_key = 'restrict_other_admin_logins' LIMIT 1"
+            )
+            row = cur.fetchone()
+            currently_locked = (
+                str(row.get("setting_value") if row else "false").strip().lower()
+                in ("1", "true", "yes", "on")
+            )
+            new_locked = not currently_locked
+            new_val = "true" if new_locked else "false"
+            cur.execute(
+                """
+                INSERT INTO settings (setting_key, setting_value)
+                VALUES ('restrict_other_admin_logins', %s)
+                ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                """,
+                (new_val,),
+            )
+
+            affected_count = 0
+            if new_locked:
+                cur.execute(
+                    """
+                    UPDATE admin_sessions
+                    SET is_restricted = 1,
+                        status = 'RESTRICTED',
+                        restricted_reason = %s,
+                        restricted_by = %s,
+                        restricted_at = %s
+                    WHERE is_owner = 0
+                      AND session_id != %s
+                      AND is_restricted = 0
+                      AND status = 'ACTIVE'
+                    """,
+                    (
+                        f"Other admin logins locked by {owner_name} admin.",
+                        owner_name[:100],
+                        utc_now,
+                        current_session_id,
+                    ),
+                )
+                affected_count = cur.rowcount
+
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="ADMIN_LOGINS_RESTRICTED" if new_locked else "ADMIN_LOGINS_ALLOWED",
+                title=(
+                    "Restricted All Other Admin Logins (Owner-Only Mode)"
+                    if new_locked
+                    else "Allowed Other Admin Logins"
+                ),
+                details=(
+                    f"Blocked non-owner logins and restricted {affected_count} active session(s)."
+                    if new_locked
+                    else "Non-owner admins can sign in again."
+                ),
+            )
+            payload = _fetch_admin_sessions_payload(cur, current_session_id=current_session_id)
+        conn.commit()
+        return jsonify({"success": True, "affected_count": affected_count, **payload})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/admin-sessions", methods=["DELETE"])
+@admin_required
+def admin_clear_sessions_history():
+    """Clears historical admin login session records (preserving the current active owner session) with double verification."""
+    if not _is_owner_admin():
+        return jsonify({"success": False, "error": f"Only {Config.OWNER_ADMIN_NAME} admin can manage admin login logs."}), 403
+    err_resp = _verify_double_delete_request("DELETE", "admin login session logs")
+    if err_resp:
+        return err_resp
+    _, current_session_id = _get_admin_actor()
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM admin_sessions WHERE session_id != %s", (current_session_id,))
+            deleted_count = cur.rowcount
+            _log_admin_audit_tx(
+                cur,
+                category="important",
+                action="ADMIN_SESSION_LOGS_CLEARED",
+                title="Cleared Admin Login Session Logs",
+                details=f"Removed {deleted_count} historical admin login session record(s).",
+            )
+            payload = _fetch_admin_sessions_payload(cur, current_session_id=current_session_id)
+        conn.commit()
+        return jsonify({"success": True, "deleted_count": deleted_count, **payload})
+    except Exception as exc:
+        conn.rollback()
         return jsonify({"success": False, "error": str(exc)}), 500
     finally:
         conn.close()

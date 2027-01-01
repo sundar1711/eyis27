@@ -2235,3 +2235,88 @@ table.data-table tr:hover td {
   color: var(--text-secondary);
   word-break: break-word;
 }
+
+/* Admin Sessions Status Icon Badge & Modal (Owner Admin Only) */
+.admin-sessions-count-badge {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.45);
+}
+
+.admin-session-access-bar {
+  margin-top: 12px;
+  padding: 10px 13px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-session-item {
+  border: 1px solid var(--border-subtle);
+  border-left: 3.5px solid var(--cobalt-bright);
+  border-radius: 10px;
+  padding: 11px 13px;
+  background: var(--surface-muted);
+}
+
+.admin-session-item.is-online {
+  border-left-color: #22c55e;
+}
+
+.admin-session-item.is-idle {
+  border-left-color: #f59e0b;
+}
+
+.admin-session-item.is-restricted {
+  border-left-color: #ef4444;
+}
+
+.admin-session-item.is-logged-out {
+  border-left-color: #64748b;
+  opacity: 0.88;
+}
+
+.admin-session-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #22c55e;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.admin-session-time-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 4px 14px;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.admin-session-footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-subtle);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}

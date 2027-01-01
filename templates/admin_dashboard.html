@@ -20,6 +20,26 @@
       {% endif %}
     </div>
     <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+      {% if is_owner_admin %}
+      <button
+        type="button"
+        id="adminSessionsOpenBtn"
+        class="admin-history-icon-btn"
+        title="Admins Logged-In Status &amp; Restrict"
+        aria-label="Admins Logged-In Status &amp; Restrict"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          <circle cx="12" cy="10" r="2.5"></circle>
+          <path d="M8.5 16.2a4.5 4.5 0 0 1 7 0"></path>
+        </svg>
+        <span
+          id="adminSessionsCountBadge"
+          class="admin-sessions-count-badge"
+          style="{% if not admin_sessions_online_count %}display: none;{% endif %}"
+        >{{ admin_sessions_online_count if admin_sessions_online_count <= 99 else '99+' }}</span>
+      </button>
+      {% endif %}
       {% if can_view_visitors %}
       <button
         type="button"
@@ -3338,6 +3358,116 @@ function doPost(e) {
 </div>
 {% endif %}
 
+{% if is_owner_admin %}
+<!-- Admins Logged-In Status & Access Control Modal (Owner Admin Only) -->
+<div class="modal-backdrop" id="adminSessionsModal">
+  <div class="modal-dialog" style="max-width: 860px;">
+    <div class="modal-header">
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <h3 class="modal-title" style="display: inline-flex; align-items: center; gap: 8px;">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <circle cx="12" cy="10" r="2.5"></circle>
+            <path d="M8.5 16.2a4.5 4.5 0 0 1 7 0"></path>
+          </svg>
+          Admins Logged-In Status &amp; Access Control
+        </h3>
+        <span class="event-badge badge-success" style="font-size: 0.72rem;">Live &bull; 10s Sync</span>
+      </div>
+      <button type="button" class="modal-close" id="adminSessionsCloseBtn" aria-label="Close Admin Sessions">&times;</button>
+    </div>
+
+    <div class="admin-visitors-summary-grid">
+      <div class="sub-panel-box admin-visitors-summary-tile">
+        <div class="admin-visitors-stat-label">Online Now</div>
+        <div class="admin-visitors-stat-value" id="adminSessionStatOnline">{{ admin_sessions_online_count|default(0) }}</div>
+      </div>
+      <div class="sub-panel-box admin-visitors-summary-tile">
+        <div class="admin-visitors-stat-label">Active Sessions</div>
+        <div class="admin-visitors-stat-value" id="adminSessionStatActive">0</div>
+      </div>
+      <div class="sub-panel-box admin-visitors-summary-tile">
+        <div class="admin-visitors-stat-label">Restricted</div>
+        <div class="admin-visitors-stat-value" id="adminSessionStatRestricted">0</div>
+      </div>
+      <div class="sub-panel-box admin-visitors-summary-tile">
+        <div class="admin-visitors-stat-label">Total Logins</div>
+        <div class="admin-visitors-stat-value" id="adminSessionStatTotal">0</div>
+      </div>
+    </div>
+
+    <div class="sub-panel-box admin-session-access-bar">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <span style="font-size: 0.84rem; font-weight: 700; color: var(--text-strong);">Other Admin Access:</span>
+        <span
+          id="adminSessionsLockBadge"
+          class="event-badge {% if restrict_other_admin_logins %}badge-danger{% else %}badge-success{% endif %}"
+          style="font-size: 0.74rem; font-weight: 700;"
+        >
+          {% if restrict_other_admin_logins %}RESTRICTED ({{ owner_admin_name|upper }} ONLY){% else %}ALLOWED{% endif %}
+        </span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <button
+          type="button"
+          id="adminSessionsToggleLockBtn"
+          class="btn btn-sm {% if restrict_other_admin_logins %}btn-secondary{% else %}btn-danger{% endif %}"
+          style="padding: 5px 11px; font-size: 0.78rem;"
+        >
+          {% if restrict_other_admin_logins %}Allow Other Admin Logins{% else %}Restrict All Other Logins{% endif %}
+        </button>
+        <button
+          type="button"
+          id="adminSessionsRestrictAllBtn"
+          class="btn btn-danger btn-sm"
+          style="padding: 5px 11px; font-size: 0.78rem;"
+        >
+          Restrict Active Others
+        </button>
+      </div>
+    </div>
+
+    <div class="admin-history-toolbar" style="margin-top: 12px;">
+      <div class="admin-history-filter-tabs" id="adminSessionsFilterTabs" role="group" aria-label="Filter admin sessions">
+        <button type="button" class="admin-history-filter-btn active" data-session-status="all">All</button>
+        <button type="button" class="admin-history-filter-btn" data-session-status="online">Online</button>
+        <button type="button" class="admin-history-filter-btn" data-session-status="active">Active / Idle</button>
+        <button type="button" class="admin-history-filter-btn" data-session-status="restricted">Restricted</button>
+        <button type="button" class="admin-history-filter-btn" data-session-status="logged_out">Logged Out</button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <input
+          type="search"
+          id="adminSessionsSearchInput"
+          class="form-control"
+          placeholder="Search Admin ID, IP, device..."
+          style="width: 205px; padding: 5px 10px; font-size: 0.8rem;"
+        />
+        <button type="button" class="btn btn-secondary btn-sm" id="adminSessionsRefreshBtn" style="padding: 5px 10px; font-size: 0.78rem;">
+          Refresh
+        </button>
+        <button type="button" class="btn btn-danger btn-sm" id="adminSessionsClearBtn" style="padding: 5px 10px; font-size: 0.78rem;">
+          Clear Logs
+        </button>
+      </div>
+    </div>
+
+    <div id="adminSessionsList" class="admin-history-list">
+      <div style="text-align: center; padding: 24px; color: var(--text-muted); font-size: 0.88rem;">
+        Loading admin login sessions...
+      </div>
+    </div>
+
+    <div class="modal-actions" style="justify-content: space-between; align-items: center;">
+      <span id="adminSessionsStatusText" style="font-size: 0.78rem; color: var(--text-muted);">
+        Shows logged-in time, last active time, session duration, device/IP, and restrict controls.
+      </span>
+      <button type="button" class="btn btn-secondary btn-sm" id="adminSessionsFooterCloseBtn">Close</button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 <!-- Generic Removal / Deletion Step 1 Modal (Double Verification 1/2) -->
 <div class="modal-backdrop" id="doubleDeleteStep1Modal" style="z-index: 1050;">
   <div class="modal-dialog">
@@ -3393,5 +3523,8 @@ function doPost(e) {
 <script src="{{ static_v('js/admin_notifications.js') }}"></script>
 {% if can_view_visitors %}
 <script src="{{ static_v('js/admin_visitors.js') }}"></script>
+{% endif %}
+{% if is_owner_admin %}
+<script src="{{ static_v('js/admin_sessions.js') }}"></script>
 {% endif %}
 {% endblock %}
