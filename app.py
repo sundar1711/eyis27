@@ -1169,8 +1169,8 @@ def _sync_and_verify_admin_session():
 
 
 def _can_view_visitors():
-    """Any authenticated admin can view and manage site visitor logs."""
-    return _is_admin_authenticated()
+    """Only the owner admin (Sundar) is permitted to view and manage site visitor logs."""
+    return _is_owner_admin()
 
 
 def _is_admin_json_request():
@@ -3525,6 +3525,8 @@ def _verify_double_delete_request(expected_phrase="DELETE", action_label="this i
 @admin_required
 def admin_clear_audit_logs():
     """Clears all recorded admin change history logs while preserving AUTO_INCREMENT."""
+    if not _is_owner_admin():
+        return jsonify({"success": False, "error": f"Only {Config.OWNER_ADMIN_NAME} admin can clear admin history logs."}), 403
     err_resp = _verify_double_delete_request("DELETE", "admin history logs")
     if err_resp:
         return err_resp
@@ -3579,7 +3581,7 @@ def _format_page_visit_row(row):
 def admin_get_visitors():
     """Returns page visitor logs and summary counts for the Admin Visitors modal."""
     if not _can_view_visitors():
-        return jsonify({"success": False, "error": "Admin authentication required to view page visitor logs."}), 403
+        return jsonify({"success": False, "error": f"Only {Config.OWNER_ADMIN_NAME} admin can view page visitor logs."}), 403
     page_filter = (request.args.get("page") or "all").strip()
     query_text = (request.args.get("q") or "").strip()
     raw_limit = (request.args.get("limit") or "150").strip()
@@ -3734,7 +3736,7 @@ def admin_get_visitors():
 def admin_clear_visitors():
     """Clears all recorded page visitor logs with double verification."""
     if not _can_view_visitors():
-        return jsonify({"success": False, "error": "Admin authentication required to manage page visitor logs."}), 403
+        return jsonify({"success": False, "error": f"Only {Config.OWNER_ADMIN_NAME} admin can manage page visitor logs."}), 403
     err_resp = _verify_double_delete_request("DELETE", "visitor logs")
     if err_resp:
         return err_resp
