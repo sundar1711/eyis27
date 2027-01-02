@@ -509,6 +509,7 @@ def ensure_database_and_tables():
                   `page_path` VARCHAR(255) NOT NULL,
                   `page_label` VARCHAR(120) NOT NULL,
                   `ip_address` VARCHAR(64) NOT NULL DEFAULT '',
+                  `visitor_location` VARCHAR(200) NOT NULL DEFAULT '',
                   `device_type` VARCHAR(32) NOT NULL DEFAULT 'Desktop',
                   `browser_os` VARCHAR(120) NOT NULL DEFAULT '',
                   `user_agent` VARCHAR(500) NOT NULL DEFAULT '',
@@ -522,6 +523,19 @@ def ensure_database_and_tables():
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """
             )
+            cur.execute(
+                """
+                SELECT COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = %s AND TABLE_NAME = 'page_visits'
+                """,
+                (Config.MYSQL_DB,),
+            )
+            visit_cols = {r["COLUMN_NAME"] for r in cur.fetchall()}
+            if "visitor_location" not in visit_cols:
+                cur.execute(
+                    "ALTER TABLE `page_visits` ADD COLUMN `visitor_location` VARCHAR(200) NOT NULL DEFAULT '' AFTER `ip_address`"
+                )
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS `admin_sessions` (

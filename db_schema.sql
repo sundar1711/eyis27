@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS `page_visits` (
   `page_path` VARCHAR(255) NOT NULL,
   `page_label` VARCHAR(120) NOT NULL,
   `ip_address` VARCHAR(64) NOT NULL DEFAULT '',
+  `visitor_location` VARCHAR(200) NOT NULL DEFAULT '',
   `device_type` VARCHAR(32) NOT NULL DEFAULT 'Desktop',
   `browser_os` VARCHAR(120) NOT NULL DEFAULT '',
   `user_agent` VARCHAR(500) NOT NULL DEFAULT '',

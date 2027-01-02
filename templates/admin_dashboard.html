@@ -7,8 +7,13 @@
   <div class="team-topbar-inner">
     <div class="team-identity">
       <span class="lot-pill">Admin Panel</span>
-      <span class="event-badge badge-success" style="font-weight: 700;">
-        {% if is_owner_admin %}Admin: {{ admin_id }}{% else %}Admin ID: {{ admin_id }}{% endif %}
+      <span
+        id="adminTopbarIdentityBadge"
+        data-is-owner="{{ '1' if is_owner_admin else '0' }}"
+        class="event-badge badge-success"
+        style="font-weight: 700;"
+      >
+        {% if is_owner_admin %}Admin: {{ admin_id }}{% else %}{% if admin_id and admin_id.upper().startswith('ADM-') %}Admin ID: {{ admin_id }}{% else %}Admin: {{ admin_id }}{% endif %}{% endif %}
       </span>
       <span style="font-size: 0.92rem;" class="text-primary">{{ event_title }} — Department of Information Technology</span>
       {% if eyis_ended %}
@@ -3339,8 +3344,8 @@ function doPost(e) {
           type="search"
           id="adminVisitorsSearchInput"
           class="form-control"
-          placeholder="Search team, email, IP, device..."
-          style="width: 210px; padding: 5px 10px; font-size: 0.8rem;"
+          placeholder="Search team, email, location, IP, device..."
+          style="width: 230px; padding: 5px 10px; font-size: 0.8rem;"
         />
         <button type="button" class="btn btn-secondary btn-sm" id="adminVisitorsRefreshBtn" style="padding: 5px 10px; font-size: 0.78rem;">
           Refresh

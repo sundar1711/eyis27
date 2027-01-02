@@ -150,6 +150,7 @@
 
         const metaParts = [
           "<strong>Page:</strong> <code>" + escapeHtml(v.page_path || "/") + "</code>",
+          "<strong>Location:</strong> " + escapeHtml(v.visitor_location || "Unknown"),
           "<strong>IP:</strong> " + escapeHtml(v.ip_address || "Unknown"),
         ];
         if (v.browser_os) {

@@ -27,6 +27,7 @@
   let activeStatusFilter = "all";
   let currentLockState = false;
   let inFlight = false;
+  let editingSessionId = null;
   let searchTimer = null;
   let refreshTimer = null;
 
@@ -135,9 +136,12 @@
         const lastSeenStr =
           escapeHtml(s.last_seen_at_ist || "—") + (lastRel ? " (" + escapeHtml(lastRel) + ")" : "");
 
+        const rawAdminId = String(s.admin_id || "Admin");
         const adminBadgeText = s.is_owner
-          ? "Owner: " + escapeHtml(s.admin_id || "Sundar")
-          : "Admin ID: " + escapeHtml(s.admin_id || "Admin");
+          ? "Owner: " + escapeHtml(rawAdminId)
+          : rawAdminId.toUpperCase().startsWith("ADM-")
+            ? "Admin ID: " + escapeHtml(rawAdminId)
+            : "Admin: " + escapeHtml(rawAdminId);
         const adminBadgeClass = s.is_owner ? "badge-success" : "";
 
         const currentBadge = s.is_current
@@ -178,24 +182,56 @@
           : "";
 
         let actionHtml = "";
+        let renameHtml = "";
         if (s.is_current) {
           actionHtml = '<span style="font-size: 0.76rem; color: var(--text-accent); font-weight: 600;">Active Owner Session</span>';
         } else if (s.is_owner) {
           actionHtml = '<span style="font-size: 0.76rem; color: var(--text-muted);">Owner Device (Protected)</span>';
-        } else if (s.is_restricted) {
-          actionHtml =
-            '<button type="button" class="btn btn-secondary btn-sm js-admin-session-unrestrict" data-session-id="' +
-            Number(s.id) +
-            '" data-admin-label="' +
-            escapeHtml(s.admin_id || "Admin") +
-            '" style="padding: 4px 10px; font-size: 0.76rem;">Allow / Unrestrict</button>';
         } else {
+          const rowIdNum = Number(s.id);
+          const editBtnHtml =
+            '<button type="button" class="btn btn-secondary btn-sm js-admin-session-edit-name" data-session-id="' +
+            rowIdNum +
+            '" data-current-name="' +
+            escapeHtml(rawAdminId) +
+            '" style="padding: 4px 10px; font-size: 0.76rem; display: inline-flex; align-items: center; gap: 4px;">' +
+            '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            '<path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>' +
+            "</svg>" +
+            "Edit Name</button>";
+
+          const restrictBtnHtml = s.is_restricted
+            ? '<button type="button" class="btn btn-secondary btn-sm js-admin-session-unrestrict" data-session-id="' +
+              rowIdNum +
+              '" data-admin-label="' +
+              escapeHtml(rawAdminId) +
+              '" style="padding: 4px 10px; font-size: 0.76rem;">Allow / Unrestrict</button>'
+            : '<button type="button" class="btn btn-danger btn-sm js-admin-session-restrict" data-session-id="' +
+              rowIdNum +
+              '" data-admin-label="' +
+              escapeHtml(rawAdminId) +
+              '" style="padding: 4px 10px; font-size: 0.76rem;">Restrict</button>';
+
           actionHtml =
-            '<button type="button" class="btn btn-danger btn-sm js-admin-session-restrict" data-session-id="' +
-            Number(s.id) +
-            '" data-admin-label="' +
-            escapeHtml(s.admin_id || "Admin") +
-            '" style="padding: 4px 10px; font-size: 0.76rem;">Restrict</button>';
+            '<div style="display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center;">' +
+            editBtnHtml +
+            restrictBtnHtml +
+            "</div>";
+
+          if (editingSessionId === rowIdNum) {
+            renameHtml =
+              '<div class="admin-session-rename-row" data-rename-row="' +
+              rowIdNum +
+              '">' +
+              '  <input type="text" class="form-control js-admin-session-name-input" value="' +
+              escapeHtml(rawAdminId) +
+              '" maxlength="60" placeholder="Enter admin name (2-60 chars)" aria-label="Edit admin name" />' +
+              '  <button type="button" class="btn btn-primary btn-sm js-admin-session-name-save" data-session-id="' +
+              rowIdNum +
+              '" style="padding: 4px 10px; font-size: 0.76rem;">Save</button>' +
+              '  <button type="button" class="btn btn-secondary btn-sm js-admin-session-name-cancel" style="padding: 4px 10px; font-size: 0.76rem;">Cancel</button>' +
+              "</div>";
+          }
         }
 
         return (
@@ -221,6 +257,7 @@
           durationLabel +
           "</span>" +
           "  </div>" +
+          renameHtml +
           '  <div class="admin-session-time-grid">' +
           "    <div><strong>Logged In:</strong> " +
           loggedInStr +
@@ -267,7 +304,64 @@
         handleSessionRestrictAction(sid, label, "unrestrict", this);
       });
     });
+
+    listEl.querySelectorAll(".js-admin-session-edit-name").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const sid = Number(this.dataset.sessionId);
+        if (editingSessionId === sid) {
+          editingSessionId = null;
+          renderSessions(lastRenderedSessions);
+          startAutoRefresh();
+        } else {
+          editingSessionId = sid;
+          stopAutoRefresh();
+          renderSessions(lastRenderedSessions);
+          const inputEl = listEl.querySelector('.admin-session-rename-row[data-rename-row="' + sid + '"] .js-admin-session-name-input');
+          if (inputEl) {
+            inputEl.focus();
+            inputEl.select();
+          }
+        }
+      });
+    });
+
+    listEl.querySelectorAll(".js-admin-session-name-cancel").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        editingSessionId = null;
+        renderSessions(lastRenderedSessions);
+        startAutoRefresh();
+      });
+    });
+
+    listEl.querySelectorAll(".js-admin-session-name-save").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const sid = Number(this.dataset.sessionId);
+        const rowEl = listEl.querySelector('.admin-session-rename-row[data-rename-row="' + sid + '"]');
+        const inputEl = rowEl ? rowEl.querySelector(".js-admin-session-name-input") : null;
+        const newName = inputEl ? inputEl.value.trim() : "";
+        handleSessionRenameAction(sid, newName, this);
+      });
+    });
+
+    listEl.querySelectorAll(".js-admin-session-name-input").forEach(function (inp) {
+      inp.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          const rowEl = this.closest(".admin-session-rename-row");
+          const saveBtn = rowEl ? rowEl.querySelector(".js-admin-session-name-save") : null;
+          if (saveBtn) saveBtn.click();
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          editingSessionId = null;
+          renderSessions(lastRenderedSessions);
+          startAutoRefresh();
+        }
+      });
+    });
   }
+
+  let lastRenderedSessions = [];
 
   async function fetchAdminSessions(silent) {
     if (inFlight) return;
@@ -292,7 +386,8 @@
       if (!data || !data.success) return;
 
       updateSummaryAndLock(data);
-      renderSessions(data.sessions || []);
+      lastRenderedSessions = data.sessions || [];
+      renderSessions(lastRenderedSessions);
 
       if (statusText) {
         const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -302,6 +397,55 @@
       // Keep UI undisturbed on transient errors
     } finally {
       inFlight = false;
+    }
+  }
+
+  async function handleSessionRenameAction(rowId, newName, btnEl) {
+    if (!rowId) return;
+    const cleaned = (newName || "").replace(/\s+/g, " ").trim();
+    if (cleaned.length < 2 || cleaned.length > 60) {
+      if (typeof window.showAdminToast === "function") {
+        window.showAdminToast("Admin name must be between 2 and 60 characters.", true);
+      }
+      return;
+    }
+    const origText = btnEl ? btnEl.textContent : "";
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "Saving...";
+    }
+    try {
+      const resp = await fetch("/admin/api/admin-sessions/" + encodeURIComponent(rowId) + "/rename", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ admin_name: cleaned }),
+      });
+      const data = await resp.json().catch(function () { return {}; });
+      if (!resp.ok || !data.success) {
+        if (typeof window.showAdminToast === "function") {
+          window.showAdminToast(data.error || "Could not update admin name.", true);
+        }
+        return;
+      }
+      editingSessionId = null;
+      updateSummaryAndLock(data);
+      lastRenderedSessions = data.sessions || [];
+      renderSessions(lastRenderedSessions);
+      startAutoRefresh();
+      if (typeof window.showAdminToast === "function") {
+        window.showAdminToast("Updated admin name to " + (data.new_name || cleaned) + ".");
+      }
+    } catch (_) {
+      if (typeof window.showAdminToast === "function") {
+        window.showAdminToast("Network error while updating admin name.", true);
+      }
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = origText;
+      }
     }
   }
 
@@ -500,7 +644,7 @@
   function startAutoRefresh() {
     stopAutoRefresh();
     refreshTimer = setInterval(function () {
-      if (modal.classList.contains("open")) {
+      if (modal.classList.contains("open") && editingSessionId === null) {
         fetchAdminSessions(true);
       }
     }, REFRESH_INTERVAL_MS);
@@ -514,12 +658,14 @@
   }
 
   function openSessionsModal() {
+    editingSessionId = null;
     modal.classList.add("open");
     fetchAdminSessions(false);
     startAutoRefresh();
   }
 
   function closeSessionsModal() {
+    editingSessionId = null;
     modal.classList.remove("open");
     stopAutoRefresh();
   }

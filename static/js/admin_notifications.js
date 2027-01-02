@@ -251,6 +251,16 @@
       const data = await resp.json();
       if (!data || !data.success) return;
 
+      if (data.current_admin_id) {
+        const identityBadge = document.getElementById("adminTopbarIdentityBadge");
+        if (identityBadge && identityBadge.dataset.isOwner !== "1") {
+          const curId = String(data.current_admin_id);
+          identityBadge.textContent = curId.toUpperCase().startsWith("ADM-")
+            ? "Admin ID: " + curId
+            : "Admin: " + curId;
+        }
+      }
+
       if (typeof data.latest_id === "number" && data.latest_id > lastSeenId) {
         lastSeenId = data.latest_id;
       }
@@ -298,6 +308,16 @@
       if (!resp.ok) return;
       const data = await resp.json();
       if (!data || !data.success) return;
+
+      if (data.current_admin_id) {
+        const identityBadge = document.getElementById("adminTopbarIdentityBadge");
+        if (identityBadge && identityBadge.dataset.isOwner !== "1") {
+          const curId = String(data.current_admin_id);
+          identityBadge.textContent = curId.toUpperCase().startsWith("ADM-")
+            ? "Admin ID: " + curId
+            : "Admin: " + curId;
+        }
+      }
 
       if (typeof data.online_admins_count === "number") {
         const sessionsBadge = document.getElementById("adminSessionsCountBadge");

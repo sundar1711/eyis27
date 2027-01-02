@@ -1,6 +1,7 @@
 import csv
 import hmac
 import io
+import ipaddress
 import json
 import mimetypes
 import os
@@ -9,8 +10,12 @@ import shutil
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
@@ -203,6 +208,197 @@ def _extract_client_ip():
     return (request.remote_addr or "")[:64]
 
 
+_IP_GEO_CACHE = {}
+_IP_GEO_LOCK = threading.Lock()
+_INFLIGHT_GEO_IPS = set()
+
+
+def _normalize_ip_for_geo(raw_ip):
+    text = (raw_ip or "").strip()
+    if not text:
+        return "", False
+    if text.startswith("[") and "]" in text:
+        text = text[1:text.index("]")]
+    elif text.count(":") == 1 and "." in text:
+        text = text.split(":", 1)[0]
+    try:
+        ip_obj = ipaddress.ip_address(text)
+    except ValueError:
+        return "", False
+    if getattr(ip_obj, "ipv4_mapped", None) is not None:
+        ip_obj = ip_obj.ipv4_mapped
+    is_local = (
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_reserved
+        or ip_obj.is_multicast
+        or ip_obj.is_unspecified
+    )
+    return str(ip_obj), is_local
+
+
+def _format_geo_parts(*parts):
+    cleaned = []
+    seen_low = set()
+    for part in parts:
+        val = " ".join(str(part or "").strip().split())
+        if not val:
+            continue
+        low = val.lower()
+        if low in seen_low:
+            continue
+        seen_low.add(low)
+        cleaned.append(val)
+    return ", ".join(cleaned)[:200]
+
+
+def _extract_header_geo_location():
+    cf_city = urllib.parse.unquote((request.headers.get("CF-IPCity") or "").strip())
+    cf_region = urllib.parse.unquote((request.headers.get("CF-Region") or "").strip())
+    cf_country = urllib.parse.unquote((request.headers.get("CF-IPCountry") or "").strip())
+    if cf_country.upper() in ("XX", "T1"):
+        cf_country = ""
+    if cf_city or cf_region or cf_country:
+        loc = _format_geo_parts(cf_city, cf_region, cf_country)
+        if loc:
+            return loc
+
+    v_city = urllib.parse.unquote((request.headers.get("X-Vercel-IP-City") or "").strip())
+    v_region = urllib.parse.unquote((request.headers.get("X-Vercel-IP-Country-Region") or "").strip())
+    v_country = urllib.parse.unquote((request.headers.get("X-Vercel-IP-Country") or "").strip())
+    if v_city or v_region or v_country:
+        loc = _format_geo_parts(v_city, v_region, v_country)
+        if loc:
+            return loc
+    return ""
+
+
+def _get_cached_ip_location(raw_ip):
+    clean_ip, is_local = _normalize_ip_for_geo(raw_ip)
+    if not clean_ip:
+        return "", True
+    if is_local:
+        return "Localhost / Private Network", True
+    now_ts = time.time()
+    with _IP_GEO_LOCK:
+        entry = _IP_GEO_CACHE.get(clean_ip)
+        if entry is not None:
+            expires_at, loc = entry
+            if expires_at > now_ts:
+                return loc, True
+            _IP_GEO_CACHE.pop(clean_ip, None)
+    return "", False
+
+
+def _cache_ip_location(clean_ip, location_str, ttl_seconds):
+    now_ts = time.time()
+    with _IP_GEO_LOCK:
+        if len(_IP_GEO_CACHE) > 2500:
+            expired = [k for k, (exp, _) in _IP_GEO_CACHE.items() if exp <= now_ts]
+            for k in expired:
+                _IP_GEO_CACHE.pop(k, None)
+            if len(_IP_GEO_CACHE) > 2500:
+                for k in list(_IP_GEO_CACHE.keys())[:500]:
+                    _IP_GEO_CACHE.pop(k, None)
+        _IP_GEO_CACHE[clean_ip] = (now_ts + ttl_seconds, location_str)
+
+
+def _lookup_ip_location_remote(clean_ip):
+    if not clean_ip:
+        return ""
+    encoded_ip = urllib.parse.quote(clean_ip, safe="")
+    providers = [
+        (
+            f"https://ipwho.is/{encoded_ip}?fields=success,city,region,country",
+            lambda d: _format_geo_parts(d.get("city"), d.get("region"), d.get("country"))
+            if d.get("success") is True
+            else "",
+        ),
+        (
+            f"http://ip-api.com/json/{encoded_ip}?fields=status,city,regionName,country",
+            lambda d: _format_geo_parts(d.get("city"), d.get("regionName"), d.get("country"))
+            if str(d.get("status") or "").lower() == "success"
+            else "",
+        ),
+        (
+            f"https://ipapi.co/{encoded_ip}/json/",
+            lambda d: _format_geo_parts(d.get("city"), d.get("region"), d.get("country_name"))
+            if not d.get("error")
+            else "",
+        ),
+    ]
+    for url, parser in providers:
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "EYIS-Portal/1.0", "Accept": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=2.5) as resp:
+                if getattr(resp, "status", 200) != 200:
+                    continue
+                payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+                if isinstance(payload, dict):
+                    loc = parser(payload)
+                    if loc:
+                        _cache_ip_location(clean_ip, loc, 43200)
+                        return loc
+        except Exception:
+            continue
+    _cache_ip_location(clean_ip, "", 600)
+    return ""
+
+
+def _resolve_ip_location_sync(raw_ip):
+    clean_ip, is_local = _normalize_ip_for_geo(raw_ip)
+    if not clean_ip:
+        return ""
+    if is_local:
+        return "Localhost / Private Network"
+    cached_loc, hit = _get_cached_ip_location(clean_ip)
+    if hit:
+        return cached_loc
+    return _lookup_ip_location_remote(clean_ip)
+
+
+def _schedule_visitor_location_lookup(raw_ip):
+    clean_ip, is_local = _normalize_ip_for_geo(raw_ip)
+    if not clean_ip or is_local:
+        return
+    with _IP_GEO_LOCK:
+        if clean_ip in _INFLIGHT_GEO_IPS:
+            return
+        _INFLIGHT_GEO_IPS.add(clean_ip)
+
+    def _worker():
+        try:
+            loc = _lookup_ip_location_remote(clean_ip)
+            if loc:
+                conn_geo = None
+                try:
+                    conn_geo = get_connection(autocommit=True)
+                    with conn_geo.cursor() as cur_geo:
+                        cur_geo.execute(
+                            """
+                            UPDATE page_visits
+                            SET visitor_location = %s
+                            WHERE (ip_address = %s OR ip_address = %s)
+                              AND (visitor_location IS NULL OR visitor_location = '')
+                            """,
+                            (loc, raw_ip, clean_ip),
+                        )
+                except Exception:
+                    pass
+                finally:
+                    if conn_geo is not None:
+                        conn_geo.close()
+        finally:
+            with _IP_GEO_LOCK:
+                _INFLIGHT_GEO_IPS.discard(clean_ip)
+
+    threading.Thread(target=_worker, name="VisitorGeoLookupThread", daemon=True).start()
+
+
 def _parse_user_agent(ua_raw):
     ua = (ua_raw or "").strip()
     ua_low = ua.lower()
@@ -363,6 +559,14 @@ def _track_public_page_visit(response):
             )
 
         ip_address = _extract_client_ip()
+        header_loc = _extract_header_geo_location()
+        visitor_location, geo_cached = _get_cached_ip_location(ip_address)
+        if not visitor_location and header_loc:
+            visitor_location = header_loc
+            clean_ip, is_local = _normalize_ip_for_geo(ip_address)
+            if clean_ip and not is_local:
+                _cache_ip_location(clean_ip, header_loc, 43200)
+                geo_cached = True
         referrer = (request.referrer or "")[:300]
         utc_now = datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -373,16 +577,17 @@ def _track_public_page_visit(response):
                 cur_v.execute(
                     """
                     INSERT INTO page_visits (
-                      visitor_token, page_path, page_label, ip_address,
+                      visitor_token, page_path, page_label, ip_address, visitor_location,
                       device_type, browser_os, user_agent, referrer,
                       team_id, visitor_identity, visited_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         visitor_token,
                         path[:255],
                         page_label[:120],
                         ip_address,
+                        visitor_location[:200],
                         device_type[:32],
                         (browser_os or "")[:120],
                         ua_raw,
@@ -395,6 +600,8 @@ def _track_public_page_visit(response):
         finally:
             if conn_v is not None:
                 conn_v.close()
+        if not visitor_location and not geo_cached and ip_address:
+            _schedule_visitor_location_lookup(ip_address)
     except Exception as exc:
         app.logger.debug("Page visit tracking skipped: %s", exc)
     return response
@@ -717,11 +924,11 @@ def _normalize_admin_actor_id(admin_name, admin_session_id=""):
         return Config.OWNER_ADMIN_NAME
     if raw_name.upper().startswith("ADM-"):
         return raw_name.upper()
+    if raw_name and raw_name.lower() not in ("vishnu", "admin"):
+        return raw_name
     if raw_sid:
         return f"ADM-{raw_sid[:6].upper()}"
-    if raw_name.lower() in ("vishnu", ""):
-        return "Admin"
-    return raw_name
+    return "Admin"
 
 
 def _format_audit_log_row(row):
@@ -910,6 +1117,12 @@ def _sync_and_verify_admin_session():
 
             if not is_owner and lock_enabled:
                 return False, "Other admin access is currently restricted by the Owner Admin."
+
+            if not is_owner:
+                db_admin_id = (row.get("admin_id") or "").strip()
+                if db_admin_id and db_admin_id != actor_name:
+                    actor_name = db_admin_id
+                    session["admin_id"] = db_admin_id
 
             last_seen = row.get("last_seen_at")
             needs_heartbeat = True
@@ -3160,6 +3373,7 @@ def admin_poll_notifications():
                     "latest_id": latest_id,
                     "new_total_count": 0,
                     "notifications": [],
+                    "current_admin_id": current_admin_id,
                 }
                 if online_admins_count is not None:
                     payload["online_admins_count"] = online_admins_count
@@ -3171,6 +3385,7 @@ def admin_poll_notifications():
                     "latest_id": latest_id,
                     "new_total_count": 0,
                     "notifications": [],
+                    "current_admin_id": current_admin_id,
                 }
                 if online_admins_count is not None:
                     payload["online_admins_count"] = online_admins_count
@@ -3204,6 +3419,7 @@ def admin_poll_notifications():
             "latest_id": int(rows[-1]["id"]) if rows else latest_id,
             "new_total_count": len(rows),
             "notifications": notifications,
+            "current_admin_id": current_admin_id,
         }
         if online_admins_count is not None:
             payload["online_admins_count"] = online_admins_count
@@ -3346,6 +3562,7 @@ def _format_page_visit_row(row):
         "page_path": row.get("page_path") or "/",
         "page_label": row.get("page_label") or "Page",
         "ip_address": row.get("ip_address") or "Unknown",
+        "visitor_location": row.get("visitor_location") or "",
         "device_type": row.get("device_type") or "Desktop",
         "browser_os": row.get("browser_os") or "",
         "user_agent": row.get("user_agent") or "",
@@ -3376,9 +3593,9 @@ def admin_get_visitors():
     if query_text:
         like_q = f"%{query_text}%"
         clauses.append(
-            "(visitor_identity LIKE %s OR ip_address LIKE %s OR page_label LIKE %s OR browser_os LIKE %s OR device_type LIKE %s OR visitor_token LIKE %s)"
+            "(visitor_identity LIKE %s OR ip_address LIKE %s OR visitor_location LIKE %s OR page_label LIKE %s OR browser_os LIKE %s OR device_type LIKE %s OR visitor_token LIKE %s)"
         )
-        params.extend([like_q, like_q, like_q, like_q, like_q, like_q])
+        params.extend([like_q, like_q, like_q, like_q, like_q, like_q, like_q])
 
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     ist_today_start_utc = (
@@ -3420,7 +3637,7 @@ def admin_get_visitors():
 
             cur.execute(
                 f"""
-                SELECT id, visitor_token, page_path, page_label, ip_address,
+                SELECT id, visitor_token, page_path, page_label, ip_address, visitor_location,
                        device_type, browser_os, user_agent, referrer,
                        team_id, visitor_identity, visited_at
                 FROM page_visits
@@ -3431,6 +3648,58 @@ def admin_get_visitors():
                 tuple(params + [limit]),
             )
             visit_rows = cur.fetchall()
+
+            # Resolve missing locations for visible rows using cache/local check and up to 5 uncached IPs
+            missing_ips = []
+            seen_missing = set()
+            for r in visit_rows:
+                if (r.get("visitor_location") or "").strip():
+                    continue
+                ip_val = (r.get("ip_address") or "").strip()
+                if not ip_val:
+                    continue
+                cached_loc, hit = _get_cached_ip_location(ip_val)
+                if hit:
+                    if cached_loc:
+                        r["visitor_location"] = cached_loc
+                        cur.execute(
+                            "UPDATE page_visits SET visitor_location = %s WHERE id = %s",
+                            (cached_loc, r["id"]),
+                        )
+                elif ip_val not in seen_missing:
+                    seen_missing.add(ip_val)
+                    missing_ips.append(ip_val)
+
+            if missing_ips:
+                batch_ips = missing_ips[:5]
+                resolved_map = {}
+                with ThreadPoolExecutor(max_workers=len(batch_ips)) as pool:
+                    futures = {ip_v: pool.submit(_resolve_ip_location_sync, ip_v) for ip_v in batch_ips}
+                    for ip_v, fut in futures.items():
+                        try:
+                            loc_v = fut.result(timeout=3.5)
+                        except Exception:
+                            loc_v = ""
+                        if loc_v:
+                            resolved_map[ip_v] = loc_v
+                for ip_v, loc_v in resolved_map.items():
+                    clean_v, _ = _normalize_ip_for_geo(ip_v)
+                    cur.execute(
+                        """
+                        UPDATE page_visits
+                        SET visitor_location = %s
+                        WHERE (ip_address = %s OR ip_address = %s)
+                          AND (visitor_location IS NULL OR visitor_location = '')
+                        """,
+                        (loc_v, ip_v, clean_v),
+                    )
+                for r in visit_rows:
+                    if not (r.get("visitor_location") or "").strip():
+                        ip_val = (r.get("ip_address") or "").strip()
+                        if ip_val in resolved_map:
+                            r["visitor_location"] = resolved_map[ip_val]
+                for extra_ip in missing_ips[5:]:
+                    _schedule_visitor_location_lookup(extra_ip)
 
         return jsonify(
             {
@@ -3779,6 +4048,70 @@ def admin_toggle_session_restrict(session_row_id):
             payload = _fetch_admin_sessions_payload(cur, current_session_id=current_session_id)
         conn.commit()
         return jsonify({"success": True, "action": action, **payload})
+    except Exception as exc:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(exc)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/admin/api/admin-sessions/<int:session_row_id>/rename", methods=["POST"])
+@admin_required
+def admin_rename_session(session_row_id):
+    """Renames an existing non-owner admin login session and syncs its display name (Owner Admin only)."""
+    if not _is_owner_admin():
+        return jsonify({"success": False, "error": f"Only {Config.OWNER_ADMIN_NAME} admin can edit admin login names."}), 403
+
+    _, current_session_id = _get_admin_actor()
+    data = request.get_json(silent=True) or {}
+    raw_name = (data.get("admin_name") or data.get("admin_id") or "").strip()
+    new_name = " ".join(raw_name.split())
+    if len(new_name) < 2 or len(new_name) > 60:
+        return jsonify({"success": False, "error": "Admin name must be between 2 and 60 characters."}), 400
+    if any(ch in new_name for ch in ("<", ">", "\r", "\n", "\t")):
+        return jsonify({"success": False, "error": "Admin name contains invalid characters."}), 400
+    if new_name.lower() == Config.OWNER_ADMIN_NAME.lower():
+        return jsonify(
+            {"success": False, "error": f"Cannot assign the Owner Admin name ({Config.OWNER_ADMIN_NAME}) to another login."}
+        ), 400
+
+    conn = get_connection(autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM admin_sessions WHERE id = %s FOR UPDATE", (session_row_id,))
+            target = cur.fetchone()
+            if not target:
+                conn.rollback()
+                return jsonify({"success": False, "error": "Admin session record not found."}), 404
+
+            target_sid = (target.get("session_id") or "").strip()
+            if target_sid == current_session_id or int(target.get("is_owner") or 0) == 1:
+                conn.rollback()
+                return jsonify({"success": False, "error": f"{Config.OWNER_ADMIN_NAME} owner sessions cannot be renamed here."}), 400
+
+            old_name = (target.get("admin_id") or f"Session #{session_row_id}").strip()
+            if old_name != new_name:
+                cur.execute(
+                    "UPDATE admin_sessions SET admin_id = %s WHERE id = %s",
+                    (new_name, session_row_id),
+                )
+                if target_sid:
+                    cur.execute(
+                        "UPDATE admin_audit_logs SET admin_name = %s WHERE admin_session_id = %s",
+                        (new_name, target_sid),
+                    )
+                _log_admin_audit_tx(
+                    cur,
+                    category="important",
+                    action="ADMIN_SESSION_RENAMED",
+                    title=f"Renamed Admin {old_name} to {new_name}",
+                    details=f"Updated display name for session {target.get('ip_address') or ''} ({target.get('browser_os') or ''}).".strip(),
+                    target_label=new_name,
+                )
+
+            payload = _fetch_admin_sessions_payload(cur, current_session_id=current_session_id)
+        conn.commit()
+        return jsonify({"success": True, "old_name": old_name, "new_name": new_name, **payload})
     except Exception as exc:
         conn.rollback()
         return jsonify({"success": False, "error": str(exc)}), 500
