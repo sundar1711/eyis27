@@ -2104,6 +2104,21 @@ def api_register_team():
             cur.execute("SELECT setting_key, setting_value FROM settings")
             settings_snapshot = {row["setting_key"]: row["setting_value"] for row in cur.fetchall()}
 
+            event_names_summary = ", ".join(ev["name"] for ev, _ in selected_entries)
+            _log_admin_audit_tx(
+                cur,
+                category="team",
+                action="TEAM_REQUEST_SUBMITTED",
+                title=f"New Team Request: {college['name']}",
+                details=(
+                    f"{department['name']} • {unique_count} participant(s) • ₹{total_amount}"
+                    + (f" • {event_names_summary}" if event_names_summary else "")
+                ),
+                target_label="Pending Verification",
+                admin_name="Team Request",
+                admin_session_id=f"team-req-{team_id}",
+            )
+
         conn.commit()
 
         session["team_id"] = team_id
@@ -2431,6 +2446,8 @@ def api_team_upload_ppt():
                 title=f"Uploaded / Replaced PPT ({lot_lbl})",
                 details=f"{team['college_name']} • File: {ppt_orig}",
                 target_label=lot_lbl,
+                admin_name="Team Request",
+                admin_session_id=f"team-ppt-{team_id}",
             )
         conn.commit()
 
@@ -3357,6 +3374,10 @@ def admin_poll_notifications():
             max_row = cur.fetchone()
             latest_id = int(max_row["max_id"]) if max_row else 0
 
+            cur.execute("SELECT COUNT(*) AS cnt FROM teams WHERE verification_status = 'PENDING'")
+            pending_row = cur.fetchone() or {}
+            pending_count = int(pending_row.get("cnt") or 0)
+
             online_admins_count = None
             if is_owner:
                 online_cutoff_utc = (datetime.now(timezone.utc) - timedelta(seconds=60)).replace(tzinfo=None)
@@ -3380,6 +3401,7 @@ def admin_poll_notifications():
                     "new_total_count": 0,
                     "notifications": [],
                     "current_admin_id": current_admin_id,
+                    "pending_count": pending_count,
                 }
                 if online_admins_count is not None:
                     payload["online_admins_count"] = online_admins_count
@@ -3392,6 +3414,7 @@ def admin_poll_notifications():
                     "new_total_count": 0,
                     "notifications": [],
                     "current_admin_id": current_admin_id,
+                    "pending_count": pending_count,
                 }
                 if online_admins_count is not None:
                     payload["online_admins_count"] = online_admins_count
@@ -3426,6 +3449,7 @@ def admin_poll_notifications():
             "new_total_count": len(rows),
             "notifications": notifications,
             "current_admin_id": current_admin_id,
+            "pending_count": pending_count,
         }
         if online_admins_count is not None:
             payload["online_admins_count"] = online_admins_count
@@ -6543,6 +6567,8 @@ def admin_upload_team_ppt(team_id):
                 title=f"Uploaded / Replaced PPT ({lot_lbl})",
                 details=f"{team['college_name']} • File: {ppt_orig}",
                 target_label=lot_lbl,
+                admin_name="Team Request",
+                admin_session_id=f"team-ppt-{team_id}",
             )
         conn.commit()
 

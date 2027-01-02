@@ -17,8 +17,8 @@
 
   if (!moduleRoot || !bannerContainer) return;
 
-  const POLL_INTERVAL_MS = 10000;
-  const BANNER_DURATION_MS = 5000;
+  const POLL_INTERVAL_MS = 5000;
+  const BANNER_DURATION_MS = 7000;
   const MAX_VISIBLE_BANNERS = 4;
 
   let lastSeenId = parseInt(moduleRoot.dataset.latestLogId || "0", 10) || 0;
@@ -88,17 +88,27 @@
       bannerContainer.removeChild(bannerContainer.firstElementChild);
     }
 
+    const isTeamRequest =
+      String(item.action || "").toUpperCase() === "TEAM_REQUEST_SUBMITTED" ||
+      String(item.admin_id || item.admin_name || "").trim() === "Team Request";
+
     const catClass = isDangerAction(item.action)
       ? "cat-danger"
       : item.category === "team"
         ? "cat-team"
         : "cat-important";
 
-    const catLabel = item.category === "team" ? "Team Change" : "Admin Update";
+    const catLabel = isTeamRequest
+      ? "Verification Request"
+      : item.category === "team"
+        ? "Team Change"
+        : "Admin Update";
     const rawActor = String(item.admin_id || item.admin_name || "Admin ID");
-    const actor = rawActor.toUpperCase().startsWith("ADM-")
-      ? "Admin ID: " + escapeHtml(rawActor)
-      : "Admin: " + escapeHtml(rawActor);
+    const actor = isTeamRequest
+      ? "Team Request"
+      : rawActor.toUpperCase().startsWith("ADM-")
+        ? "Admin ID: " + escapeHtml(rawActor)
+        : "Admin: " + escapeHtml(rawActor);
     const title = escapeHtml(item.title || "Updated");
     const details = escapeHtml(item.details || "");
 
@@ -133,6 +143,10 @@
 
     banner.addEventListener("click", function () {
       dismissBanner(banner);
+      if (isTeamRequest) {
+        window.location.href = "/admin?tab=verification";
+        return;
+      }
       openHistoryModal();
     });
 
@@ -176,9 +190,12 @@
           : "";
 
         const actorDisplay = String(log.admin_id || log.admin_name || "Admin");
-        const actorBadgeLabel = actorDisplay.toUpperCase().startsWith("ADM-")
-          ? "Admin ID: " + escapeHtml(actorDisplay)
-          : "Admin: " + escapeHtml(actorDisplay);
+        const actorBadgeLabel =
+          actorDisplay === "Team Request"
+            ? "Team Request"
+            : actorDisplay.toUpperCase().startsWith("ADM-")
+              ? "Admin ID: " + escapeHtml(actorDisplay)
+              : "Admin: " + escapeHtml(actorDisplay);
 
         return (
           '<div class="admin-history-item ' +
@@ -225,7 +242,10 @@
       if (name && !existing.has(name)) {
         const opt = document.createElement("option");
         opt.value = name;
-        opt.textContent = name.toUpperCase().startsWith("ADM-") ? name : "Admin: " + name;
+        opt.textContent =
+          name.toUpperCase().startsWith("ADM-") || name === "Team Request"
+            ? name
+            : "Admin: " + name;
         historyAdminFilter.appendChild(opt);
       }
     });
@@ -264,6 +284,23 @@
         }
       }
 
+      if (typeof data.pending_count === "number") {
+        const pendCnt = data.pending_count;
+        const statPendVal = document.getElementById("statPendingCountValue");
+        const statPendCard = document.getElementById("statPendingCountCard");
+        const tabBtnVerif = document.getElementById("tabBtnVerification");
+        if (statPendVal) {
+          statPendVal.textContent = String(pendCnt);
+          statPendVal.style.color = pendCnt > 0 ? "var(--warning)" : "";
+        }
+        if (statPendCard) {
+          statPendCard.style.borderColor = pendCnt > 0 ? "rgba(245, 158, 11, 0.55)" : "";
+        }
+        if (tabBtnVerif) {
+          tabBtnVerif.textContent = pendCnt > 0 ? "Verification Desk (" + pendCnt + ")" : "Verification Desk";
+        }
+      }
+
       if (typeof data.latest_id === "number" && data.latest_id > lastSeenId) {
         lastSeenId = data.latest_id;
       }
@@ -271,7 +308,7 @@
       renderHistoryLogs(data.logs || []);
       if (historyStatusText) {
         const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-        historyStatusText.textContent = "Module synced at " + nowStr + " (10s auto-refresh; page untouched).";
+        historyStatusText.textContent = "Module synced at " + nowStr + " (5s auto-refresh; page untouched).";
       }
     } catch (_) {
       // Keep UI undisturbed on transient network errors
@@ -333,6 +370,23 @@
             sessionsBadge.style.display = "inline-block";
             sessionsBadge.textContent = onlineCnt > 99 ? "99+" : String(onlineCnt);
           }
+        }
+      }
+
+      if (typeof data.pending_count === "number") {
+        const pendCnt = data.pending_count;
+        const statPendVal = document.getElementById("statPendingCountValue");
+        const statPendCard = document.getElementById("statPendingCountCard");
+        const tabBtnVerif = document.getElementById("tabBtnVerification");
+        if (statPendVal) {
+          statPendVal.textContent = String(pendCnt);
+          statPendVal.style.color = pendCnt > 0 ? "var(--warning)" : "";
+        }
+        if (statPendCard) {
+          statPendCard.style.borderColor = pendCnt > 0 ? "rgba(245, 158, 11, 0.55)" : "";
+        }
+        if (tabBtnVerif) {
+          tabBtnVerif.textContent = pendCnt > 0 ? "Verification Desk (" + pendCnt + ")" : "Verification Desk";
         }
       }
 
@@ -440,7 +494,7 @@
           renderHistoryLogs([]);
           if (historyStatusText) {
             const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-            historyStatusText.textContent = "History cleared at " + nowStr + " (10s auto-refresh; page untouched).";
+            historyStatusText.textContent = "History cleared at " + nowStr + " (5s auto-refresh; page untouched).";
           }
           return { ok: true };
         } finally {
@@ -462,6 +516,11 @@
     historyClearBtn.addEventListener("click", clearHistoryLogs);
   }
 
-  // Isolated 10-second polling timer for the notification module ONLY
+  // Isolated 5-second polling timer for the notification module ONLY
   setInterval(pollNotificationsModule, POLL_INTERVAL_MS);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) {
+      pollNotificationsModule();
+    }
+  });
 })();

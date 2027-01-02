@@ -2024,7 +2024,7 @@ table.data-table tr:hover td {
   width: 100%;
   background: rgba(59, 130, 246, 0.75);
   transform-origin: left center;
-  animation: adminNotifTimer 5s linear forwards;
+  animation: adminNotifTimer 7s linear forwards;
 }
 
 .admin-notif-banner.cat-team .admin-notif-progress {

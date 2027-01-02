@@ -93,9 +93,9 @@
 
   <!-- Quick Stats -->
   <div class="stats-grid">
-    <div class="stat-card" style="{% if stats.pending_count > 0 %}border-color: rgba(245, 158, 11, 0.55);{% endif %}">
+    <div id="statPendingCountCard" class="stat-card" style="{% if stats.pending_count > 0 %}border-color: rgba(245, 158, 11, 0.55);{% endif %}">
       <div class="stat-label">Pending Verification</div>
-      <div class="stat-value" style="{% if stats.pending_count > 0 %}color: var(--warning);{% endif %}">{{ stats.pending_count }}</div>
+      <div id="statPendingCountValue" class="stat-value" style="{% if stats.pending_count > 0 %}color: var(--warning);{% endif %}">{{ stats.pending_count }}</div>
     </div>
     <div class="stat-card">
       <div class="stat-label">Approved Teams</div>
@@ -124,7 +124,7 @@
 
   <!-- Navigation Tabs -->
   <div class="tabs-bar" role="tablist">
-    <button type="button" class="tab-btn active" data-tab="tab-verification">
+    <button type="button" id="tabBtnVerification" class="tab-btn active" data-tab="tab-verification">
       Verification Desk{% if stats.pending_count > 0 %} ({{ stats.pending_count }}){% endif %}
     </button>
     <button type="button" class="tab-btn" data-tab="tab-teams">Approved Teams ({{ stats.total_teams }})</button>
@@ -3253,7 +3253,7 @@ function doPost(e) {
             </svg>
             Admin Change &amp; Activity History
           </h3>
-          <span class="event-badge badge-success" style="font-size: 0.72rem;">Live &bull; 10s Module Sync</span>
+          <span class="event-badge badge-success" style="font-size: 0.72rem;">Live &bull; 5s Module Sync</span>
         </div>
         <button type="button" class="modal-close" id="adminHistoryCloseBtn" aria-label="Close History">&times;</button>
       </div>
@@ -3268,7 +3268,7 @@ function doPost(e) {
           <select id="adminHistoryAdminFilter" class="form-control" style="width: auto; min-width: 140px; padding: 5px 10px; font-size: 0.8rem;">
             <option value="all">All Admin IDs</option>
             {% for adm_id in admin_ids %}
-              <option value="{{ adm_id }}">{% if adm_id.upper().startswith('ADM-') %}{{ adm_id }}{% else %}Admin: {{ adm_id }}{% endif %}</option>
+              <option value="{{ adm_id }}">{% if adm_id.upper().startswith('ADM-') or adm_id == 'Team Request' %}{{ adm_id }}{% else %}Admin: {{ adm_id }}{% endif %}</option>
             {% endfor %}
           </select>
           <button type="button" class="btn btn-secondary btn-sm" id="adminHistoryRefreshBtn" style="padding: 5px 10px; font-size: 0.78rem;">
@@ -3290,7 +3290,7 @@ function doPost(e) {
 
       <div class="modal-actions" style="justify-content: space-between; align-items: center;">
         <span id="adminHistoryStatusText" style="font-size: 0.78rem; color: var(--text-muted);">
-          Only this module refreshes every 10 seconds; your open tabs and forms stay untouched.
+          Only this module refreshes every 5 seconds; your open tabs and forms stay untouched.
         </span>
         <button type="button" class="btn btn-secondary btn-sm" id="adminHistoryFooterCloseBtn">Close</button>
       </div>
