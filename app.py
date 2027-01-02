@@ -2324,6 +2324,7 @@ def team_dashboard():
         else (team.get("ppt_original_name") or "")
     )
     just_registered = request.args.get("registered") == "1"
+    feedback_locked = bool(feedback_by_event or general_feedback)
     whatsapp_group_link = (settings.get("whatsapp_group_link") or "").strip()
     if whatsapp_group_link and not re.match(r"^https?://", whatsapp_group_link, re.IGNORECASE):
         whatsapp_group_link = "https://" + whatsapp_group_link
@@ -2341,6 +2342,7 @@ def team_dashboard():
         feedback_enabled=feedback_enabled,
         feedback_by_event=feedback_by_event,
         general_feedback=general_feedback,
+        feedback_locked=feedback_locked,
         just_registered=just_registered,
         whatsapp_group_link=whatsapp_group_link,
         valedictory_timing=valedictory_timing,
@@ -2521,8 +2523,8 @@ def public_feedback_page():
                         lot_locked = True
                         lot_error = (
                             f"Feedback for Lot Number {lot_input} has already been submitted. "
-                            "Lot Number access is locked to prevent unauthorized access or edits — "
-                            "only the Team Leader / Coordinator can log in using their registered email to view or update feedback."
+                            "Only one-time submission is allowed and editing is not permitted — "
+                            "the Team Leader / Coordinator can log in with their registered email to view the submitted feedback."
                         )
                     else:
                         session["feedback_team_id"] = found["id"]
@@ -2538,7 +2540,8 @@ def public_feedback_page():
                         lot_input = str(t["lot_number"] or "")
                         lot_error = (
                             f"Feedback for Lot Number {t['lot_number']} has already been submitted. "
-                            "Lot Number access is now locked — please log in with the Team Leader / Coordinator Email to view or update feedback."
+                            "Only one-time submission is allowed and editing is not permitted — "
+                            "please log in with the Team Leader / Coordinator Email to view the submitted feedback."
                         )
                     else:
                         team = t
@@ -2578,6 +2581,8 @@ def public_feedback_page():
     registered_events = _group_registrations_by_event(regs) if team else []
     registered_event_ids = {ev["event_id"] for ev in registered_events}
 
+    feedback_locked = bool(team and (feedback_by_event or general_feedback))
+
     return render_template(
         "feedback.html",
         feedback_enabled=feedback_enabled,
@@ -2590,6 +2595,7 @@ def public_feedback_page():
         all_events=all_events,
         feedback_by_event=feedback_by_event,
         general_feedback=general_feedback,
+        feedback_locked=feedback_locked,
     )
 
 
@@ -2641,17 +2647,17 @@ def api_team_submit_feedback():
                     {"success": False, "error": "Feedback option is currently disabled by the admin."}
                 ), 403
 
-            if not is_email_authenticated and _team_has_any_feedback(cur, team_id):
+            if _team_has_any_feedback(cur, team_id):
                 conn.rollback()
-                session.pop("feedback_team_id", None)
+                if not is_email_authenticated:
+                    session.pop("feedback_team_id", None)
                 return jsonify(
                     {
                         "success": False,
                         "locked": True,
                         "error": (
                             f"Feedback for Lot Number {team['lot_number']} has already been submitted. "
-                            "Further submissions or edits via Lot Number are disabled — only the Team Leader / Coordinator "
-                            "can submit or edit feedback by logging in with their Team Leader Email."
+                            "Only one-time feedback submission is allowed and editing is not permitted."
                         ),
                     }
                 ), 403
@@ -2779,16 +2785,14 @@ def api_team_submit_feedback():
                     (tid, eid, rating, fb_text),
                 )
         conn.commit()
-        locked_after_submit = False
         if not is_email_authenticated:
             session.pop("feedback_team_id", None)
-            locked_after_submit = True
         return jsonify(
             {
                 "success": True,
                 "saved_count": len(entries_to_save),
                 "saved_general": bool(general_entry),
-                "locked_after_submit": locked_after_submit,
+                "locked_after_submit": True,
             }
         )
     except Exception as exc:

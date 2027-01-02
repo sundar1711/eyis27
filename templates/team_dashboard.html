@@ -153,9 +153,13 @@
     </div>
     <span class="event-badge">Opens After Events</span>
   </div>
+  {% elif feedback_locked %}
+  <div class="alert alert-info" style="margin-bottom: 16px;">
+    <strong>Feedback Submitted (View Only):</strong> Your team has already submitted feedback. Only one-time submission is allowed &mdash; editing is not permitted.
+  </div>
   {% else %}
   <div class="alert alert-success" style="margin-bottom: 16px;">
-    <strong>Event Feedback Now Open!</strong> All events have concluded !
+    <strong>Event Feedback Now Open!</strong> All events have concluded! You can submit your feedback <strong>only once</strong> (it cannot be edited after submission).
   </div>
   {% endif %}
 
@@ -166,7 +170,11 @@
       <div>
         <h3 class="card-title" style="margin: 0;">Symposium &amp; Event Feedback</h3>
         <p style="margin: 4px 0 0; font-size: 0.88rem; color: var(--text-secondary);">
-          Share your <strong>General Symposium Feedback</strong> and rate each event with stars (1–5) below.
+          {% if feedback_locked %}
+            Viewing your submitted <strong>General Symposium Feedback</strong> and event ratings (read-only).
+          {% else %}
+            Share your <strong>General Symposium Feedback</strong> and rate each event with stars (1–5) below. Once submitted, feedback cannot be edited.
+          {% endif %}
         </p>
       </div>
       {% if feedback_by_event or general_feedback %}
@@ -211,11 +219,12 @@
             data-value="{{ star_val }}"
             aria-label="{{ star_val }} star{% if star_val > 1 %}s{% endif %} for General Feedback"
             title="{{ star_val }} / 5"
+            {% if feedback_locked %}disabled{% endif %}
           >&#9733;</button>
           {% endfor %}
         </div>
         <span class="star-rating-label">
-          {% if gen_rating > 0 %}{{ gen_rating }} / 5 Stars{% else %}Select stars{% endif %}
+          {% if gen_rating > 0 %}{{ gen_rating }} / 5 Stars{% elif feedback_locked %}Not rated{% else %}Select stars{% endif %}
         </span>
       </div>
 
@@ -225,7 +234,8 @@
         rows="2"
         maxlength="2000"
         style="min-height: 72px; font-size: 0.88rem;"
-        placeholder="Write your general feedback or suggestions for {{ event_title }}..."
+        placeholder="{{ 'No comment submitted' if feedback_locked else 'Write your general feedback or suggestions for ' ~ event_title ~ '...' }}"
+        {% if feedback_locked %}readonly{% endif %}
       >{{ general_feedback.feedback_text if general_feedback else '' }}</textarea>
     </div>
 
@@ -274,11 +284,12 @@
               data-value="{{ star_val }}"
               aria-label="{{ star_val }} star{% if star_val > 1 %}s{% endif %} for {{ ev.name }}"
               title="{{ star_val }} / 5"
+              {% if feedback_locked %}disabled{% endif %}
             >&#9733;</button>
             {% endfor %}
           </div>
           <span class="star-rating-label">
-            {% if cur_rating > 0 %}{{ cur_rating }} / 5 Stars{% else %}Select stars{% endif %}
+            {% if cur_rating > 0 %}{{ cur_rating }} / 5 Stars{% elif feedback_locked %}Not rated{% else %}Select stars{% endif %}
           </span>
         </div>
 
@@ -287,7 +298,8 @@
           rows="2"
           maxlength="2000"
           style="min-height: 68px; font-size: 0.88rem;"
-          placeholder="Write your feedback for {{ ev.name }}..."
+          placeholder="{{ 'No comment submitted' if feedback_locked else 'Write your feedback for ' ~ ev.name ~ '...' }}"
+          {% if feedback_locked %}readonly{% endif %}
         >{{ existing_fb.feedback_text if existing_fb else '' }}</textarea>
       </div>
       {% endfor %}
@@ -296,9 +308,15 @@
     <div id="teamFeedbackAlert" class="alert" style="display: none; margin-top: 14px; margin-bottom: 0;"></div>
 
     <div style="margin-top: 16px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; align-items: center;">
+      {% if feedback_locked %}
+      <span class="event-badge badge-success" style="font-size: 0.84rem; padding: 6px 12px;">
+        Feedback Submitted &bull; View Only (Editing Not Permitted)
+      </span>
+      {% else %}
       <button type="button" class="btn btn-primary" id="submitTeamFeedbackBtn" onclick="submitTeamFeedback()">
-        {{ 'Update Event Feedback' if feedback_by_event else 'Submit Event Feedback' }}
+        Submit Event Feedback
       </button>
+      {% endif %}
     </div>
   </div>
   {% endif %}
@@ -747,6 +765,7 @@
 <script>
   (function () {
     const cards = document.querySelectorAll(".feedback-event-card");
+    let isFeedbackLocked = {{ 'true' if feedback_locked else 'false' }};
 
     function paintStars(card, rating, isHover) {
       card.querySelectorAll(".star-btn").forEach((btn) => {
@@ -756,34 +775,57 @@
       });
     }
 
-    cards.forEach((card) => {
-      const label = card.querySelector(".star-rating-label");
-      card.querySelectorAll(".star-btn").forEach((btn) => {
-        const val = Number(btn.dataset.value);
-        btn.addEventListener("mouseenter", () => {
-          paintStars(card, val, true);
-        });
-        btn.addEventListener("mouseleave", () => {
-          const cur = Number(card.dataset.rating || 0);
-          card.querySelectorAll(".star-btn").forEach((b) => b.classList.remove("hovered"));
-          paintStars(card, cur, false);
-        });
-        btn.addEventListener("click", () => {
-          const cur = Number(card.dataset.rating || 0);
-          const next = cur === val ? 0 : val;
-          card.dataset.rating = String(next);
-          card.classList.toggle("has-rating", next > 0);
-          paintStars(card, next, false);
-          if (label) {
-            label.textContent = next > 0 ? `${next} / 5 Stars` : "Select stars";
-          }
+    if (!isFeedbackLocked) {
+      cards.forEach((card) => {
+        const label = card.querySelector(".star-rating-label");
+        card.querySelectorAll(".star-btn").forEach((btn) => {
+          const val = Number(btn.dataset.value);
+          btn.addEventListener("mouseenter", () => {
+            if (isFeedbackLocked) return;
+            paintStars(card, val, true);
+          });
+          btn.addEventListener("mouseleave", () => {
+            if (isFeedbackLocked) return;
+            const cur = Number(card.dataset.rating || 0);
+            card.querySelectorAll(".star-btn").forEach((b) => b.classList.remove("hovered"));
+            paintStars(card, cur, false);
+          });
+          btn.addEventListener("click", () => {
+            if (isFeedbackLocked) return;
+            const cur = Number(card.dataset.rating || 0);
+            const next = cur === val ? 0 : val;
+            card.dataset.rating = String(next);
+            card.classList.toggle("has-rating", next > 0);
+            paintStars(card, next, false);
+            if (label) {
+              label.textContent = next > 0 ? `${next} / 5 Stars` : "Select stars";
+            }
+          });
         });
       });
-    });
+    }
+
+    function lockFeedbackControls() {
+      isFeedbackLocked = true;
+      document.querySelectorAll(".feedback-event-card .star-btn").forEach((b) => {
+        b.disabled = true;
+        b.classList.remove("hovered");
+      });
+      document.querySelectorAll(".feedback-event-card .fb-textarea").forEach((ta) => {
+        ta.readOnly = true;
+      });
+      const btn = document.getElementById("submitTeamFeedbackBtn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Feedback Submitted (View Only)";
+      }
+    }
 
     window.submitTeamFeedback = async function () {
+      if (isFeedbackLocked) return;
       const alertBox = document.getElementById("teamFeedbackAlert");
       const btn = document.getElementById("submitTeamFeedbackBtn");
+      if (!btn) return;
       const feedbacks = [];
 
       document.querySelectorAll("#teamFeedbackGrid .feedback-event-card").forEach((card) => {
@@ -832,6 +874,11 @@
           alertBox.className = "alert alert-error";
           alertBox.textContent = data.error || "Could not submit feedback.";
           alertBox.style.display = "block";
+          if (data.locked) {
+            lockFeedbackControls();
+          } else {
+            btn.textContent = origText;
+          }
           return;
         }
         feedbacks.forEach((item) => {
@@ -849,16 +896,18 @@
         if (data.saved_general) parts.push("General Feedback");
         if (data.saved_count > 0) parts.push(`${data.saved_count} event(s)`);
         alertBox.className = "alert alert-success";
-        alertBox.textContent = `Thank you! Feedback saved for ${parts.join(" and ")}.`;
+        alertBox.textContent = `Thank you! Feedback submitted for ${parts.join(" and ")}. Only one-time submission is allowed — editing is not permitted.`;
         alertBox.style.display = "block";
-        btn.textContent = "Update Feedback";
+        lockFeedbackControls();
       } catch (_) {
         alertBox.className = "alert alert-error";
         alertBox.textContent = "Network error while saving feedback.";
         alertBox.style.display = "block";
         btn.textContent = origText;
       } finally {
-        btn.disabled = false;
+        if (!isFeedbackLocked) {
+          btn.disabled = false;
+        }
       }
     };
   })();

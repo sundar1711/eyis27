@@ -1790,6 +1790,28 @@ table.data-table tr:hover td {
   text-shadow: 0 0 10px rgba(245, 158, 11, 0.3);
 }
 
+.star-btn:disabled {
+  cursor: default;
+  transform: none;
+}
+
+.star-btn:disabled:hover,
+.star-btn:disabled.hovered {
+  color: var(--star-muted);
+  transform: none;
+}
+
+.star-btn.active:disabled:hover,
+.star-btn.active:disabled.hovered {
+  color: #f59e0b;
+  transform: none;
+}
+
+.fb-textarea[readonly] {
+  cursor: default;
+  opacity: 0.9;
+}
+
 .star-rating-label {
   font-size: 0.8rem;
   font-weight: 600;
