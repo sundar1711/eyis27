@@ -1081,7 +1081,7 @@ def _sync_and_verify_admin_session():
 
             if not row:
                 if not is_owner and lock_enabled:
-                    return False, "Admin access is currently restricted by the Owner Admin."
+                    return False, f"Admin access is currently restricted by Admin: {Config.OWNER_ADMIN_NAME}."
                 meta = _get_admin_client_metadata()
                 cur.execute(
                     """
@@ -1108,7 +1108,7 @@ def _sync_and_verify_admin_session():
             raw_status = (row.get("status") or "ACTIVE").strip().upper()
             if int(row.get("is_restricted") or 0) == 1 or raw_status == "RESTRICTED":
                 reason = (row.get("restricted_reason") or "").strip() or (
-                    "Your admin session has been restricted by the Owner Admin."
+                    f"Your admin session has been restricted by Admin: {Config.OWNER_ADMIN_NAME}."
                 )
                 return False, reason
 
@@ -1116,7 +1116,7 @@ def _sync_and_verify_admin_session():
                 return False, "Your admin session has ended. Please sign in again."
 
             if not is_owner and lock_enabled:
-                return False, "Other admin access is currently restricted by the Owner Admin."
+                return False, f"Other admin access is currently restricted by Admin: {Config.OWNER_ADMIN_NAME}."
 
             if not is_owner:
                 db_admin_id = (row.get("admin_id") or "").strip()
@@ -2817,7 +2817,9 @@ def admin_setup_owner_device():
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Owner Device Setup — Admin</title>
+  <title>Admin Device Setup — Admin: """
+            + str(html_escape(Config.OWNER_ADMIN_NAME))
+            + """</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; background: #070b14; color: #f4f7ff; margin: 0; padding: 32px 16px; }
     .box { max-width: 440px; margin: 40px auto; background: #0f172a; border: 1px solid rgba(59,130,246,0.35); border-radius: 14px; padding: 24px; }
@@ -2833,12 +2835,12 @@ def admin_setup_owner_device():
 </head>
 <body>
   <div class="box">
-    <h2>Authorize Owner Device ("""
+    <h2>Authorize Admin Device (Admin: """
             + str(html_escape(Config.OWNER_ADMIN_NAME))
             + """)</h2>
-    <p>Enter your <code>OWNER_DEVICE_TOKEN</code> to mark this browser as <strong>"""
+    <p>Enter your <code>OWNER_DEVICE_TOKEN</code> to mark this browser as <strong>Admin: """
             + str(html_escape(Config.OWNER_ADMIN_NAME))
-            + """</strong> admin.</p>
+            + """</strong>.</p>
     <form method="POST">
       <label for="token">Device Authorization Token</label>
       <input type="password" id="token" name="token" placeholder="Paste OWNER_DEVICE_TOKEN" required autofocus />
@@ -2867,10 +2869,10 @@ def admin_setup_owner_device():
             session["admin_id"] = new_admin_id
             _register_admin_session(sid, new_admin_id, False)
             target_resp = redirect(url_for("admin_dashboard"))
-            flash("Owner device authorization cleared for this browser. Switched to Admin ID.", "info")
+            flash(f"Admin: {Config.OWNER_ADMIN_NAME} device authorization cleared for this browser. Switched to Admin ID.", "info")
         else:
             target_resp = redirect(url_for("admin_login"))
-            flash("Owner device authorization cleared for this browser.", "info")
+            flash(f"Admin: {Config.OWNER_ADMIN_NAME} device authorization cleared for this browser.", "info")
         target_resp.delete_cookie("eyis_owner_device", path="/")
         return target_resp
 
@@ -3935,6 +3937,7 @@ def _fetch_admin_sessions_payload(cur, current_session_id, status_filter="all", 
             "total_sessions": len(formatted_all),
         },
         "restrict_other_admin_logins": restrict_other_logins,
+        "owner_admin_name": Config.OWNER_ADMIN_NAME,
         "sessions": filtered,
     }
 
@@ -3999,7 +4002,7 @@ def admin_toggle_session_restrict(session_row_id):
 
             if int(target.get("is_owner") or 0) == 1:
                 conn.rollback()
-                return jsonify({"success": False, "error": f"{Config.OWNER_ADMIN_NAME} owner sessions cannot be restricted."}), 400
+                return jsonify({"success": False, "error": f"Admin: {Config.OWNER_ADMIN_NAME} sessions cannot be restricted."}), 400
 
             target_label = target.get("admin_id") or f"Session #{session_row_id}"
             if action == "restrict":
@@ -4074,7 +4077,7 @@ def admin_rename_session(session_row_id):
         return jsonify({"success": False, "error": "Admin name contains invalid characters."}), 400
     if new_name.lower() == Config.OWNER_ADMIN_NAME.lower():
         return jsonify(
-            {"success": False, "error": f"Cannot assign the Owner Admin name ({Config.OWNER_ADMIN_NAME}) to another login."}
+            {"success": False, "error": f"Cannot assign Admin: {Config.OWNER_ADMIN_NAME} to another login."}
         ), 400
 
     conn = get_connection(autocommit=False)
@@ -4089,7 +4092,7 @@ def admin_rename_session(session_row_id):
             target_sid = (target.get("session_id") or "").strip()
             if target_sid == current_session_id or int(target.get("is_owner") or 0) == 1:
                 conn.rollback()
-                return jsonify({"success": False, "error": f"{Config.OWNER_ADMIN_NAME} owner sessions cannot be renamed here."}), 400
+                return jsonify({"success": False, "error": f"Admin: {Config.OWNER_ADMIN_NAME} sessions cannot be renamed here."}), 400
 
             old_name = (target.get("admin_id") or f"Session #{session_row_id}").strip()
             if old_name != new_name:
@@ -4156,7 +4159,7 @@ def admin_restrict_all_other_sessions():
                 category="important",
                 action="ADMIN_ALL_OTHERS_RESTRICTED",
                 title="Restricted All Other Active Admin Sessions",
-                details=f"Restricted {affected_count} active non-owner admin session(s).",
+                details=f"Restricted {affected_count} active other admin session(s).",
             )
             payload = _fetch_admin_sessions_payload(cur, current_session_id=current_session_id)
         conn.commit()
@@ -4229,14 +4232,14 @@ def admin_toggle_other_logins_lock():
                 category="important",
                 action="ADMIN_LOGINS_RESTRICTED" if new_locked else "ADMIN_LOGINS_ALLOWED",
                 title=(
-                    "Restricted All Other Admin Logins (Owner-Only Mode)"
+                    f"Restricted All Other Admin Logins ({owner_name} Only)"
                     if new_locked
                     else "Allowed Other Admin Logins"
                 ),
                 details=(
-                    f"Blocked non-owner logins and restricted {affected_count} active session(s)."
+                    f"Blocked other admin logins and restricted {affected_count} active session(s)."
                     if new_locked
-                    else "Non-owner admins can sign in again."
+                    else "Other admins can sign in again."
                 ),
             )
             payload = _fetch_admin_sessions_payload(cur, current_session_id=current_session_id)

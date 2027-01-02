@@ -95,7 +95,10 @@
         : "cat-important";
 
     const catLabel = item.category === "team" ? "Team Change" : "Admin Update";
-    const actor = escapeHtml(item.admin_id || item.admin_name || "Admin ID");
+    const rawActor = String(item.admin_id || item.admin_name || "Admin ID");
+    const actor = rawActor.toUpperCase().startsWith("ADM-")
+      ? "Admin ID: " + escapeHtml(rawActor)
+      : "Admin: " + escapeHtml(rawActor);
     const title = escapeHtml(item.title || "Updated");
     const details = escapeHtml(item.details || "");
 
@@ -175,7 +178,7 @@
         const actorDisplay = String(log.admin_id || log.admin_name || "Admin");
         const actorBadgeLabel = actorDisplay.toUpperCase().startsWith("ADM-")
           ? "Admin ID: " + escapeHtml(actorDisplay)
-          : "Changed by: " + escapeHtml(actorDisplay);
+          : "Admin: " + escapeHtml(actorDisplay);
 
         return (
           '<div class="admin-history-item ' +
@@ -222,7 +225,7 @@
       if (name && !existing.has(name)) {
         const opt = document.createElement("option");
         opt.value = name;
-        opt.textContent = name;
+        opt.textContent = name.toUpperCase().startsWith("ADM-") ? name : "Admin: " + name;
         historyAdminFilter.appendChild(opt);
       }
     });

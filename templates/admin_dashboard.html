@@ -3268,7 +3268,7 @@ function doPost(e) {
           <select id="adminHistoryAdminFilter" class="form-control" style="width: auto; min-width: 140px; padding: 5px 10px; font-size: 0.8rem;">
             <option value="all">All Admin IDs</option>
             {% for adm_id in admin_ids %}
-              <option value="{{ adm_id }}">{{ adm_id }}</option>
+              <option value="{{ adm_id }}">{% if adm_id.upper().startswith('ADM-') %}{{ adm_id }}{% else %}Admin: {{ adm_id }}{% endif %}</option>
             {% endfor %}
           </select>
           <button type="button" class="btn btn-secondary btn-sm" id="adminHistoryRefreshBtn" style="padding: 5px 10px; font-size: 0.78rem;">

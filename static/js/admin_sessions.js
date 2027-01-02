@@ -76,9 +76,10 @@
     }
 
     currentLockState = Boolean(data.restrict_other_admin_logins);
+    const ownerLabel = String(data.owner_admin_name || "Sundar").toUpperCase();
     if (lockBadgeEl) {
       lockBadgeEl.className = "event-badge " + (currentLockState ? "badge-danger" : "badge-success");
-      lockBadgeEl.textContent = currentLockState ? "RESTRICTED (OWNER ONLY)" : "ALLOWED";
+      lockBadgeEl.textContent = currentLockState ? "RESTRICTED (" + ownerLabel + " ONLY)" : "ALLOWED";
     }
     if (toggleLockBtn) {
       toggleLockBtn.className = "btn btn-sm " + (currentLockState ? "btn-secondary" : "btn-danger");
@@ -137,11 +138,9 @@
           escapeHtml(s.last_seen_at_ist || "—") + (lastRel ? " (" + escapeHtml(lastRel) + ")" : "");
 
         const rawAdminId = String(s.admin_id || "Admin");
-        const adminBadgeText = s.is_owner
-          ? "Owner: " + escapeHtml(rawAdminId)
-          : rawAdminId.toUpperCase().startsWith("ADM-")
-            ? "Admin ID: " + escapeHtml(rawAdminId)
-            : "Admin: " + escapeHtml(rawAdminId);
+        const adminBadgeText = rawAdminId.toUpperCase().startsWith("ADM-")
+          ? "Admin ID: " + escapeHtml(rawAdminId)
+          : "Admin: " + escapeHtml(rawAdminId);
         const adminBadgeClass = s.is_owner ? "badge-success" : "";
 
         const currentBadge = s.is_current
@@ -184,9 +183,9 @@
         let actionHtml = "";
         let renameHtml = "";
         if (s.is_current) {
-          actionHtml = '<span style="font-size: 0.76rem; color: var(--text-accent); font-weight: 600;">Active Owner Session</span>';
+          actionHtml = '<span style="font-size: 0.76rem; color: var(--text-accent); font-weight: 600;">Active Session</span>';
         } else if (s.is_owner) {
-          actionHtml = '<span style="font-size: 0.76rem; color: var(--text-muted);">Owner Device (Protected)</span>';
+          actionHtml = '<span style="font-size: 0.76rem; color: var(--text-muted);">Protected Admin Device</span>';
         } else {
           const rowIdNum = Number(s.id);
           const editBtnHtml =
@@ -533,7 +532,7 @@
       await fetchAdminSessions(true);
       if (typeof window.showAdminToast === "function") {
         window.showAdminToast(
-          "Restricted " + Number(data.affected_count || 0) + " active non-owner admin session(s)."
+          "Restricted " + Number(data.affected_count || 0) + " active other admin session(s)."
         );
       }
     } catch (_) {
@@ -551,7 +550,7 @@
   async function handleToggleOtherLoginsLock() {
     const confirmMsg = currentLockState
       ? "Allow other admins to sign in to the Admin Panel again?"
-      : "Restrict ALL other admin logins (Owner-Only Mode)? This will block new non-owner logins and restrict any currently active non-owner sessions.";
+      : "Restrict ALL other admin logins? This will block new other admin logins and restrict any currently active other admin sessions.";
     if (!confirm(confirmMsg)) return;
 
     const origText = toggleLockBtn ? toggleLockBtn.textContent : "";
@@ -575,9 +574,10 @@
       updateSummaryAndLock(data);
       await fetchAdminSessions(true);
       if (typeof window.showAdminToast === "function") {
+        const ownerName = String(data.owner_admin_name || "Sundar");
         window.showAdminToast(
           data.restrict_other_admin_logins
-            ? "Other admin logins are now RESTRICTED (Owner-Only Mode enabled)."
+            ? "Other admin logins are now RESTRICTED (" + ownerName + " Only)."
             : "Other admin logins are now ALLOWED."
         );
       }
